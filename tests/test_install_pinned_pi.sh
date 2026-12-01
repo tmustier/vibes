@@ -16,11 +16,14 @@ printf '{"devDependencies":{"@earendil-works/pi-coding-agent":"1.2.0"},"piDepend
 fake_bin=$scratch/prefix/bin/pi
 printf '#!/bin/bash\necho 1.1.0\n' >"$fake_bin"
 chmod +x "$fake_bin"
-pi_bin() { [ -e "$fake_bin" ] && echo "$fake_bin"; }
+pi_bins() { [ ! -e "$fake_bin" ] || echo "$fake_bin"; [ ! -e "${second_bin:-}" ] || echo "$second_bin"; }
+pi_bin() { local bin; bin=$(pi_bins | head -1); [ -n "$bin" ] && echo "$bin"; }
 npm() {
 	printf '%s\n' "$@" >"$scratch/npm-args"
-	printf '#!/bin/bash\necho 1.2.0\n' >"$fake_bin"
-	chmod +x "$fake_bin"
+	local prefix=$scratch/prefix
+	[ "$3" != --prefix ] || prefix=$4
+	printf '#!/bin/bash\necho 1.2.0\n' >"$prefix/bin/pi"
+	chmod +x "$prefix/bin/pi"
 }
 expect() {
 	printf '%s\n' "$@" >"$scratch/expected"
@@ -34,6 +37,17 @@ install_pinned_pi
 rm "$fake_bin"
 install_pinned_pi
 expect install -g --before "$cutoff" @earendil-works/pi-coding-agent@1.2.0
+
+# A second copy on PATH (a user's ~/.local/bin ahead of nvm) is brought to the pin, not left behind.
+mkdir -p "$scratch/local/bin"
+second_bin=$scratch/local/bin/pi
+printf '#!/bin/bash\necho 1.0.3\n' >"$second_bin"
+chmod +x "$second_bin"
+install_pinned_pi
+expect install -g --prefix "$scratch/local" --before "$cutoff" @earendil-works/pi-coding-agent@1.2.0
+[ "$("$second_bin" --version)" = 1.2.0 ]
+rm "$second_bin"
+unset second_bin
 
 # A previous night's script hands over to cmd_update with these exact variables.
 # Keep its real Pi installation, stubbing only unrelated machine-wide operations.
@@ -73,4 +87,4 @@ expect install -g --prefix "$scratch/prefix" --before "$cutoff" @earendil-works/
 [ "$(cat "$HOTFIX_FILE")" = hotfix-test ]
 [ ! -e "$scratch/launchctl" ]
 
-echo 'ok: cutoff, existing prefix, no Pi wrapper, already-installed Pi, fresh install, nightly handover and hotfix'
+echo 'ok: cutoff, existing prefix, no Pi wrapper, already-installed Pi, fresh install, second copy, nightly handover and hotfix'

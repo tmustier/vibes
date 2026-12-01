@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   chromeArguments,
   dismissDialogSafely,
   disconnectWithoutStopping,
   isProfileChrome,
   normalizeRef,
+  moveProfileToTrash,
+  retireLegacyProfile,
   parseActivePort,
   parseOpenFiles,
   truncate,
@@ -84,4 +89,40 @@ test("isProfileChrome accepts only a Chrome browser process with this profile's 
   assert.ok(!isProfileChrome(parseOpenFiles(`p1\nf3\nn${profile}/Default/History`), profile));
   // A working directory inside Pi's profile is not an open profile file.
   assert.ok(!isProfileChrome(parseOpenFiles(`p1\nfcwd\nn${profile}/Default/sub\nftxt\nn${chrome}\nf3\nn/other/Default/History`), profile));
+});
+
+test("moving a profile never chmods the existing macOS Trash directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-browser-trash-"));
+  try {
+    const trash = join(root, ".Trash");
+    mkdirSync(trash, { mode: 0o755 });
+    const originalMode = statSync(trash).mode;
+    const profile = join(root, "profile");
+    mkdirSync(profile);
+    moveProfileToTrash(profile, trash, "retired-profile");
+    assert.equal(statSync(trash).mode, originalMode);
+    assert.ok(existsSync(join(trash, "retired-profile")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("denied legacy Trash cleanup is nonfatal and never retried after cookies migrate", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-browser-migration-"));
+  try {
+    const profile = join(root, "profile");
+    const trash = join(root, ".Trash");
+    const marker = join(root, "migrated");
+    mkdirSync(profile);
+    writeFileSync(trash, "not a directory"); // deterministic denied destination, even as root
+    const warnings: string[] = [];
+    assert.doesNotThrow(() => retireLegacyProfile(profile, trash, marker, (message) => warnings.push(message)));
+    assert.ok(existsSync(profile));
+    assert.ok(existsSync(marker));
+    retireLegacyProfile(profile, trash, marker, (message) => warnings.push(message));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, /cookies were migrated.*old profile was kept/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

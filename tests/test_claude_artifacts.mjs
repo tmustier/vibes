@@ -178,6 +178,13 @@ assert.equal(answers.length, 0);
 
 assert.equal((await toolCall(call({ action: "delete", url }), ctx(false))).block, true, "a session that cannot ask deletes nothing");
 
+// A `root` publish can never pass Claude Code's approval check over MCP, so Pi refuses it with the way that works.
+for (const input of [{ root: "site", files: { "index.html": { from: "site/index.html" } } }, { action: "publish", root: "/work/site", type_url: "https://claude.ai/artifact/type/slides" }]) {
+	const refused = await toolCall(call(input), ctx());
+	assert.equal(refused?.block, true, "a root publish is refused before it reaches Claude Code");
+	assert.match(refused.reason, /without `root`[\s\S]*absolute path/);
+}
+
 answers.next = "Keep";
 const declined = await toolCall(call({ action: "delete", url }), ctx());
 assert.equal(declined.block, true);
@@ -320,6 +327,19 @@ await unseen.get("tool_call")(unknownEvent, ctx());
 assert.equal(unknownEvent.input.force, undefined, "an artifact this conversation never saw is not forced");
 state.get("session_start")({});
 assert.equal((await publish({ file_path: "page.html" }, undefined, "p7")).url, undefined, "a new session starts with no record");
+
+// A type-only create returns its URL and version, but no artifact_id (#1744).
+let typedVersion = "typed-v1";
+const typed = load({ env: {}, liveArtifact: async () => ({ version: typedVersion, files: {} }) }).handlers;
+const typeCreated = { created_from_type: true, url, version: "typed-v1", own_files: [], type_files: ["index.html"] };
+await typed.get("tool_result")({ toolName: TOOL, toolCallId: "typed-create", input: { type_url: "https://claude.ai/artifact/type" }, isError: false, content: [{ type: "text", text: JSON.stringify(typeCreated) }] }, ctx());
+const firstTypedPublish = { toolName: TOOL, toolCallId: "typed-first-publish", input: { url, file_path: "slide.html" } };
+await typed.get("tool_call")(firstTypedPublish, ctx());
+assert.equal(firstTypedPublish.input.force, true, "the first publish sees the version this conversation just created from a type");
+typedVersion = "typed-v2";
+const changedTypedPublish = { toolName: TOOL, toolCallId: "typed-changed-publish", input: { url, file_path: "slide.html" } };
+await typed.get("tool_call")(changedTypedPublish, ctx());
+assert.equal(changedTypedPublish.input.force, undefined, "a later external change to the typed artifact still needs to be read");
 
 // The same file is found through a symlinked folder, since Claude Code reports the real path.
 const realDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "pi-artifacts-"));

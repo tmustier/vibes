@@ -18,7 +18,7 @@ For a domain-scoped import:
 /browser-import Default github.com google.com
 ```
 
-The persistent profile is stored at `~/.pi/agent/browser/chrome-for-testing-profile`. Earlier versions ran Google Chrome on `~/.pi/agent/browser/chrome-profile`; the first launch moves that profile's cookies across, stops its Chrome and moves the old profile to the Trash. If Chrome stops answering for 5 seconds while it still holds the profile, the next action kills it and starts a fresh one on the same profile; the most recent unsaved changes in that profile may be lost. Pages the session had open close with it: an action on one of them says so, and `open` opens the page again. Raw cookie values are never written to Pi sessions or tool output. The temporary Playwright state used during import is deleted immediately after installation.
+The persistent profile is stored at `~/.pi/agent/browser/chrome-for-testing-profile`. Earlier versions ran Google Chrome on `~/.pi/agent/browser/chrome-profile`; the first launch moves that profile's cookies across, stops its Chrome and moves the old profile to the Trash. If macOS denies the Trash move, Pi warns once and keeps the old profile in place without blocking browsing or repeating the import. If Chrome stops answering for 5 seconds while it still holds the profile, the next action kills it and starts a fresh one on the same profile; the most recent unsaved changes in that profile may be lost. Pages the session had open close with it: an action on one of them says so, and `open` opens the page again. Raw cookie values are never written to Pi sessions or tool output. The temporary Playwright state used during import is deleted immediately after installation.
 
 ## Commands
 
@@ -35,6 +35,7 @@ The extension registers one `browser` tool with these actions:
 - `snapshot`
 - `click`
 - `fill`
+- `set_input_files` — set local file paths on a file input (including hidden inputs); `files: []` clears it
 - `press`
 - `wait`
 - `screenshot`
