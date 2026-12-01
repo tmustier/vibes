@@ -14,8 +14,9 @@ const forProvider = (value, provider) => {
  }
  return result;
 };
-assert.equal(template.defaultProvider, "openai-codex");
-assert.equal(template.defaultModel, "gpt-6.1-sol");
+assert.equal(template.defaultProvider, "claude-code");
+assert.equal(template.defaultModel, "claude-opus-5-5");
+const solEntry = template.enabledModels.indexOf("openai-codex/gpt-6.1-sol:medium");
 for (const id of ["gpt-6.1-sol", "gpt-6-astra"]) {
  assert.ok(template.enabledModels.includes(`openai-codex/${id}:medium`));
  assert.deepEqual(template.compaction.modelOverrides[`openai-codex/${id}`], id === "gpt-6.1-sol" ? { reserveTokens: 50000 } : undefined);
@@ -45,11 +46,12 @@ try {
   // Exercise both directions of a template-only provider change, including old model updates.
   for (const previousProvider of ["openai", "openai-codex"]) {
    const prev = forProvider(template, previousProvider);
-   prev.defaultModel = "gpt-6-sol";
-   prev.enabledModels[0] = `${previousProvider}/gpt-6-sol:medium`;
+   // An older template whose default was on the OpenAI route.
+   Object.assign(prev, { defaultProvider: previousProvider, defaultModel: "gpt-6-sol" });
+   prev.enabledModels[solEntry] = `${previousProvider}/gpt-6-sol:medium`;
    const current = structuredClone(expected);
-   current.defaultModel = "gpt-6-sol";
-   current.enabledModels[0] = `${provider}/gpt-6-sol:medium`;
+   Object.assign(current, { defaultProvider: provider, defaultModel: "gpt-6-sol" });
+   current.enabledModels[solEntry] = `${provider}/gpt-6-sol:medium`;
    const personal = { theme: "dark", packages: ["npm:personal"] };
    const synced = run(prev, { ...current, ...personal });
    for (const key of ["defaultProvider", "defaultModel", "enabledModels", "subagents", "compaction"]) {
@@ -74,11 +76,11 @@ try {
   const custom = structuredClone(prev);
   custom.compaction.modelOverrides[`${provider}/gpt-6.1-sol`].reserveTokens = 30000;
   assert.deepEqual(run(prev, custom).compaction, custom.compaction);
-  // Anthropic default users keep the OpenAI route used in their model list and oracle.
-  const anthropic = { ...expected, defaultProvider: "anthropic", defaultModel: "claude-opus-5-5" };
+  // Users with their own Claude default keep the OpenAI route used in their model list and oracle.
+  const anthropic = { ...expected, defaultProvider: "anthropic", defaultModel: "claude-sonnet-5-5" };
   assert.deepEqual(run(template, anthropic), anthropic);
  }
- assert.equal(run({}, {}).defaultProvider, "openai-codex", "fresh Business default");
+ assert.equal(run({}, {}).defaultProvider, "claude-code", "fresh default");
  console.log("OpenAI routes preserved, model updates and personal settings: ok");
 } finally {
  rmSync(root, { recursive: true, force: true });

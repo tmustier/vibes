@@ -1,12 +1,12 @@
 {
   "enabledModels": [
+    "claude-code/claude-opus-5-5:medium",
+    "claude-code/claude-fable-5-2:high",
     "openai-codex/gpt-6.1-sol:medium",
-    "openai-codex/gpt-6-astra:medium",
-    "claude-code/claude-opus-5-5:high",
-    "claude-code/claude-fable-5-2:high"
+    "openai-codex/gpt-6-astra:medium"
   ],
-  "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6.1-sol",
+  "defaultProvider": "claude-code",
+  "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "medium",
   "cacheWarming": "idle",
   "tuiMode": "fullscreen",

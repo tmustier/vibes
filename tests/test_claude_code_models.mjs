@@ -40,7 +40,7 @@ try {
  // Default on: a setup still on the old Anthropic defaults moves its model list and oracle to Claude Code.
  const migrated = run(anthropicOnly, anthropicOnly);
  assert.deepEqual(pick(migrated), pick(template));
- assert.deepEqual(migrated.enabledModels.filter((m) => m.includes("claude")), ["claude-code/claude-opus-5-5:high", "claude-code/claude-fable-5-2:high"]);
+ assert.deepEqual(migrated.enabledModels.filter((m) => m.includes("claude")), ["claude-code/claude-opus-5-5:medium", "claude-code/claude-fable-5-2:high"]);
  assert.equal(migrated.subagents.agentOverridesByProvider["openai-codex"].oracle.model, "claude-code/claude-fable-5-2");
  // Both routes keep compaction room and a cross-lab oracle, whichever provider a session uses.
  for (const claude of ["anthropic", "claude-code"]) {
@@ -75,6 +75,15 @@ try {
  const nextFable = JSON.parse(JSON.stringify(template).replaceAll("claude-fable-5-2", "claude-fable-5-1"));
  const upgraded = run(nextFable, onRoute(nextFable, "claude-code"));
  assert.deepEqual(pick(upgraded), pick(template));
+
+ // 2026-12-01: the default moved from Sol to Opus. Provider and model move together, on the Claude route the feature picks.
+ const solDefault = { ...template, defaultProvider: "openai-codex", defaultModel: "gpt-6.1-sol" };
+ const chosen = (settings) => [settings.defaultProvider, settings.defaultModel];
+ assert.deepEqual(chosen(run(solDefault, solDefault)), ["claude-code", "claude-opus-5-5"]);
+ assert.deepEqual(chosen(run(solDefault, solDefault, { "claude-code": false })), ["anthropic", "claude-opus-5-5"]);
+ assert.deepEqual(chosen(run(template, run(solDefault, solDefault), { "claude-code": false })), ["anthropic", "claude-opus-5-5"], "turning the feature off moves the default back");
+ // A model the user picked keeps its own provider, even when only the model differs from the old template.
+ assert.deepEqual(chosen(run(solDefault, { ...solDefault, defaultModel: "gpt-6-astra" })), ["openai-codex", "gpt-6-astra"]);
  console.log("Claude Code model defaults follow the claude-code feature: ok");
 } finally {
  rmSync(root, { recursive: true, force: true });

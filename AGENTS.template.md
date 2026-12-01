@@ -45,10 +45,11 @@ Vibes owns its managed extensions, skills and prompts: `/onboard` and the startu
 
 ## Models and subagents
 
-- `openai-codex/gpt-6.1-sol` (medium thinking; high for hard problems): technical work, debugging, data analysis and careful review.
+- Default models:
+  - `claude-code/claude-opus-5-5` (medium thinking): most tasks. Use `gemini-4-neon` instead where the user prefers it.
+  - `claude-code/claude-fable-5-2` (high thinking): particularly tricky conceptual problems.
+  - `openai-codex/gpt-6.1-sol`: well-specified tasks.
 - The home defaults use `openai-codex`, including `openai-codex/gpt-6-astra`; sign in with `/login openai-codex`. Preserve a working provider. `/login openai` (**Sign in with ChatGPT**) is optional for eligible Plus/Pro users. Change provider only when the user chooses it and a real model/tool request succeeds; never copy credentials between providers.
-- `claude-code/claude-opus-5-5` (high thinking): writing, UX judgement, product sense and design taste.
-- `claude-code/claude-fable-5-2` (high thinking): bold ideation and inventive prototypes.
 - Claude models run on the user's Claude subscription through Claude Code, via the Vibes `claude-code` extension (pi-claude-code; see the Vibes README). If a `claude-code` model fails because Claude Code is not logged in, ask the user to run `claude auth login` in a terminal on their Mac, then `/claude-code-status` in Pi.
 - Delegation to subagents is authorised without asking.
 - Use subagents for independent second opinions or parallel work: tasks you can fan out, or a bounded task that runs alongside your own substantive work. Otherwise, work directly. Avoid a single parent managing a single worker when the parent adds no substantive work beyond waiting, monitoring or relaying results.

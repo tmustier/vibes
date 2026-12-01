@@ -15,10 +15,10 @@ import { patchRadiusWork } from "../lib/cache-safe-radius-work.mjs";
 import { featureDefaults, readFeatureConfig } from "../lib/features.ts";
 import { migrateVoiceSettings } from "./migrate-voice-settings.mjs";
 
+// A group of keys syncs as one: a model the user chose stays with the provider it came from.
 const SETTINGS_KEYS = [
 	"enabledModels",
-	"defaultProvider",
-	"defaultModel",
+	["defaultProvider", "defaultModel"],
 	"defaultThinkingLevel",
 	"cacheWarming",
 	"tuiMode",
@@ -40,9 +40,9 @@ function claudeProvider(settings) {
 	return enabled && !excluded ? "claude-code" : "anthropic";
 }
 
-// Model references only: provider-keyed settings and compaction keys carry both routes.
+// Model references and the default provider only: provider-keyed settings and compaction keys carry both routes.
 const onClaudeRoute = (value, provider) => {
-	if (typeof value === "string") return value.replace(/^(?:anthropic|claude-code)(?=\/claude-)/, provider);
+	if (typeof value === "string") return value.replace(/^(?:anthropic|claude-code)(?=\/claude-|$)/, provider);
 	if (Array.isArray(value)) return value.map((item) => onClaudeRoute(item, provider));
 	if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, onClaudeRoute(item, provider)]));
 	return value;
@@ -81,15 +81,19 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const target = lookup(targetRoot);
 	const updated = [];
 	const kept = [];
-	for (const key of keys ?? Object.keys({ ...previous, ...next })) {
-		if (isDeepStrictEqual(target[key], next[key])) continue;
-		if (key in target && !isDeepStrictEqual(target[key], previous[key]) && !isDeepStrictEqual(target[key], previousOther[key])) {
-			kept.push(key);
+	for (const entry of keys ?? Object.keys({ ...previous, ...next })) {
+		const group = [entry].flat();
+		const pick = (root) => group.map((key) => root[key]);
+		if (isDeepStrictEqual(pick(target), pick(next))) continue;
+		if (group.some((key) => key in target) && !isDeepStrictEqual(pick(target), pick(previous)) && !isDeepStrictEqual(pick(target), pick(previousOther))) {
+			kept.push(...group);
 			continue;
 		}
-		if (key in next) target[key] = next[key];
-		else delete target[key];
-		updated.push(key);
+		for (const key of group) {
+			if (key in next) target[key] = next[key];
+			else delete target[key];
+		}
+		updated.push(...group);
 	}
 	if (updated.length > 0) {
 		mkdirSync(dirname(targetPath), { recursive: true });
