@@ -147,6 +147,16 @@ pi_bin() {
 	return 1
 }
 
+# Every pi on PATH that is the Pi package itself. Updates run with nvm's bin first, but a user's
+# shell can put another copy first: on one Mac ~/.local/bin stayed on Pi 1.0.3 while the nvm copy
+# moved to 1.7.0, so bundled extensions built for the pin failed in every session.
+pi_bins() {
+	local bin
+	while IFS= read -r bin; do
+		case "$(readlink -f "$bin")" in */@earendil-works/pi-coding-agent/*) echo "$bin" ;; esac
+	done < <(type -ap pi)
+}
+
 # Only the packages Vibes installs (settings.template.json), in whatever form the user's settings
 # name them (for example with an @branch). Never the user's own packages.
 update_vibes_packages() {
@@ -207,20 +217,23 @@ check_surf() { node "$VIBES/scripts/surf-runtime.mjs" check; }
 
 pinned_pi() { node -p "require('$VIBES/package.json').devDependencies['@earendil-works/pi-coding-agent']"; }
 
-# The Pi version Vibes pins, installed wherever Pi already lives. Freeze dependency resolution
+# The Pi version Vibes pins, installed in every place Pi already lives. Freeze dependency resolution
 # at the tested cutoff, not Pi's publish time (its dependencies can be published minutes later).
 install_pinned_pi() {
-	local pinned before bin
+	local pinned before bin bins
 	pinned=$(pinned_pi) || return 1
 	before=$(node -p "require('$VIBES/package.json').piDependencyCutoff") || return 1
-	if bin=$(pi_bin); then
-		[ "$("$bin" --version)" = "$pinned" ] && return 0
-		npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
-	else
+	bins=$(pi_bins)
+	if [ -z "$bins" ]; then
 		npm install -g --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
-		bin=$(pi_bin) || return 1
+		bins=$(pi_bins)
+		[ -n "$bins" ] || return 1
 	fi
-	[ "$("$bin" --version)" = "$pinned" ]
+	while IFS= read -r bin; do
+		[ "$("$bin" --version)" = "$pinned" ] && continue
+		npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
+		[ "$("$bin" --version)" = "$pinned" ] || return 1
+	done <<<"$bins"
 }
 
 # The first update to the Pi 1.0 pin runs a Pi agent that checks the MCP migration and repairs
@@ -376,7 +389,7 @@ cmd_hotfix_check() {
 	message=$(git -C "$VIBES" tag -l --format='%(contents:subject)' "$tag")
 	# Replacing Pi under a running session can break it: a hotfix that moves Pi waits until Pi is closed.
 	pinned=$(git -C "$VIBES" show "$tag:package.json" | node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).devDependencies["@earendil-works/pi-coding-agent"])') || return 1
-	current=$("$(pi_bin)" --version 2>/dev/null)
+	current=$(pi_bins | while IFS= read -r bin; do "$bin" --version 2>/dev/null; done | sort -u)
 	if [ "$pinned" != "$current" ] && pi_running; then
 		echo "--- this hotfix moves Pi to $pinned; it waits until Pi is closed (checked hourly)"
 		if [ "$(cat "$waiting" 2>/dev/null)" != "$tag" ]; then

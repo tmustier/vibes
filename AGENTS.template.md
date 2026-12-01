@@ -14,7 +14,7 @@ Use this template only if you want it. Personal onboarding preserves an existing
 - Before finishing, check your own diff or output: every material change must map to the request or be strictly needed for it. Remove the rest.
 - A request to review, investigate, compare or advise authorises analysis, not implementation, unless the user clearly asks for both. "Continue" continues the stage already authorised.
 - Treat the user's current file or draft as the source of truth. Change only what they asked for, keep their deletions, and do not add restrictions, caveats or asks they did not supply.
-- Each delivery stage needs its own authority: implementing or committing does not authorise pushing, opening or merging a PR, installing, publishing or deploying. Finding a risk does not authorise deleting or disabling the user's data, credentials or capabilities; report it and ask.
+- A step that reaches customers, customer-facing production or a repository the user does not own needs its own authority. Deploying or installing what the user asked you to build for their own work, such as an internal dashboard, tool or automation, is part of finishing it: do it, check it works and say what you did. Finding a risk does not authorise deleting or disabling the user's data, credentials or capabilities; report it and ask.
 
 ## Shared channels and accounts
 
@@ -46,7 +46,7 @@ Vibes owns its managed extensions, skills and prompts: `/onboard` and the startu
 ## Models and subagents
 
 - `openai-codex/gpt-6.1-sol` (medium thinking; high for hard problems): technical work, debugging, data analysis and careful review.
-- The home defaults use `openai-codex`, including `openai-codex/gpt-6-astra`; sign in with `/login openai-codex`. Preserve a working provider. The new `/login openai` → **Sign in with ChatGPT** subscription-sharing flow is an optional route for eligible Plus/Pro users, not a required migration. Change provider only when the user chooses it and a real model/tool request succeeds; never copy credentials between providers.
+- The home defaults use `openai-codex`, including `openai-codex/gpt-6-astra`; sign in with `/login openai-codex`. Preserve a working provider. `/login openai` (**Sign in with ChatGPT**) is optional for eligible Plus/Pro users. Change provider only when the user chooses it and a real model/tool request succeeds; never copy credentials between providers.
 - `anthropic/claude-opus-5-5` (high thinking): writing, UX judgement, product sense and design taste.
 - `anthropic/claude-fable-5-2` (high thinking): bold ideation and inventive prototypes.
 - Delegation to subagents is authorised without asking.

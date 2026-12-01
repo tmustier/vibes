@@ -144,6 +144,7 @@ type ArtifactInput = {
 };
 // JSON result fields used from Claude Code's publish, list and read responses.
 type ArtifactResult = {
+	created_from_type?: boolean;
 	artifact_id?: string;
 	version?: string;
 	path?: string;
@@ -319,6 +320,8 @@ export default function claudeArtifacts(
 			result = JSON.parse(text);
 		} catch {}
 		if (action === "publish") {
+			// Type-only creates return a URL and version, without artifact_id.
+			if (result?.created_from_type && !result.artifact_id) result.artifact_id = artifactId(result.url);
 			if (!result?.artifact_id || !result.version) return;
 			seenVersions.set(result.artifact_id, result.version);
 			refusedPages.delete(result.artifact_id);
@@ -371,6 +374,14 @@ export default function claudeArtifacts(
 			}
 			deleted.set(event.toolCallId, { url, id });
 			return;
+		}
+		// Claude Code checks a `root` publish against a base recorded at approval, which needs the tool-use
+		// id MCP calls lack, so every such publish fails. Paths in `files` publish the same layout.
+		if ((input.action ?? "publish") === "publish" && input.root != null) {
+			return {
+				block: true,
+				reason: "Publish refused, nothing was published: `root` cannot work from Pi, because Claude Code's approval check for it needs a tool-use id that MCP calls never carry, so it always fails with \"could not verify the publish base is unchanged since approval\". Publish again without `root`: map each served path in `files` to its source file, by absolute path under the working directory or scratchpad, and for an Artifact made from a type also map `file_path` at its served path there.",
+			};
 		}
 		if ((input.action ?? "publish") !== "publish" || input.type_url != null) return;
 		// The same file redeploys to the same artifact, as the tool's description promises.

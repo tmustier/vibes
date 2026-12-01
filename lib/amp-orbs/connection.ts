@@ -226,9 +226,14 @@ export async function launch({ cwd, mode, prompt, title, project, features = [],
 	};
 	// agent-default (not a user rule): 2026-10-28. The 2 minute limit the CLI launch had.
 	const deadline = AbortSignal.any([AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
+	const failure = (message: string) => new Error(`${message}; check amp threads list before retrying (a remote thread may already exist).${projectID === null ? ` No Amp project matched ${cwd}; pass project if this launch needs one.` : ""}`);
 	const response = await post(ampOrigin(), "/api/internal?createRemoteExecutorThread", { method: "createRemoteExecutorThread", params }, deadline)
-		.then((r) => r.json())
-		.catch(() => { throw new Error("Amp orb launch failed or was cancelled; check amp threads list before retrying (a remote thread may already exist)"); });
-	if (!response.ok) throw new Error(`Amp refused to create the orb: ${response.error.message}`);
-	return response.result.threadID;
+		.catch(() => { throw failure("Amp orb launch failed or was cancelled"); });
+	// A proxy or server failure may not return JSON. Preserve its status, not its arbitrary body.
+	const body = await response.json().catch(() => { throw failure(`Amp orb launch returned invalid JSON (HTTP ${response.status})`); });
+	if (!response.ok || !body?.ok) {
+		const detail = typeof body?.error?.message === "string" ? body.error.message.slice(0, 500) : "Unknown launch error";
+		throw failure(`Amp refused to create the orb: ${detail} (HTTP ${response.status})`);
+	}
+	return body.result.threadID;
 }

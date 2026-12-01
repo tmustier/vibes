@@ -46,6 +46,7 @@ SUITES = {
         "node tests/test_pi_1_migration.mjs",
         "node tests/test_rolling_packages.mjs",
         "node tests/test_surf_runtime.mjs",
+        "npx --no-install jiti tests/test_surf.mjs",
     ],
     "macos": [
         "bash tests/test_vibes_check.sh",

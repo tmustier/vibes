@@ -2,6 +2,8 @@
 // scratch HOME and checks the processes it leaves behind.
 //   node --experimental-strip-types tests/pi_browser_acceptance.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
@@ -68,6 +70,26 @@ await seeded.contexts()[0].addCookies([{ name: "pi_acceptance", value: "kept", d
 const legacyPid = chromePids(legacyProfile)[0];
 assert.equal(await waitFor(() => bundleId(legacyPid), "legacy Chrome to register"), "com.google.Chrome", "the old launch shares the user's Chrome app identity");
 
+// Inject macOS-style Trash denials only in this scratch child. A chmod must
+// never be attempted; a denied rename must not prevent opening any page.
+const denyTrash = process.env.PI_BROWSER_DENY_TRASH === "1";
+const warnings = [];
+const originalRename = fs.renameSync;
+if (denyTrash) {
+  const chmod = fs.chmodSync;
+  const rename = fs.renameSync;
+  fs.chmodSync = (path, ...args) => {
+    if (String(path) === join(homedir(), ".Trash")) throw new Error("EPERM: chmod scratch Trash");
+    return chmod(path, ...args);
+  };
+  fs.renameSync = (from, to) => {
+    if (String(to).startsWith(join(homedir(), ".Trash") + "/")) throw new Error("EPERM: rename into scratch Trash");
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  console.warn = (message) => warnings.push(message);
+}
+
 // 2. The real extension, as Pi loads it.
 const tools = new Map();
 const commands = new Map();
@@ -84,14 +106,49 @@ const [pid] = chromePids(profile);
 assert.ok(pid, "Pi browser runs on its own profile");
 assert.equal(await waitFor(() => bundleId(pid), "Pi browser to register"), "com.google.chrome.for.testing", "Pi browser is not registered as the user's Google Chrome");
 assert.deepEqual(chromePids(legacyProfile), [], "the old Google Chrome instance was stopped");
-assert.equal(existsSync(legacyProfile), false, "the old profile left the browser root");
-assert.equal(readdirSync(join(homedir(), ".Trash")).filter((name) => name.startsWith("pi-browser-chrome-profile-")).length, 1, "the old profile is in the Trash");
+assert.equal(existsSync(legacyProfile), denyTrash, "only a denied Trash move keeps the old profile");
+assert.equal(readdirSync(join(homedir(), ".Trash")).filter((name) => name.startsWith("pi-browser-chrome-profile-")).length, denyTrash ? 0 : 1);
+if (denyTrash) {
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /old profile was kept/);
+}
 
 const status = await run({ action: "status" });
 const port = status.details.port;
 const check = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
 const cookie = (await check.contexts()[0].cookies("https://example.com/")).find((item) => item.name === "pi_acceptance");
 assert.equal(cookie?.value, "kept", "the old profile's login moved across");
+
+// Hidden uploads must use setInputFiles, not fill's visibility/text checks.
+const uploadPath = join(homedir(), "upload.txt");
+writeFileSync(uploadPath, "scratch upload");
+await run({ action: "open", url: "data:text/html,<input type=file id=upload hidden><button id=target>Target</button>" });
+const fixture = check.contexts()[0].pages().find((page) => page.url().startsWith("data:text/html"));
+assert.ok(fixture);
+await assert.rejects(run({ action: "fill", selector: "#upload", value: uploadPath, timeout_ms: 200 }), /visible|file input/);
+await run({ action: "set_input_files", selector: "#upload", files: [uploadPath] });
+assert.equal(await fixture.locator("#upload").evaluate((input) => input.files[0].name), "upload.txt");
+await run({ action: "set_input_files", selector: "#upload", files: [] });
+assert.equal(await fixture.locator("#upload").evaluate((input) => input.files.length), 0);
+await assert.rejects(run({ action: "set_input_files", selector: "#upload" }), /requires files/);
+await fixture.locator("#upload").evaluate((input) => { input.hidden = false; });
+await run({ action: "snapshot" });
+const uploadRef = await fixture.locator("#upload").getAttribute("data-pi-ref");
+await run({ action: "set_input_files", ref: uploadRef, files: [uploadPath] });
+assert.equal(await fixture.locator("#upload").evaluate((input) => input.files.length), 1);
+
+// Reproduce a possible #1764 mechanism, not a claim about the unavailable site:
+// a snapshot's DOM node is hidden after capture. Press has no visibility check.
+const targetRef = await fixture.locator("#target").getAttribute("data-pi-ref");
+await fixture.locator("#target").evaluate((button) => {
+  button.style.display = "none";
+  button.addEventListener("keydown", () => { document.title = "key received"; });
+});
+await assert.rejects(run({ action: "click", ref: targetRef, timeout_ms: 200 }), /visible/);
+await run({ action: "press", ref: targetRef, key: "Enter", timeout_ms: 200 });
+assert.notEqual(await fixture.title(), "key received", "press can return success without activating a hidden target");
+console.log("Hidden upload and stale-hidden-ref reproduction passed; navigator.webdriver=", await fixture.evaluate(() => navigator.webdriver));
+await run({ action: "close" });
 
 // 3. stop really stops Chrome.
 const stopped = await run({ action: "stop" });
@@ -212,11 +269,20 @@ assert.deepEqual(chromePids(profile), [], "nothing restarted Chrome after stop")
 await within(run({ action: "status" }));
 
 // 7. /browser-reset stops the running browser and moves its profile to the Trash.
+// Its explicit destructive operation may report a denied Trash; unlike startup,
+// it must not claim the profile moved. Restore permission for the normal reset.
+if (denyTrash) {
+  await assert.rejects(commands.get("browser-reset").handler("", { hasUI: false, ui: { notify() {} } }), /EPERM/);
+  assert.ok(existsSync(profile));
+  fs.renameSync = originalRename;
+  syncBuiltinESMExports();
+}
 const notices = [];
 await commands.get("browser-reset").handler("", { hasUI: false, ui: { notify: (message) => notices.push(message) } });
 assert.deepEqual(notices, ["Pi browser profile moved to Trash."]);
 await waitFor(() => chromePids(profile).length === 0, "Pi browser to exit on reset");
 assert.equal(existsSync(profile), false, "reset moved the profile");
 
+if (denyTrash) assert.equal(warnings.length, 1, "later launches do not retry or repeat the warning");
 console.log("pi-browser acceptance passed");
 process.exit(0);

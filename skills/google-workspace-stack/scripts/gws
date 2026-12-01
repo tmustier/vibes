@@ -91,7 +91,7 @@ if [[ -z "$ACCESS_TOKEN" ]]; then
   TMP_DIR="$(mktemp -d "$CACHE_DIR/gws-auth.XXXXXX")"
   TOKEN_EXPORT="$TMP_DIR/gog-token.json"
   cleanup() {
-    rm -f "$TOKEN_EXPORT"
+    rm -f "$TOKEN_EXPORT" "$TMP_DIR/access-token.json"
     rmdir "$TMP_DIR" 2>/dev/null || true
   }
   trap cleanup EXIT
@@ -130,7 +130,9 @@ PY
     # Let gog use its own keyring-held client secret to refresh, then export the
     # resulting short-lived access token. This supports clients whose secret is
     # intentionally absent from credentials.json.
-    gog auth doctor --json >/dev/null 2>&1 || true
+    # auth doctor only diagnoses; even --check discards the refreshed token.
+    # A read-only API call persists it in gog's keyring for this account.
+    gog --account "$ACCOUNT" --readonly --no-input drive ls --max 1 --json >/dev/null 2>&1 || true
     export_gog_token || true
     load_exported_access_token || true
   fi
@@ -164,7 +166,7 @@ PY
   fi
 
   if [[ "$CACHE_ENABLED" -eq 1 ]]; then
-    TMP_CACHE="$TOKEN_CACHE.tmp"
+    TMP_CACHE="$TMP_DIR/access-token.json"
     python3 - "$TMP_CACHE" "$ACCESS_TOKEN" "$EXPIRES_AT" <<'PY'
 import json, sys
 path, token, expires_at = sys.argv[1:4]
@@ -180,4 +182,8 @@ PY
   fi
 fi
 
+# exec does not run EXIT traps; remove exported credentials before handing off.
+if [[ -n "${TMP_DIR:-}" ]]; then
+  cleanup
+fi
 exec env GOOGLE_WORKSPACE_CLI_TOKEN="$ACCESS_TOKEN" "$RAW_GWS_BIN" "${ARGS[@]}"

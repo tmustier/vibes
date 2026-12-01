@@ -32,6 +32,7 @@ const ACTIONS = [
   "snapshot",
   "click",
   "fill",
+  "set_input_files",
   "press",
   "wait",
   "screenshot",
@@ -71,6 +72,7 @@ const BROWSER_ROOT = join(homedir(), ".pi/agent/browser");
 const PROFILE_ROOT = join(BROWSER_ROOT, "chrome-for-testing-profile");
 const ACTIVE_PORT_FILE = join(PROFILE_ROOT, "DevToolsActivePort");
 const LEGACY_PROFILE_ROOT = join(BROWSER_ROOT, "chrome-profile");
+const LEGACY_MIGRATED_FILE = join(BROWSER_ROOT, "legacy-profile-migrated");
 const LEGACY_ACTIVE_PORT_FILE = join(LEGACY_PROFILE_ROOT, "DevToolsActivePort");
 const LAUNCH_LOCK = join(BROWSER_ROOT, "launch.lock");
 const ARTIFACT_ROOT = join(BROWSER_ROOT, "artifacts");
@@ -368,6 +370,24 @@ export async function stopChrome(playwright: PlaywrightModule, port: number): Pr
   if (await endpointIsLive(port)) throw new Error("Pi browser did not stop.");
 }
 
+// Trash belongs to macOS, not Pi: never chmod an existing Trash directory.
+export function moveProfileToTrash(profile: string, trashRoot: string, name: string): void {
+  mkdirSync(trashRoot, { recursive: true, mode: 0o700 });
+  renameSync(profile, join(trashRoot, name));
+}
+
+export function retireLegacyProfile(profile: string, trashRoot: string, marker: string, warn: (message: string) => void): void {
+  if (existsSync(marker)) return;
+  // Cookies are already installed. Record that before the best-effort cleanup,
+  // so a protected Trash cannot block browsing or repeat the import on restart.
+  writeFileSync(marker, "Cookies migrated.\n", { mode: 0o600 });
+  try {
+    moveProfileToTrash(profile, trashRoot, `pi-browser-chrome-profile-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+  } catch (error) {
+    warn(`Pi browser cookies were migrated, but the old profile was kept at ${profile}: could not move it to Trash (${error instanceof Error ? error.message : String(error)}).`);
+  }
+}
+
 async function migrateLegacyProfile(playwright: PlaywrightModule, port: number): Promise<void> {
   // Read and close the old browser only when it is Chrome on the old profile;
   // a stale port file may name another browser.
@@ -387,9 +407,7 @@ async function migrateLegacyProfile(playwright: PlaywrightModule, port: number):
   if (cookies.length > 0 && installed === 0) {
     throw new Error("No cookies from the old Pi browser profile could be installed; the old profile was kept.");
   }
-  const trash = join(homedir(), ".Trash", `pi-browser-chrome-profile-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-  ensurePrivateDirectory(dirname(trash));
-  renameSync(LEGACY_PROFILE_ROOT, trash);
+  retireLegacyProfile(LEGACY_PROFILE_ROOT, join(homedir(), ".Trash"), LEGACY_MIGRATED_FILE, console.warn);
 }
 
 async function installCookies(context: BrowserContext, cookies: Cookie[]): Promise<{ installed: number; rejected: number }> {
@@ -413,7 +431,7 @@ async function ensureChromeProcess(playwright: PlaywrightModule): Promise<number
   ensurePrivateDirectory(ARTIFACT_ROOT);
 
   const existing = readActivePort();
-  if (existing && !existsSync(LEGACY_PROFILE_ROOT) && !existsSync(LAUNCH_LOCK) && (await endpointIsLive(existing))) {
+  if (existing && (!existsSync(LEGACY_PROFILE_ROOT) || existsSync(LEGACY_MIGRATED_FILE)) && !existsSync(LAUNCH_LOCK) && (await endpointIsLive(existing))) {
     return existing;
   }
 
@@ -428,7 +446,7 @@ async function ensureChromeProcess(playwright: PlaywrightModule): Promise<number
     }
     // Logins imported into the old Google Chrome profile move across once. The
     // old profile stays until they are installed, so an interrupted move retries.
-    if (existsSync(LEGACY_PROFILE_ROOT)) await migrateLegacyProfile(playwright, port);
+    if (existsSync(LEGACY_PROFILE_ROOT) && !existsSync(LEGACY_MIGRATED_FILE)) await migrateLegacyProfile(playwright, port);
     return port;
   } finally {
     releaseLaunchLock(lock);
@@ -789,9 +807,7 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
       activePage = undefined;
       ownedPages.clear();
       if (existsSync(PROFILE_ROOT)) {
-        const trash = join(homedir(), ".Trash", `pi-browser-profile-${new Date().toISOString().replace(/[:.]/g, "-")}`);
-        ensurePrivateDirectory(dirname(trash));
-        renameSync(PROFILE_ROOT, trash);
+        moveProfileToTrash(PROFILE_ROOT, join(homedir(), ".Trash"), `pi-browser-profile-${new Date().toISOString().replace(/[:.]/g, "-")}`);
       }
       ctx.ui.notify("Pi browser profile moved to Trash.", "info");
     },
@@ -816,7 +832,7 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "browser",
     label: "Persistent Browser",
-    description: "Operate Pi's persistent agent-controlled Chrome. It shares cookies imported once with /browser-import. Use snapshot to get stable element refs, then click/fill by ref. Supports Playwright selectors when needed. Output is truncated to 12,000 characters.",
+    description: "Operate Pi's persistent agent-controlled Chrome. It shares cookies imported once with /browser-import. Use snapshot to get stable element refs, then click/fill by ref. Supports Playwright selectors when needed. Use set_input_files with files (local paths; [] clears) for file inputs, including hidden ones. Output is truncated to 12,000 characters.",
     promptSnippet: "Operate the persistent logged-in Pi Chrome browser; snapshot pages for element refs before clicking or filling",
     promptGuidelines: [
       "Use browser for authenticated browser UI when a direct API or purpose-built tool is not more effective.",
@@ -832,6 +848,7 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
       ref: Type.Optional(Type.String({ description: "Element ref from the latest snapshot, such as e3." })),
       selector: Type.Optional(Type.String({ description: "Playwright selector fallback when no snapshot ref is available." })),
       value: Type.Optional(Type.String({ description: "Text for fill." })),
+      files: Type.Optional(Type.Array(Type.String(), { description: "Local file paths for set_input_files; [] clears the input." })),
       key: Type.Optional(Type.String({ description: "Playwright key name for press, such as Enter or Meta+A." })),
       text: Type.Optional(Type.String({ description: "Visible text to wait for." })),
       delay_ms: Type.Optional(Type.Integer({ minimum: 0, maximum: 60_000, description: "Explicit delay for wait." })),
@@ -915,6 +932,12 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
           const locator = resolveLocator(page, params.ref, params.selector);
           await locator.fill(params.value, { timeout });
           return { content: [{ type: "text" as const, text: `Filled ${params.ref ? `ref=${params.ref}` : params.selector} with ${params.value.length} characters.` }], details: { action, page_id: pageId(pageIds, page), valueLength: params.value.length } };
+        }
+
+        if (action === "set_input_files") {
+          if (params.files === undefined) throw new Error("browser set_input_files requires files.");
+          await resolveLocator(page, params.ref, params.selector).setInputFiles(params.files, { timeout });
+          return { content: [{ type: "text" as const, text: `Set ${params.files.length} file(s) on ${params.ref ? `ref=${params.ref}` : params.selector}.` }], details: { action, page_id: pageId(pageIds, page), fileCount: params.files.length } };
         }
 
         if (action === "press") {

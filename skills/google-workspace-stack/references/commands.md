@@ -12,12 +12,16 @@ gog gmail send --help
 ```
 
 ### Calendar
+`calendar events` accepts one positional calendar ID; use repeated `--cal <id>` (or `--calendars id1,id2`) for several. Its `--fields` is a Calendar API list-response mask, e.g. `items(id,summary,start,end),nextPageToken,timeZone`, not bare event fields.
+
 ```bash
 gog calendar list --days 7 --json
 gog calendar create primary --title "Intro" --from "2026-03-10 14:00" --to "2026-03-10 14:30"
 ```
 
 ### Drive
+`drive ls --query` still lists only the selected folder (My Drive root by default); use `--all --query` to search across accessible folders/shared drives, or `--parent <folder-id>` for a known folder.
+
 ```bash
 gog drive ls --max 20 --json
 gog drive search "pipeline" --json
@@ -46,6 +50,10 @@ gog slides update-notes <presentationId> <slideId> --content "New notes" --json
 ## Advanced CLI: `gws`
 
 Use `gws` for raw API access. `gwsa` remains as a compatibility alias, but new usage should prefer `gws`.
+
+`--json` takes inline JSON, not `@file`; shell substitution (`--json "$(cat body.json)"`) works but exposes the body in process arguments, so do not use it for secrets on an untrusted host.
+
+`gws-raw auth export` masks secrets by default; only for an intentional credential transfer, use `--unmasked` redirected to a private file (never display it in chat or logs). The `gws` wrapper borrows gog's token; this export concerns gws-raw's separate login.
 
 ```bash
 # Introspection

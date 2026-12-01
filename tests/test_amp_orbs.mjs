@@ -302,11 +302,14 @@ const authorizations = [];
 const replies = [];
 const creations = [];
 const created = [];
+let creationStatus = 200;
 const server = http.createServer(async (request, response) => {
 	if (request.url === "/api/internal?createRemoteExecutorThread") {
 		let body = ""; for await (const chunk of request) body += chunk;
 		creations.push({ authorization: request.headers.authorization, ...JSON.parse(body) });
-		return response.end(JSON.stringify(created.shift()));
+		const reply = created.shift();
+		response.statusCode = creationStatus;
+		return response.end(typeof reply === "string" ? reply : JSON.stringify(reply));
 	}
 	if (request.method === "POST") {
 		authorizations.push(request.headers.authorization);
@@ -398,6 +401,36 @@ test("native launch opens with a hidden placeholder for Pi's labelled task", asy
 	await assert.rejects(launch(options), /Amp refused to create the orb: Unknown agent mode/);
 	creations.splice(0);
 	authorizations.splice(0);
+});
+
+test("launch failures retain HTTP diagnostics and mention an unmatched project without prohibiting it", async (t) => {
+	t.after(() => { creationStatus = 200; creations.splice(0); created.splice(0); });
+	const options = { cwd: scratch, mode: "low", prompt: "Literal task", sessionId: "test-session" };
+	fs.writeFileSync(path.join(scratch, "project-status"), "unmatched");
+	creationStatus = 500;
+	created.push("not JSON: private server details");
+	await assert.rejects(launch(options), (error) => {
+		assert.match(error.message, /HTTP 500/);
+		assert(error.message.includes(`No Amp project matched ${scratch}; pass project if this launch needs one.`));
+		assert.match(error.message, /remote thread may already exist/);
+		assert(!error.message.includes("private server details"));
+		return true;
+	});
+	creationStatus = 400;
+	created.push({ ok: false, error: { message: "Project required " + "x".repeat(1000) } });
+	await assert.rejects(launch(options), (error) => {
+		assert.match(error.message, /Project required.*HTTP 400/);
+		assert(error.message.length < 900, "structured error excerpts are bounded");
+		return true;
+	});
+	created.push("not JSON");
+	await assert.rejects(launch({ ...options, project: "org/repo" }), (error) => {
+		assert.match(error.message, /HTTP 400/);
+		assert(!error.message.includes("No Amp project matched"));
+		return true;
+	});
+	creationStatus = 200;
+	creations.splice(0);
 });
 
 test("external-agent launch includes the literal task and Pi attribution at creation", async () => {

@@ -40,6 +40,7 @@ run() {
 		capture_pi_1_baseline() { echo mcp-before >>"$scratch/calls"; }
 		run_pi_1_migration() { echo pi-1-migration >>"$scratch/calls"; touch "$PI_1_MARKER"; }
 		pi_bin() { echo "$scratch/pi"; }
+		pi_bins() { echo "$scratch/pi"; [ ! -e "$scratch/second-pi" ] || echo "$scratch/second-pi"; }
 		pi_running() { [ -e "$scratch/pi-running" ]; }
 		osascript() { :; }
 		cmd_hotfix_check
@@ -108,6 +109,17 @@ check "failed Surf upgrade: status reports failure" 'node -e "const s=require(pr
 rm -f "$scratch/surf-fails"
 run
 check "failed Surf upgrade: retried" '[ "$(applied)" = hotfix-20260105-000000 ]'
+
+# A second Pi on PATH behind the pin also counts as moving Pi, because the hotfix replaces it too.
+rm -f "$scratch/calls"
+printf '#!/bin/bash\necho 1.0.3\n' >"$scratch/second-pi" && chmod +x "$scratch/second-pi"
+(cd "$scratch/work" && hotfix hotfix-20260106-000000 "Second copy")
+touch "$scratch/pi-running"
+run
+check "stale second Pi while Pi runs: waits" '[ -z "$(calls)" ] && [ "$(applied)" = hotfix-20260105-000000 ]'
+rm -f "$scratch/pi-running" "$scratch/second-pi"
+run
+check "stale second Pi, Pi closed: installs" '[ "$(applied)" = hotfix-20260106-000000 ]'
 
 # The hourly job: written and loaded once, left alone while unchanged.
 job() {
