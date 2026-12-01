@@ -8,6 +8,7 @@ import "./test_openai_provider.mjs";
 import "./test_sol_context.mjs";
 import "./test_web_search_settings.mjs";
 import "./test_voice_delegation_settings.mjs";
+import "./test_claude_code_models.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "vibes-sync-"));
 const write = (path, value) => {
@@ -53,7 +54,8 @@ try {
 		compaction: { enabled: true, keepRecentTokens: 30_000 },
 		packages: ["npm:personal"],
 		theme: "dark",
-		subagents: oracle("anthropic/claude-fable-6"),
+		// Claude Code is on by default, so template Claude models move to that provider.
+		subagents: oracle("claude-code/claude-fable-6"),
 	});
 	assert.deepEqual(read(join(agent, "extensions", "subagent", "config.json")), { forceTopLevelAsync: true });
 	// Destinations are personal routing, not a preference that follows template revisions.

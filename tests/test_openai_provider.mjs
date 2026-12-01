@@ -20,11 +20,13 @@ for (const id of ["gpt-6.1-sol", "gpt-6-astra"]) {
  assert.ok(template.enabledModels.includes(`openai-codex/${id}:medium`));
  assert.deepEqual(template.compaction.modelOverrides[`openai-codex/${id}`], id === "gpt-6.1-sol" ? { reserveTokens: 50000 } : undefined);
 }
-assert.ok(template.enabledModels.includes("anthropic/claude-fable-5-2:high"));
-assert.deepEqual(template.compaction.modelOverrides["anthropic/claude-fable-5-2"], { reserveTokens: 600000 });
-assert.equal(template.compaction.modelOverrides["anthropic/claude-fable-5-1"], undefined);
-assert.equal(template.subagents.agentOverridesByProvider["openai-codex"].oracle.model, "anthropic/claude-fable-5-2");
-assert.equal(template.subagents.agentOverridesByProvider.anthropic.oracle.model, "openai-codex/gpt-6.1-sol");
+assert.ok(template.enabledModels.includes("claude-code/claude-fable-5-2:high"));
+for (const claude of ["anthropic", "claude-code"]) {
+ assert.deepEqual(template.compaction.modelOverrides[`${claude}/claude-fable-5-2`], { reserveTokens: 600000 });
+ assert.equal(template.compaction.modelOverrides[`${claude}/claude-fable-5-1`], undefined);
+ assert.equal(template.subagents.agentOverridesByProvider[claude].oracle.model, "openai-codex/gpt-6.1-sol");
+}
+assert.equal(template.subagents.agentOverridesByProvider["openai-codex"].oracle.model, "claude-code/claude-fable-5-2");
 assert.match(readFileSync("prompts/onboard.md", "utf8"), /Do not require an `openai` login/);
 assert.match(readFileSync("scripts/vibes", "utf8"), /local AGENT_MODEL="\$provider\/gpt-6\.1-sol:medium"/);
 

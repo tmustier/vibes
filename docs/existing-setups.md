@@ -234,6 +234,22 @@ Pi 1.5.2 fixes the client header, and Vibes pins that version. The Fable 5.2 mod
 
 The Fable compaction override sets `reserveTokens: 600000`. With the model's 1M context window, Pi starts compaction above 400K projected context tokens. The override controls when compaction starts, not which model writes the summary.
 
+## Claude Code status check is killed, or scoped models disappear despite a valid login
+
+`Claude Code status check failed: Claude Code exited from signal SIGKILL` can occur even when `claude auth status` prints `loggedIn: true`. On macOS with Claude Code 2.1.332, the piped status process intermittently printed valid JSON but never exited. Pi killed it after 20 seconds. The status cache then saved that failed probe as a logout, hiding `claude-code/...` models in fresh sessions.
+
+Vibes pins a fork that carries the fix ([tmustier/pi-claude-code](https://github.com/tmustier/pi-claude-code), branch `vibes`): only the macOS login check gets a temporary terminal through the system `script` utility, and diagnostic failures never overwrite a confirmed login. No terminal transcript or credentials are saved. Model discovery and conversation workers keep their normal stream-json transport.
+
+Update Vibes and restart Pi or run `/reload`, then run `/claude-code-status`. Check the scoped models in a fresh session and make a real request, including a tool turn. A successful shell login check alone is not proof that Pi works. If the model catalog needs refreshing, use Pi's model refresh in the running session; do not change the user's selected models or reauthenticate solely because of a timeout. Existing sessions need a reload to stop using the old provider code.
+
+## "Claude Code is not logged in, so claude-code models cannot run"
+
+A `claude-code/...` request, the oracle, `/claude-code-status` or Pi's startup warning shows this when Claude Code on the Mac has no login. Older provider versions hid the models instead, so the same problem showed up as `No API key found for claude-code` or `Unknown subagent model 'claude-code/...'` with `anthropic/...` suggested as the closest model. Do not switch the user's models or oracle to `anthropic/...` to work around it.
+
+Ask the user to run `claude auth login` in a terminal on the Mac itself, then `/claude-code-status` in Pi. An SSH session cannot check or fix this: macOS blocks the login keychain there, so Claude Code reports logged out even when it is logged in, and the message says so. To check from SSH, open a script in the user's desktop session (`open -g some.command`) and read its output from a file.
+
+The message says when Pi last saw a login, since when it has seen a logout, and when macOS last changed the keychain item `Claude Code-credentials`. When a login disappears without explanation, compare those times with what ran on the Mac then (Pi starts, `vibes update`, Claude Code use).
+
 ## Sol still shows a 272K context window
 
 Pi 1.1.0's catalogue still lists `openai-codex/gpt-6.1-sol` at 272K after Codex raised its default to 500K. Vibes syncs `models.template.json` into the matching fields in personal `models.json`, preserving unrelated provider settings and deliberate model overrides. Restart Pi after updating and check `pi --list-models 'gpt-6.1-sol'` for 500K on the Codex route.

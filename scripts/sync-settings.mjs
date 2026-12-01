@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { patchRadiusWork } from "../lib/cache-safe-radius-work.mjs";
+import { featureDefaults, readFeatureConfig } from "../lib/features.ts";
 import { migrateVoiceSettings } from "./migrate-voice-settings.mjs";
 
 const SETTINGS_KEYS = [
@@ -29,12 +30,32 @@ const [previousDir, vibesDir, agentDir] = process.argv.slice(2);
 
 const read = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 
+// Claude models go through the user's Claude subscription (`claude-code`) while that Vibes feature
+// loads, and through Pi's own Anthropic sign-in otherwise. A native exclusion of the wrapper also
+// turns it off, on the Git source or a local clone.
+function claudeProvider(settings) {
+	const enabled = readFeatureConfig(join(agentDir, "vibes.json"))["claude-code"] ?? featureDefaults["claude-code"];
+	const excluded = (settings.packages ?? []).some((pkg) => /\/vibes(?:@[^/]*)?$/.test(pkg?.source ?? "")
+		&& pkg.extensions?.some((filter) => /^[!-](?:\.\/)?extensions\/claude-code\.ts$/.test(filter)));
+	return enabled && !excluded ? "claude-code" : "anthropic";
+}
+
+// Model references only: provider-keyed settings and compaction keys carry both routes.
+const onClaudeRoute = (value, provider) => {
+	if (typeof value === "string") return value.replace(/^(?:anthropic|claude-code)(?=\/claude-)/, provider);
+	if (Array.isArray(value)) return value.map((item) => onClaudeRoute(item, provider));
+	if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, onClaudeRoute(item, provider)]));
+	return value;
+};
+
 // `before` stands in for the previous template on the update that first ships one.
 function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const previousPath = join(previousDir, template);
 	let previousRoot = existsSync(previousPath) ? read(previousPath) : before;
 	let nextRoot = read(join(vibesDir, template));
 	const targetRoot = read(targetPath);
+	// Also counts as the previous template: its other Claude route, so switching follows the feature.
+	let previousOtherRoot = previousRoot;
 	if (template === "settings.template.json") {
 		// Provider choice is not a template migration: these OAuth grants are not interchangeable.
 		const provider = ["openai", "openai-codex"].includes(targetRoot.defaultProvider)
@@ -47,19 +68,22 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 			if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key === "openai-codex/gpt-6.1-sol" ? key : adapt(key), adapt(item)]));
 			return value;
 		};
-		previousRoot = adapt(previousRoot);
-		nextRoot = adapt(nextRoot);
+		const claude = claudeProvider(targetRoot);
+		previousOtherRoot = onClaudeRoute(adapt(previousRoot), claude === "claude-code" ? "anthropic" : "claude-code");
+		previousRoot = onClaudeRoute(adapt(previousRoot), claude);
+		nextRoot = onClaudeRoute(adapt(nextRoot), claude);
 	}
 	const path = section ? (Array.isArray(section) ? section : [section]) : [];
 	const lookup = (root) => path.reduce((value, key) => value?.[key], root) ?? {};
 	const previous = lookup(previousRoot);
+	const previousOther = lookup(previousOtherRoot);
 	const next = lookup(nextRoot);
 	const target = lookup(targetRoot);
 	const updated = [];
 	const kept = [];
 	for (const key of keys ?? Object.keys({ ...previous, ...next })) {
 		if (isDeepStrictEqual(target[key], next[key])) continue;
-		if (key in target && !isDeepStrictEqual(target[key], previous[key])) {
+		if (key in target && !isDeepStrictEqual(target[key], previous[key]) && !isDeepStrictEqual(target[key], previousOther[key])) {
 			kept.push(key);
 			continue;
 		}

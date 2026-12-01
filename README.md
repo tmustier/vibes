@@ -18,7 +18,7 @@ pi install "$HOME/projects/vibes"
 pi
 ```
 
-Run `/onboard` in Pi. It preserves your settings and credentials, applies the initial profile in `profiles/home.vibes.json`, offers the nightly updater and checks startup and real tool use. The setup uses `openai-codex` and `anthropic` logins. Connect your own accounts and keep credentials and MCP configuration outside Git.
+Run `/onboard` in Pi. It preserves your settings and credentials, applies the initial profile in `profiles/home.vibes.json`, offers the nightly updater and checks startup and real tool use. The setup uses the `openai-codex` login and, for Claude models, Claude Code's own login (the `anthropic` login when the `claude-code` feature is off). Connect your own accounts and keep credentials and MCP configuration outside Git.
 
 ## Choose features
 
@@ -42,9 +42,9 @@ Set `"claude-artifacts": false` in your feature choices to disable it. See [Clau
 
 ## Claude Code subscription
 
-Vibes bundles [pi-claude-code](https://github.com/earendil-works/pi-claude-code). `vibes update` and `/onboard` install Claude Code if it is missing. Run `claude auth login`, check `/claude-code-status` in Pi, then select a model from **Claude Code Subscription (Experimental)**. Your current model selection stays unchanged. Usage counts against your Claude subscription; upstream warns that billing may change.
+Vibes bundles [pi-claude-code](https://github.com/earendil-works/pi-claude-code). `vibes update` and `/onboard` install Claude Code if it is missing. Run `claude auth login` and check `/claude-code-status` in Pi. While this feature is on, the Vibes Claude defaults (model list and oracle) use **Claude Code Subscription (Experimental)** (`claude-code/...`) instead of `anthropic/...`; `vibes update` moves them unless you changed them yourself. Usage counts against your Claude subscription; upstream warns that billing may change.
 
-Set `"claude-code": false` in your feature choices to disable the provider and skip the CLI installation.
+Set `"claude-code": false` in your feature choices to disable the provider, skip the CLI installation and keep the Claude defaults on `anthropic/...`.
 
 ## Terminal browser
 
