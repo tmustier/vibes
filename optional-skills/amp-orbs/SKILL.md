@@ -22,7 +22,8 @@ cd <repo>                                     # the orb uses this repository
 amp -ox "$(cat brief.md)" -m medium --title "<short title>"   # prints the thread URL
 ```
 
-- `--attach <path>` uploads a local file with the message; repeat it for several files.
+- `--attach <path>` uploads a local file with the message; repeat it for several files. It works only with remote execute (`-ox`): `amp threads continue` on a local thread refuses it, so put images in a new `-ox` message or link them instead.
+- From a script, run `amp` with stdin closed (`</dev/null`, or `stdin=subprocess.DEVNULL` in Python). Amp appends piped stdin to the prompt even when you pass the prompt as an argument.
 - Record the printed thread ID (`T-…`). You need it for everything else.
 
 ## Choose a mode
@@ -61,7 +62,10 @@ amp -ox "$(cat brief.md)" -m external-agent:claude-code \
 - `amp threads continue <id> -ox "<message>"` queues a follow-up behind the current turn; it cannot unblock a pending question. Without the Pi tools, answer/steer in the Amp UI.
 - `get_thread_status` returns pending questions and approval gates directly. Do not bypass `requiresHuman` or tool approvals: the user resolves those in Amp.
 - `wait_for_threads` waits on live events until **all** threads settle (idle after work, question, approval or error), or its timeout returns current states. Cancelling the wait leaves remote work running.
+- Amp sometimes reports an error state and then retries and carries on. Before acting on an "Amp orb failed" wake-up, read `get_thread_status` again; if the orb is working, leave it, and its outcome wakes Pi again.
 - Idle is not proof of success; verify the response and task evidence. Disconnected or unknown is not idle. Transport disconnects update Pi's footer without waking the model. Avoid `amp top` polling and local model calls to invoke wait/send tools.
+- `get_thread_status`, `wait_for_threads` and wake-ups show only the latest assistant message. That can be a subagent's text, or a short reply that came after the report you need. Before you judge progress or completion, read earlier messages with `amp threads markdown <id>` or the export below.
+- An observer that is already open does not see an archive made elsewhere (`amp threads archive`). Confirm an archive with `amp threads export <id>`, whose top-level `archived` is `true`.
 - Once you have verified and handled the result, call `stop_tracking_thread` to close this session's local observer. This persists across reload and does not cancel or archive the remote orb. A later status read or message resumes tracking.
 
 To read what an orb last said:
@@ -78,6 +82,7 @@ for m in d['messages'][-3:]:
 - States seen include `streaming`, `running_tools`, `tool_use` and `idle`.
 - Exports reach 5 to 10 MB on long threads, so always filter them.
 - `amp threads markdown <id>` renders a thread for reading.
+- Files an orb shares on ampcode.com need a signed-in download: `amp files get <attachment-url> -o <path>`. An orb's GitHub login cannot upload attachments to PR comments, so have the orb share screenshots through Amp, or commit them to the branch, and download them with `amp files get`.
 
 ## Things that surprise people
 

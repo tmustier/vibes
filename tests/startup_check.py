@@ -19,19 +19,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = {
     "onboard", "mcp", "search", "computer-use-status", "fast", "hud",
-    "contextimate", "drill", "gippity", "read-agent-instructions:stats",
+    "contextimate", "drill", "live-voice", "predictions", "read-agent-instructions:stats",
     "papercuts-review", "do-less", "skill:bro", "skill:surf", "skill:extending-pi", "skill:google-workspace-stack",
     "skill:linkedin-lookup", "skill:unslop", "skill:visual-verify", "skill:tmux",
-    "goal", "create-goal", "subagents", "wut", "paste", "code", "usage", "ysk",
+    "goal", "create-goal", "subagents", "wakes", "wut", "paste", "code", "usage", "ysk",
     "browser-import", "browser-status", "browser-reset",
     "readfiles", "open", "voice-settings", "skill:chrome-cookies",
-    "skill:radius-api", "skill:ask-granola", "claude-code-status",
+    "skill:radius-api", "skill:ask-granola", "skill:socratic-tutor", "skill:theory-of-mind", "claude-code-status",
 }
 
 source = sys.argv[1] if len(sys.argv) > 1 else str(ROOT)
 agent_dir = tempfile.mkdtemp(prefix="vibes-startup-")
 Path(agent_dir, "settings.json").write_text(json.dumps({"packages": [source]}))
-env = {**os.environ, "PI_CODING_AGENT_DIR": agent_dir}
+# Pi also discovers ~/.agents/skills outside PI_CODING_AGENT_DIR.
+env = {**os.environ, "PI_CODING_AGENT_DIR": agent_dir, "HOME": agent_dir}
 
 if not Path(source).exists():
     subprocess.run(["pi", "update", "--extensions"], env=env, cwd=agent_dir, check=True)

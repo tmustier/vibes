@@ -53,7 +53,15 @@ const ctx = {
 	},
 };
 try {
-	loaded.runtime.sendUserMessage = (...args) => sent.push(args);
+	// Notes go out as wut's own message type, never as something the user typed.
+	loaded.runtime.sendUserMessage = () => assert.fail("wut sent a user message");
+	loaded.runtime.sendMessage = (message, options) => {
+		assert.deepEqual(Object.keys(message).sort(), ["content", "customType", "display"]);
+		assert.equal(message.customType, "wut-watchdog");
+		assert.equal(message.display, true);
+		assert.equal(options.triggerTurn, true, "a note that arrives once the agent is idle must still start a run");
+		sent.push([message.content, options]);
+	};
 	const command = extension.commands.get("wut").handler;
 	await handlers.get("input")({ source: "interactive" }, ctx);
 	branch.push(
@@ -64,12 +72,13 @@ try {
 		] } },
 		{ type: "message", message: { role: "toolResult", toolName: "bash", isError: true, content: [{ type: "text", text: "Missing module" }] } },
 		{ type: "message", message: { role: "user", content: "<wut_watchdog> Reassess", timestamp: now + 1 } },
+		{ type: "custom_message", customType: "wut-watchdog", content: "<wut_watchdog> wut interrupted you: you had been blocked" },
 		{ type: "compaction", summary: "The old import path no longer exists" },
 	);
 	await command("", ctx);
 	assert.equal(attempts.at(-1).selected, model, "wut should prefer openai-codex/gpt-6-luna");
 	const prompt = attempts.at(-1).request.messages[0].content[0].text;
-	for (const expected of ["Fix the import", "Checking dependencies", "Agent ran tool bash", "(FAILED)", "Missing module", "old import path"]) {
+	for (const expected of ["Fix the import", "Checking dependencies", "Agent ran tool bash", "(FAILED)", "Missing module", "old import path", "(watchdog prod:", "(watchdog interrupt:"]) {
 		assert.ok(prompt.includes(expected), expected);
 	}
 	assert.match(prompt, /last message \(the goal\):\nFix the import/);
@@ -197,7 +206,7 @@ try {
 	assert.equal(sent.length, 1);
 	assert.equal(sent[0][1]?.deliverAs, undefined, "the note starts a new run rather than queueing");
 	assert.match(sent[0][0], /^<wut_watchdog> wut interrupted you: you had been blocked for 16 min on:\nbash: .*until curl/);
-	assert.match(sent[0][0], /cancelled build/);
+	assert.match(sent[0][0], /\nObserver: "polling a cancelled build that will never be ready"\nThe call was stopped\./, "the observer's words are quoted");
 
 	// One interrupt per real user message; a later STUCK verdict waits for the blocking call to return.
 	await handlers.get("agent_start")({}, ctx);
@@ -213,8 +222,8 @@ try {
 	assert.match(notices.at(-1), /when its current tool call returns/);
 	handlers.get("tool_execution_end")({ toolCallId: "sleep" }, ctx);
 	assert.equal(sent.length, 2);
-	assert.match(sent[1][0], /^<wut_watchdog> A friendly observer.*retrying the same sleep/);
-	assert.deepEqual(sent[1][1], { deliverAs: "steer" });
+	assert.match(sent[1][0], /^<wut_watchdog> A friendly observer.* It said: "retrying the same sleep"\n/, "the observer's words are quoted");
+	assert.deepEqual(sent[1][1], { deliverAs: "steer", triggerTurn: true });
 
 	// HUNG without a long blocking call is a loop, so it steers at once.
 	now += 11 * 60_000;
@@ -222,7 +231,7 @@ try {
 	await observe("HUNG: nothing is running");
 	assert.equal(aborts, 1);
 	assert.equal(sent.length, 3);
-	assert.deepEqual(sent[2][1], { deliverAs: "steer" });
+	assert.deepEqual(sent[2][1], { deliverAs: "steer", triggerTurn: true });
 
 	// The user typing after an interrupt replaces the pending note.
 	await handlers.get("input")({ source: "interactive" }, ctx);

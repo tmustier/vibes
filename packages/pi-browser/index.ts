@@ -36,6 +36,7 @@ const ACTIONS = [
   "press",
   "wait",
   "screenshot",
+  "viewport",
   "tabs",
   "close",
   "stop",
@@ -305,6 +306,9 @@ export function chromeArguments(profile: string, keychain: "mock" | "macos"): st
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-sync",
+    // Headless Chrome's default window gives pages a 756x413 viewport, too
+    // small for desktop checks; use a common laptop size instead.
+    "--window-size=1440,900",
     // Chrome for Testing would otherwise ask macOS Keychain for its own Safe
     // Storage item, a foreground prompt; Playwright launches it the same way.
     // The legacy Google Chrome profile was encrypted with Chrome's real
@@ -832,7 +836,7 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
   pi.registerTool({
     name: "browser",
     label: "Persistent Browser",
-    description: "Operate Pi's persistent agent-controlled Chrome. It shares cookies imported once with /browser-import. Use snapshot to get stable element refs, then click/fill by ref. Supports Playwright selectors when needed. Use set_input_files with files (local paths; [] clears) for file inputs, including hidden ones. Output is truncated to 12,000 characters.",
+    description: "Operate Pi's persistent agent-controlled Chrome. It shares cookies imported once with /browser-import. Use snapshot to get stable element refs, then click/fill by ref. Supports Playwright selectors when needed. Use set_input_files with files (local paths; [] clears) for file inputs, including hidden ones. Use viewport with width and height to resize the page (for example 390x844 for mobile); pages start at 1440x900. Output is truncated to 12,000 characters.",
     promptSnippet: "Operate the persistent logged-in Pi Chrome browser; snapshot pages for element refs before clicking or filling",
     promptGuidelines: [
       "Use browser for authenticated browser UI when a direct API or purpose-built tool is not more effective.",
@@ -854,6 +858,8 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
       delay_ms: Type.Optional(Type.Integer({ minimum: 0, maximum: 60_000, description: "Explicit delay for wait." })),
       timeout_ms: Type.Optional(Type.Integer({ minimum: 1, maximum: 120_000, description: "Operation timeout." })),
       full_page: Type.Optional(Type.Boolean({ description: "Capture a full-page screenshot." })),
+      width: Type.Optional(Type.Integer({ minimum: 200, maximum: 4_000, description: "Viewport width in CSS pixels for viewport." })),
+      height: Type.Optional(Type.Integer({ minimum: 200, maximum: 4_000, description: "Viewport height in CSS pixels for viewport." })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, _ctx: ExtensionContext) {
       if (signal?.aborted) throw new Error("Browser operation cancelled.");
@@ -967,6 +973,12 @@ export default function piBrowserExtension(pi: ExtensionAPI) {
             ],
             details: { action, page_id: pageId(pageIds, page), path, url: page.url() },
           };
+        }
+
+        if (action === "viewport") {
+          if (params.width === undefined || params.height === undefined) throw new Error("browser viewport requires width and height.");
+          await page.setViewportSize({ width: params.width, height: params.height });
+          return { content: [{ type: "text" as const, text: `Viewport set to ${params.width}x${params.height} on page ${pageId(pageIds, page)}.` }], details: { action, page_id: pageId(pageIds, page), width: params.width, height: params.height } };
         }
 
         if (action === "close") {

@@ -7,6 +7,7 @@ import test from "node:test";
 const scratch = mkdtempSync(join(tmpdir(), "vibes-fast-test-"));
 process.env.PI_CODING_AGENT_DIR = scratch;
 const { fastMode } = await import("../extensions/fast-mode.ts");
+const { fastOptions } = await import("../lib/fast-mode.ts");
 const astra = { provider: "openai-codex", api: "openai-codex-responses", id: "gpt-6-astra" };
 const sol = { ...astra, id: "gpt-6.1-sol" };
 const opus46 = { provider: "anthropic", api: "anthropic-messages", id: "claude-opus-4-6" };
@@ -14,7 +15,7 @@ const configPath = join(scratch, "fast-mode.json");
 const saved = () => JSON.parse(readFileSync(configPath));
 test.after(() => rmSync(scratch, { recursive: true, force: true }));
 
-function harness(model = astra, config = { mode: "off" }, existingCommands = []) {
+function harness(model = astra, config = { mode: "off" }, existingCommands = [], codexProvider = undefined) {
 	writeFileSync(configPath, typeof config === "string" ? config : JSON.stringify(config));
 	const events = new Map();
 	const commands = new Map(existingCommands.map((name) => [name, {}]));
@@ -38,6 +39,7 @@ function harness(model = astra, config = { mode: "off" }, existingCommands = [])
 	}, (model, context, options) => { streams.push({ model, context, options }); return "stream"; });
 	const ctx = {
 		model,
+		modelRegistry: { getRegisteredNativeProvider: (id) => (id === "openai-codex" ? codexProvider : undefined) },
 		ui: {
 			theme: { fg: (_color, text) => text },
 			setStatus: (_key, value) => statuses.push(value),
@@ -135,6 +137,15 @@ test("the layer goes inert at shutdown so a reloaded instance owns the speed", a
 	assert.equal((await h.request()).service_tier, "ultrafast");
 	h.events.get("session_shutdown")({}, h.ctx);
 	assert.equal((await h.request()).service_tier, undefined);
+});
+
+test("a stream that outlives its session leaves the stale context alone", () => {
+	const h = harness(astra, { mode: "ultrafast" });
+	h.events.get("session_shutdown")({}, h.ctx);
+	// Pi throws on any read of a context whose session was replaced or reloaded.
+	Object.defineProperty(h.ctx, "model", { get: () => { throw new Error("This extension ctx is stale"); } });
+	const completed = { provider: astra.provider, model: astra.id, data: { type: "response.completed", response: { service_tier: "ultrafast" } } };
+	assert.doesNotThrow(() => h.events.get("provider_stream_event")(completed, h.ctx));
 });
 
 test("saved booleans migrate, explicit mode wins, and malformed config is preserved", async () => {
@@ -294,4 +305,52 @@ test("records each compaction's speed in an entry pointing at it, without touchi
 	await h.request(undefined, { provider: "anthropic", api: "anthropic-messages", id: "claude-opus-5-5" });
 	h.events.get("session_compact")({ compactionEntry: { id: "c3" } }, h.ctx);
 	assert.equal(h.entries.length, 1, "compactions on models without fast modes get no entry");
+});
+
+test("Ultrafast follows OpenAI's model list; GPT-6.3 Astra has Fast only", () => {
+	for (const id of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"]) {
+		assert.deepEqual(fastOptions({ ...astra, id }).map(({ value }) => value), ["off", "fast", "ultrafast"], id);
+	}
+	for (const id of ["gpt-6.3-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra"]) {
+		assert.deepEqual(fastOptions({ ...astra, id }).map(({ value }) => value), ["off", "fast"], id);
+	}
+});
+
+test("with Pi Codex Provider's transport, /fast wraps its stream in place and covers every request", async () => {
+	const astra63 = { ...astra, id: "gpt-6.3-astra" };
+	const sent = [];
+	const original = (model, context, options) => { sent.push({ model, options }); return "codex-stream"; };
+	const codex = { id: "openai-codex", streamSimple: original };
+	const h = harness(astra63, { mode: "fast" }, [], codex);
+	assert.equal(h.providers.has("openai-codex"), false, "the Codex provider's registration is left in place");
+	assert.ok(h.providers.has("openai") && h.providers.has("anthropic"));
+	const request = async (payload, model = h.ctx.model) => {
+		assert.equal(codex.streamSimple(model, "context", { onPayload: async (body) => body }), "codex-stream");
+		return sent.at(-1).options.onPayload(payload, model);
+	};
+	assert.deepEqual(await request({ model: astra63.id, input: [] }), { model: astra63.id, input: [], service_tier: "priority" });
+	assert.equal(process.env.PI_CODEX_FAST, "true", "the provider's prewarm and status follow the turn speed");
+	const reply = { role: "assistant", provider: astra63.provider, model: astra63.id, content: [] };
+	assert.deepEqual(h.finish(reply).diagnostics.map(({ details }) => details.speed), ["fast"]);
+	await h.run("ultrafast");
+	assert.deepEqual(await request({ model: astra63.id, service_tier: "ultrafast" }), { model: astra63.id }, "no Ultrafast on 6.3 Astra, and the provider's own tier is removed");
+	assert.equal(process.env.PI_CODEX_FAST, "ultrafast");
+	const astra62 = { ...astra, id: "gpt-6.2-astra" };
+	assert.equal((await request({ model: astra62.id, service_tier: "priority" }, astra62)).service_tier, "ultrafast");
+	await h.run("off");
+	assert.deepEqual(await request({ model: astra62.id, service_tier: "priority" }, astra62), { model: astra62.id }, "off strips a tier the provider set");
+	assert.equal(process.env.PI_CODEX_FAST, "false");
+	h.events.get("session_before_compact")({}, h.ctx);
+	assert.equal((await request({ model: astra63.id })).service_tier, "priority", "compaction through the stream gets the compaction speed");
+	h.events.get("session_compact")({ compactionEntry: { id: "c" } }, h.ctx);
+	const v2 = { model: astra63.id, input: [{ role: "user" }, { type: "compaction_trigger" }] };
+	assert.equal((await request(v2)).service_tier, "priority", "Codex V2 compaction, sent before our compaction window opens, gets the compaction speed");
+	// A /reload runs session_start again: the stream is wrapped once, not twice.
+	h.events.get("session_start")({}, h.ctx);
+	await h.run("fast");
+	await request({ model: astra63.id });
+	assert.equal(sent.at(-1).options.onPayload.length, 2);
+	assert.equal((await request({ model: astra63.id })).service_tier, "priority");
+	h.events.get("session_shutdown")({}, h.ctx);
+	assert.deepEqual(await request({ model: astra63.id, service_tier: "priority" }), { model: astra63.id, service_tier: "priority" }, "inert after shutdown");
 });

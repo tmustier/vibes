@@ -17,7 +17,7 @@ const forProvider = (value, provider) => {
 assert.equal(template.defaultProvider, "claude-code");
 assert.equal(template.defaultModel, "claude-opus-5-5");
 const solEntry = template.enabledModels.indexOf("openai-codex/gpt-6.1-sol:medium");
-for (const id of ["gpt-6.1-sol", "gpt-6-astra"]) {
+for (const id of ["gpt-6.1-sol", "gpt-6.3-astra"]) {
  assert.ok(template.enabledModels.includes(`openai-codex/${id}:medium`));
  assert.deepEqual(template.compaction.modelOverrides[`openai-codex/${id}`], id === "gpt-6.1-sol" ? { reserveTokens: 50000 } : undefined);
 }

@@ -34,6 +34,17 @@ An optional skill reviews an internal team meeting from its transcript: your own
 
 See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) and the package guides for [browser tools](packages/pi-browser/README.md) and [request compression](packages/pi-anthropic-gzip/README.md).
 
+## Mac app
+
+On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app` to check setup, change features, preview Pi’s interface and browse skills and prompts. The app uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Rebuild the app after updating to pick up interface changes.
+
+## Working in Pi
+
+- Pi can suggest a follow-up in the composer. Tab inserts the suggestion without sending it. This uses an extra request to the current model. Use `/predictions off` for the session or set `"composer-predictions": false` in `features`.
+- Ask Pi to wake up at a given time, when a file appears or when a process exits. Use `/wakes` to see pending requests.
+- The model list now includes GPT-6.3 Astra. To keep a particular version during updates, put `"keepModels": ["gpt-6-astra"]` alongside `features` in `vibes.json`. The optional [Codex provider](docs/codex-provider.md) adds audio input and persistent mode.
+- [Skill sharing, UI Harness and Pi Computer Use](docs/other-agents.md) are optional. Review what sharing changes before enabling it.
+
 ## Claude artifacts
 
 Ask Pi to publish a page on claude.ai, update an existing artifact, read its comments or use its shared database. The tools load when needed and require Claude Code on `PATH`, signed in with `claude auth login` to an account with artifacts enabled. Without Claude Code, the feature adds nothing.
@@ -72,7 +83,7 @@ The home updater writes `~/.pi/agent/vibes-update.json` with `updater: "home"`, 
 
 ### Realtime voice
 
-**Ctrl+Alt+Space** starts realtime voice from [GipPity Control](https://github.com/IgorWarzocha/howaboua-pi-stuff/tree/main/packages/pi-gippity-control), and `/gippity` changes its settings and audio devices. It replaced Codex Conversion's voice-only mode, which Conversion 5.1.0 removed; `vibes update` copies your old voice settings across once. Pi receives a rewrite of what you said rather than the transcript, so Vibes has the rewrite done by `openai-codex/gpt-6.1-sol` at `medium` unless you choose another model. [Realtime voice](docs/realtime-voice.md) explains why.
+**Ctrl+Alt+Space** starts Live Voice. Use `/live-voice` to change settings and audio devices. `vibes update` imports your GipPity Control settings once. Pi receives both the voice model’s handoff and your original words. See [Realtime voice](docs/realtime-voice.md).
 
 ## Privacy
 

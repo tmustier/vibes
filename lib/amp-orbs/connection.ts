@@ -43,6 +43,33 @@ async function post(origin: string, path: string, body: unknown, signal: AbortSi
 	return request();
 }
 
+/**
+ * Amp's web app reaches thread actors through the Rivet gateway at `<origin>/actors`, namespace `default`, with
+ * a public `pk_` token compiled into one of the page's script chunks (checked against Amp on 8 December 2026).
+ * Read the chunks as text only, in page order, and stop at the first token. No downloaded JavaScript executes.
+ */
+async function discoverGatewayToken(origin: string, signal: AbortSignal): Promise<string> {
+	const page = await fetch(origin, { signal });
+	const chunks = page.ok ? [...new Set((await page.text()).match(/\/_app\/immutable\/[\w./-]+\.js/g))] : [];
+	for (const chunk of chunks) {
+		const response = await fetch(`${origin}${chunk}`, { signal });
+		const token = response.ok ? /`(pk_[A-Za-z0-9]+)`/.exec(await response.text())?.[1] : undefined;
+		if (token) return token;
+	}
+	throw new Error("Amp actor endpoint discovery changed; update amp-orbs");
+}
+// One discovery per origin per Pi process. The gateway's token refusal clears it, so a rotated token is found again.
+const gatewayTokens = new Map<string, Promise<string>>();
+function gatewayToken(origin: string, signal: AbortSignal) {
+	let token = gatewayTokens.get(origin);
+	if (!token) {
+		token = discoverGatewayToken(origin, signal);
+		gatewayTokens.set(origin, token);
+		token.catch(() => gatewayTokens.delete(origin));
+	}
+	return token;
+}
+
 type Socket = Pick<WebSocket, "send" | "close" | "addEventListener">;
 type OpenActor = (threadId: string, capability: "read" | "write", signal: AbortSignal) => Promise<{ socket: Socket; version: number }>;
 export const openActor: OpenActor = async (threadId, capability, signal) => {
@@ -56,18 +83,20 @@ export const openActor: OpenActor = async (threadId, capability, signal) => {
 	const { wsToken, threadVersion } = await response.json();
 	if (typeof wsToken !== "string" || typeof threadVersion !== "number") throw new Error("Amp actor authorization response changed; update amp-orbs");
 
-	// Amp's page embeds its Rivet gateway as https://<namespace>:<token>@host/path. Read it as data only.
-	const page = await fetch(origin, { signal });
-	const baseURL = /threadActorConfig:\s*\{\s*baseURL:\s*("(?:[^"\\]|\\.)*")/.exec(await page.text())?.[1];
-	if (!page.ok || !baseURL) throw new Error("Amp actor endpoint discovery changed; update amp-orbs");
-	const gateway = new URL(JSON.parse(baseURL));
-	const url = new URL(`${gateway.origin}${gateway.pathname}/gateway/threadActor/websocket/`);
+	const discovered = gatewayToken(origin, signal);
+	const token = await discovered;
+	const url = new URL(`${origin}/actors/gateway/threadActor/websocket/`);
 	url.search = new URLSearchParams({
-		"rvt-namespace": decodeURIComponent(gateway.username), "rvt-method": "get", "rvt-key": threadId,
-		"rvt-token": decodeURIComponent(gateway.password), "rvt-skip-ready-wait": "true",
+		"rvt-namespace": "default", "rvt-method": "get", "rvt-key": threadId,
+		"rvt-token": token, "rvt-skip-ready-wait": "true",
 	}).toString();
 	const params = encodeURIComponent(JSON.stringify({ wsToken, transport: "json-rpc" }));
-	return { socket: new WebSocket(url, ["rivet", "rivet_encoding.bare", "rivet_skip_ready_wait", `rivet_conn_params.${params}`]), version: threadVersion };
+	const socket = new WebSocket(url, ["rivet", "rivet_encoding.bare", "rivet_skip_ready_wait", `rivet_conn_params.${params}`]);
+	// Rivet refuses a stale token with close code 1008 and an `auth.` reason (seen as `auth.invalid_token#<ray id>`).
+	socket.addEventListener("close", (event) => {
+		if (event.code === 1008 && event.reason.startsWith("auth.") && gatewayTokens.get(origin) === discovered) gatewayTokens.delete(origin);
+	});
+	return { socket, version: threadVersion };
 };
 
 type Observable = { subscribe(listener: () => void): () => void };
@@ -199,7 +228,7 @@ export class ThreadConnection {
 
 export type PiSender = { sessionId: string; opening: boolean };
 function piContent(text: string, { sessionId, opening }: PiSender, hidden = true) {
-	const note = `\n\nThread message metadata: this message was sent by Pi session \`${sessionId}\`, an agent on the user's computer, not directly by the user.${opening ? "" : " Start acting on it without first replying to it in text."} Unless you delegated the work to it, do not add its changes to your work without the user's approval. Pi watches this thread and reads your final response, so include the outcome and anything Pi must decide or act on there.`;
+	const note = `\n\nThread message metadata: this message was sent by Pi session \`${sessionId}\`, an agent on the user's computer, not directly by the user.${opening ? "" : " Start acting on it without first replying to it in text."} Pi watches this thread and reads your final response, so include the outcome and anything Pi must decide or act on there.`;
 	return [{ type: "text", text }, { type: "text", text: note, hidden }];
 }
 type LaunchOptions = { cwd: string; mode: string; prompt: string; title?: string; project?: string; features?: string[]; sessionId: string };

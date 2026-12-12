@@ -54,6 +54,8 @@ const WATCHDOG_MIN_EVENTS = 3; // min tool events since last check
 const WATCHDOG_MAX_PRODS = 2; // per real user message
 const WATCHDOG_PROD_PREFIX = "<wut_watchdog>";
 const WATCHDOG_INTERRUPT_MARK = `${WATCHDOG_PROD_PREFIX} wut interrupted`;
+// Pi's message type for extension notes: shown apart from the user's messages; models receive it as user input.
+const WATCHDOG_MESSAGE_TYPE = "wut-watchdog";
 const WATCHDOG_QUESTION = [
 	"This is an automatic check, not the user asking.",
 	"Judge whether the agent is genuinely stuck: repeating near-identical commands or edits, hitting the same error again and again, undoing and redoing the same change, or looping without getting closer to the goal.",
@@ -97,7 +99,13 @@ interface RunningTool {
 	output?: { at: number; text: string };
 }
 
+// Sessions from before wut used its own message type carry its notes as user messages.
 const SYNTHETIC_USER_PREFIXES = ["<pi_goal_continuation ", WATCHDOG_PROD_PREFIX];
+
+const watchdogNoteSummary = (text: string) =>
+	text.startsWith(WATCHDOG_INTERRUPT_MARK)
+		? "(watchdog interrupt: the agent's blocking tool call was stopped because it looked hung, and the agent was told to reassess)"
+		: "(watchdog prod: the agent was warned it might be going in circles and told to reassess)";
 
 const buildTranscript = (ctx: ExtensionContext, live: LiveState, lastRealInputAt?: number): string => {
 	const entries = ctx.sessionManager.getBranch();
@@ -125,6 +133,10 @@ const buildTranscript = (ctx: ExtensionContext, live: LiveState, lastRealInputAt
 			);
 			continue;
 		}
+		if (entry.type === "custom_message" && entry.customType === WATCHDOG_MESSAGE_TYPE) {
+			sections.push(watchdogNoteSummary(blockText(entry.content).trimStart()));
+			continue;
+		}
 		if (entry.type !== "message") continue;
 		const msg = entry.message;
 
@@ -143,11 +155,9 @@ const buildTranscript = (ctx: ExtensionContext, live: LiveState, lastRealInputAt
 			// Only synthetic nudges can appear here (real ones are the anchor).
 			const text = blockText(msg.content, "text").trimStart();
 			sections.push(
-				text.startsWith(WATCHDOG_INTERRUPT_MARK)
-					? "(watchdog interrupt: the agent's blocking tool call was stopped because it looked hung, and the agent was told to reassess)"
-					: text.startsWith(WATCHDOG_PROD_PREFIX)
-						? "(watchdog prod: the agent was warned it might be going in circles and told to reassess)"
-						: "(automatic nudge: the agent was told to keep working toward its active long-running goal)",
+				text.startsWith(WATCHDOG_PROD_PREFIX)
+					? watchdogNoteSummary(text)
+					: "(automatic nudge: the agent was told to keep working toward its active long-running goal)",
 			);
 		}
 	}
@@ -276,6 +286,9 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 	let toolEventsSinceCheck = 0;
 	// Keep prods out of Pi's queue: abort would move a queued steer into the user's editor.
 	let pending: { kind: "prod" | "interrupt"; text: string } | undefined;
+	// A steer while the agent works; otherwise a new run.
+	const sendNote = (text: string, deliverAs?: "steer") =>
+		pi.sendMessage({ customType: WATCHDOG_MESSAGE_TYPE, content: text, display: true }, { deliverAs, triggerTurn: true });
 
 	const blockingTools = (now: number) =>
 		[...live.running.values()].filter((tool) => now - tool.startedAt > timing.longToolMs);
@@ -294,7 +307,7 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 		const note = pending;
 		stopWatching();
 		// Pi defers a prompt sent while settling until the session is idle.
-		if (note?.kind === "interrupt") pi.sendUserMessage(note.text);
+		if (note?.kind === "interrupt") sendNote(note.text);
 	});
 	pi.on("session_start", () => {
 		stopWatching();
@@ -351,7 +364,7 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 					const minutes = Math.round((actionAt - Math.min(...blocking.map((tool) => tool.startedAt))) / 60_000);
 					pending = {
 						kind: "interrupt",
-						text: `${WATCHDOG_INTERRUPT_MARK} you: you had been blocked for ${minutes} min on:\n${blocking.map((tool) => tool.desc).join("\n")}\nObserver: ${reason}\nThe call was stopped. Check the state it left behind, then choose a new approach: retry with a timeout, run it in the background, or change course toward the user's goal.`,
+						text: `${WATCHDOG_INTERRUPT_MARK} you: you had been blocked for ${minutes} min on:\n${blocking.map((tool) => tool.desc).join("\n")}\nObserver: "${reason}"\nThe call was stopped. Check the state it left behind, then choose a new approach: retry with a timeout, run it in the background, or change course toward the user's goal.`,
 					};
 					ctx.abort();
 					notice = `interrupted the agent's blocked tool call - ${reason}`;
@@ -359,12 +372,12 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 					notice = `agent still looks stuck (${reason}) - not prodding again, take a look`;
 				} else {
 					current.prods++;
-					const prod = `${WATCHDOG_PROD_PREFIX} A friendly observer agent thinks you may be going in circles. It said: ${reason}\nPause, consider the user's intent, and consider whether you should take a step back and change approach, fix the source of current friction directly to enable progress, or stay the course. Then proceed with your chosen course of action.`;
+					const prod = `${WATCHDOG_PROD_PREFIX} A friendly observer agent thinks you may be going in circles. It said: "${reason}"\nPause, consider the user's intent, and consider whether you should take a step back and change approach, fix the source of current friction directly to enable progress, or stay the course. Then proceed with your chosen course of action.`;
 					if (blocking.length > 0) {
 						pending = { kind: "prod", text: prod };
 						notice = `will prod the agent when its current tool call returns - ${reason}`;
 					} else {
-						pi.sendUserMessage(prod, { deliverAs: "steer" });
+						sendNote(prod, "steer");
 						notice = `prodded the agent - ${reason}`;
 					}
 				}
@@ -409,7 +422,7 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 		live.running.delete(event.toolCallId);
 		toolEventsSinceCheck++;
 		if (pending?.kind === "prod" && live.running.size === 0) {
-			pi.sendUserMessage(pending.text, { deliverAs: "steer" });
+			sendNote(pending.text, "steer");
 			pending = undefined;
 		}
 	});

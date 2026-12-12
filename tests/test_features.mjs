@@ -18,16 +18,31 @@ try {
 		{ source, extensions: ["!extensions/surf.ts", "-extensions/session-hud.ts", "!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] },
 		extras, observers, "git:github.com/me/fork",
 	] };
-	const config = { features: { cachemire: true } };
+	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true } };
 	fs.writeFileSync(settingsPath, JSON.stringify(settings));
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /cachemire: on \(personal\)/);
 	assert.match(cli(), /amp-orbs: off \(default\)/);
+	assert.match(cli(), /pi-computer-use: off \(default\)/);
+	assert.match(cli(), /ui-harness: off \(default\)/);
+	assert.match(cli(), /codex-provider: off \(default\)/);
+	assert.match(cli(), /composer-predictions: on \(default\)/);
+	assert.match(cli(), /agent-skills: off \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-artifacts": false } }));
 	assert.match(cli(), /claude-artifacts: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /claude-code: on \(default\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false } }));
+	assert.match(cli(), /composer-predictions: off \(personal\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "ui-harness": true } }));
+	const uiHarnessOut = cli();
+	assert.match(uiHarnessOut, /ui-harness: on \(personal\)/);
+	for (const replaced of ["browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"]) {
+		assert.match(uiHarnessOut, new RegExp(`${replaced}: off \\(replaced by ui-harness\\)`));
+	}
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "ui-harness": true, browser: true } }));
+	assert.match(cli(), /browser: on \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-code": false } }));
 	assert.match(cli(), /claude-code: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify(config));
@@ -41,7 +56,7 @@ try {
 	assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath)), settings);
 	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), config);
 	assert.match(cli("migrate", "--source", source, "--apply"), /Applied\. Backups:/);
-	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { features: { cachemire: true, surf: false, "session-hud": false } });
+	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { cachemire: true, surf: false, "session-hud": false } });
 	const migrated = JSON.parse(fs.readFileSync(settingsPath));
 	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] });
 	assert.deepEqual(migrated.packages.slice(1), settings.packages.slice(1));
@@ -70,7 +85,7 @@ try {
 		['{"features":{"cashemire":true}}', /Unknown Vibes feature 'cashemire'/],
 		['{"features":{"surf":"false"}}', /must be true or false/],
 		['{"features":[]}', /boolean map/],
-		['{"feature":{}}', /Only the features key/],
+		['{"feature":{}}', /Only the features and keepModels keys/],
 		['{', /vibes.json/],
 	]) {
 		fs.writeFileSync(configPath, value);
@@ -99,7 +114,26 @@ try {
 	fs.rmSync(path.join(bin, "claude"));
 	fs.writeFileSync(path.join(bin, "npm"), "#!/bin/bash\nexit 7\n", { mode: 0o755 });
 	assert.equal(setup().status, 7, "installation failures reach the update result");
-	console.log("ok: feature choices, migration and Claude Code prerequisite installation");
+	// The Amp CLI updater installs only for enabled users without an existing `amp` command.
+	const ampInstalled = path.join(scratch, "amp-installed");
+	fs.writeFileSync(path.join(bin, "curl"), '#!/bin/bash\nprintf \'printf "%%s\\n" "$*" > "%s"\\n\' "$AMP_INSTALL_PROOF"\n', { mode: 0o755 });
+	const setupAmp = () => spawnSync(process.execPath, [path.join(root, "scripts/ensure-amp.mjs")], {
+		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, AMP_INSTALL_PROOF: ampInstalled }, encoding: "utf8",
+	});
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": false } }));
+	assert.equal(setupAmp().status, 0);
+	assert.equal(fs.existsSync(ampInstalled), false, "disabled users do not install Amp CLI");
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": true } }));
+	assert.equal(setupAmp().status, 0);
+	assert.equal(fs.existsSync(ampInstalled), true, "enabled users without amp run the Amp CLI installer");
+	fs.rmSync(ampInstalled);
+	fs.writeFileSync(path.join(bin, "amp"), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+	assert.equal(setupAmp().status, 0);
+	assert.equal(fs.existsSync(ampInstalled), false, "existing Amp CLI installations stay untouched");
+	fs.rmSync(path.join(bin, "amp"));
+	fs.writeFileSync(path.join(bin, "curl"), "#!/bin/bash\nexit 9\n", { mode: 0o755 });
+	assert.equal(setupAmp().status, 9, "Amp CLI installation failures reach the update result");
+	console.log("ok: feature choices, migration, Claude Code and Amp CLI prerequisite installation");
 } finally {
 	fs.rmSync(scratch, { recursive: true, force: true });
 }

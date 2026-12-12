@@ -15,6 +15,9 @@
     "extension-bindings",
     "external-machines"
   ],
+  "control": {
+    "activeNoticeAfterMs": 900000
+  },
   "scheduledRuns": {
     "enabled": false
   }

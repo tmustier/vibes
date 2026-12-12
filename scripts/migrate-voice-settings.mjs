@@ -1,37 +1,39 @@
 #!/usr/bin/env node
-// Carries realtime voice settings from Codex Conversion to GipPity Control, once.
-// Vibes bundled Codex Conversion for voice until it dropped its voice-only mode; GipPity Control
-// now provides the same voice controls with the same `voice` settings (devices, shortcuts, voices,
-// delegation model). sync-settings.mjs runs this before it applies pi-gippity-control.template.json.
-// The copy runs while GipPity's file is missing or holds only the delegation keys that template
-// sets: GipPity itself writes every setting, so such a file has only ever been written by Vibes.
-// pi-codex-conversion.json stays as it is for anyone who installs Codex Conversion themselves.
+// Carries realtime voice settings from GipPity Control (and older Codex Conversion and Grok Realtime
+// files) to Live Voice, once. Live Voice seeds its settings from those files only while
+// pi-live-voice.json is missing, and saves them on the user's first change. sync-settings.mjs then
+// writes the default delegation model into pi-live-voice.json, which would stop that seeding and
+// lose the user's shortcuts and audio devices. So this saves Live Voice's own seeded settings first,
+// through its host-settings export. The legacy files stay as they are.
 //   node scripts/migrate-voice-settings.mjs <agent dir>
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
-const GIPPITY_DEFAULT = { taskDelegationModel: "openai-codex/gpt-6-luna", taskDelegationReasoning: "low" };
-
-export function migrateVoiceSettings(agentDir) {
-	const target = join(agentDir, "pi-gippity-control.json");
-	const source = join(agentDir, "pi-codex-conversion.json");
-	if (!existsSync(source)) return undefined;
-	const current = existsSync(target) ? JSON.parse(readFileSync(target, "utf8")) : {};
-	const onlyVibes = Object.keys(current).every((key) => key === "voice") &&
-		Object.keys(current.voice ?? {}).every((key) => key in GIPPITY_DEFAULT);
-	if (!onlyVibes) return undefined;
-	const { voice } = JSON.parse(readFileSync(source, "utf8"));
-	if (!voice || typeof voice !== "object") return undefined;
-	// A delegation model Vibes already set stays, unless the user had chosen their own in Codex Conversion.
-	const merged = { ...voice };
-	for (const [key, value] of Object.entries(GIPPITY_DEFAULT)) {
-		if (current.voice?.[key] !== undefined && (voice[key] === undefined || voice[key] === value)) merged[key] = current.voice[key];
+// The files Live Voice seeds from (src/config/migration.ts). Codex Conversion's counts only with voice settings.
+function hasLegacySettings(agentDir) {
+	if (["pi-gippity-control.json", "grok-realtime.json"].some((name) => existsSync(join(agentDir, name)))) return true;
+	const conversion = join(agentDir, "pi-codex-conversion.json");
+	try {
+		const { voice } = JSON.parse(readFileSync(conversion, "utf8"));
+		return Boolean(voice) && typeof voice === "object";
+	} catch {
+		return false;
 	}
-	writeFileSync(target, `${JSON.stringify({ voice: merged }, null, 2)}\n`);
+}
+
+/** The path written, or undefined when Live Voice already has settings or there is nothing to carry over. */
+export async function migrateVoiceSettings(agentDir) {
+	agentDir = resolve(agentDir);
+	const target = join(agentDir, "pi-live-voice.json");
+	if (existsSync(target) || !hasLegacySettings(agentDir)) return undefined;
+	const { hostSettings } = await import("@howaboua/pi-live-voice/host-settings");
+	// Reading without a patch seeds from the legacy files; an empty patch saves the seeded settings.
+	const { identity } = await hostSettings({ agentDir, models: [] });
+	await hostSettings({ agentDir, models: [], identity, patch: {} });
 	return target;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	const target = migrateVoiceSettings(process.argv[2]);
-	if (target) console.log(`Copied realtime voice settings from pi-codex-conversion.json to ${target}`);
+	const target = await migrateVoiceSettings(process.argv[2]);
+	if (target) console.log(`Copied realtime voice settings to ${target}`);
 }

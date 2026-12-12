@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
+import type { Api, Model, Provider, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_COMPACTION_MODE, FAST_MODES, faster, fastOption, fastOptionUpTo, fastOptions, type FastMode, type FastOption } from "../lib/fast-mode.ts";
 
 const menuEvent = "pi-session-hud:chrome-menu:v1";
 const isMode = (value: unknown): value is FastMode => value === "off" || value === "fast" || value === "ultrafast";
 const speedLabel = "vibes.speed";
+const WRAPPED = Symbol.for("vibes.fastMode.codexProviderStream");
+const isCodexCompaction = (payload: object) => "input" in payload && Array.isArray(payload.input)
+	&& payload.input.some((item: unknown) => !!item && typeof item === "object" && "type" in item && item.type === "compaction_trigger");
+type SimpleStream = (model: Model<Api>, context: never, options?: SimpleStreamOptions) => ReturnType<typeof streamSimple>;
 type SentSpeed = { provider: string; model: string; speed: "standard" | "fast" | "ultrafast" };
 const describe = (option: FastOption | undefined) => option?.patch ? Object.entries(option.patch).map(([key, value]) => `${key}=${value}`).join("; ") : "inactive";
 
@@ -22,30 +27,63 @@ export function fastMode(pi: ExtensionAPI, stream = streamSimple) {
 	// without the requested speed gets the fastest one it has.
 	const compactionSpeed = (model: { api: string; id: string } | undefined) => fastOptionUpTo(model, faster(compaction ?? DEFAULT_COMPACTION_MODE, mode));
 	const speed = (model: { api: string; id: string } | undefined) => (compacting ? compactionSpeed(model) : fastOption(model, mode));
-	for (const [provider, api] of Object.entries({
-		"openai-codex": "openai-codex-responses",
-		openai: "openai-responses",
-		anthropic: "anthropic-messages",
-	} as const)) {
-		pi.registerProvider(provider, {
-			api,
-			streamSimple: (model, context, options) => {
-				const option = active ? speed(model) : undefined;
-				const sent: SentSpeed | undefined = active && fastOptions(model).length
-					? { provider: model.provider, model: model.id, speed: option?.patch ? option.value : "standard" }
-					: undefined;
-				if (compacting) compacting.sent = sent;
-				else lastTurn = sent;
-				const patch = option?.patch;
-				if (!patch) return stream(model, context, options);
-				return stream(model, context, { ...options, onPayload: async (body, requestModel) => {
-					const payload = await options?.onPayload?.(body, requestModel) ?? body;
-					assert(payload && typeof payload === "object", "Expected a provider request object");
-					return { ...payload, ...patch };
-				} });
-			},
-		});
-	}
+	/**
+	 * Every request through `next` gets the speed for its model, after every payload hook. `strip` also
+	 * removes a tier someone else set, for Pi Codex Provider, which sets one from its own setting.
+	 */
+	const withSpeed = <F extends SimpleStream>(next: F, strip = false): F => ((model, context, options) => {
+		const option = active ? speed(model) : undefined;
+		const sent: SentSpeed | undefined = active && fastOptions(model).length
+			? { provider: model.provider, model: model.id, speed: option?.patch ? option.value : "standard" }
+			: undefined;
+		if (compacting) compacting.sent = sent;
+		else lastTurn = sent;
+		if (!option?.patch && !(strip && sent)) return next(model, context, options);
+		return next(model, context, { ...options, onPayload: async (body, requestModel) => {
+			const payload = await options?.onPayload?.(body, requestModel) ?? body;
+			assert(payload && typeof payload === "object", "Expected a provider request object");
+			// Codex V2 compaction runs inside the Codex provider's session_before_compact handler, before
+			// ours opens the compaction window; its request ends with a compaction_trigger item.
+			const patch = (strip && active && isCodexCompaction(payload) ? compactionSpeed(model) : option)?.patch;
+			if (patch) return { ...payload, ...patch };
+			const { service_tier: _, ...rest } = payload as Record<string, unknown>;
+			return rest;
+		} });
+	}) as F;
+	const layer = (provider: "openai-codex" | "openai" | "anthropic", api: "openai-codex-responses" | "openai-responses" | "anthropic-messages") => {
+		pi.registerProvider(provider, { api, streamSimple: withSpeed(stream) });
+	};
+	layer("openai", "openai-responses");
+	layer("anthropic", "anthropic-messages");
+	// Pi Codex Provider (extensions/codex-provider.ts) registers its own openai-codex transport. A layer
+	// registered over it would replace it, and it checks that its provider object is still the one
+	// registered, so its stream is wrapped in place instead; that covers turns and both kinds of
+	// compaction. Its cache prewarm requests skip the stream and take their tier from PI_CODEX_FAST,
+	// which it reads when a session starts, the model changes or /codex-provider settings are saved.
+	const wrapCodexProvider = (provider: Provider) => {
+		const wrapped = provider as Provider & { [WRAPPED]?: Provider["streamSimple"] };
+		const original = wrapped[WRAPPED] ?? provider.streamSimple;
+		wrapped[WRAPPED] = original;
+		provider.streamSimple = withSpeed(original, true);
+	};
+	// Its status line and its cache prewarm requests use this; the prewarm's tier should match the turns'.
+	const tellCodexProvider = (selected = mode) => {
+		process.env.PI_CODEX_FAST = selected === "off" ? "false" : selected === "fast" ? "true" : "ultrafast";
+	};
+	const configPath = () => join(getAgentDir(), "fast-mode.json");
+	const load = (): { mode: FastMode; compaction?: FastMode } => {
+		if (!existsSync(configPath())) return { mode: "off" };
+		const config: unknown = JSON.parse(readFileSync(configPath(), "utf8"));
+		assert(config && typeof config === "object" && !Array.isArray(config), "Expected a fast-mode configuration object");
+		let savedMode = "mode" in config ? config.mode : undefined;
+		if (savedMode === undefined) savedMode = "enabled" in config && config.enabled === true ? "fast" : "off";
+		const savedCompaction = "compaction" in config ? config.compaction : undefined;
+		assert(isMode(savedMode), "Unknown fast-mode setting");
+		assert(savedCompaction === undefined || isMode(savedCompaction), "Unknown fast-mode compaction setting");
+		return { mode: savedMode, compaction: savedCompaction };
+	};
+	// The Codex provider reads PI_CODEX_FAST in its own session_start, which can run before ours.
+	try { tellCodexProvider(load().mode); } catch { /* session_start reports it */ }
 	pi.on("before_provider_headers", (event, ctx) => {
 		const beta = active ? speed(ctx.model)?.beta : undefined;
 		if (!beta) return;
@@ -57,27 +95,20 @@ export function fastMode(pi: ExtensionAPI, stream = streamSimple) {
 
 	pi.on("session_start", (_event, ctx) => {
 		active = true;
+		const codexProvider = ctx.modelRegistry.getRegisteredNativeProvider("openai-codex");
+		if (codexProvider) wrapCodexProvider(codexProvider);
+		else layer("openai-codex", "openai-codex-responses");
 		if (pi.getCommands().some(({ name, source }) => name === "fast" && source === "extension")) {
+			delete process.env.PI_CODEX_FAST;
 			ctx.ui.notify("Your existing /fast command still owns fast mode. Remove that extension and reload to use Vibes fast mode, including /fast ultrafast.", "warning");
 			return;
 		}
 
-		const configPath = join(getAgentDir(), "fast-mode.json");
 		let reportedTier: string | undefined;
-		if (existsSync(configPath)) {
-			try {
-				const config: unknown = JSON.parse(readFileSync(configPath, "utf8"));
-				assert(config && typeof config === "object" && !Array.isArray(config), "Expected a fast-mode configuration object");
-				let savedMode = "mode" in config ? config.mode : undefined;
-				if (savedMode === undefined) savedMode = "enabled" in config && config.enabled === true ? "fast" : "off";
-				const savedCompaction = "compaction" in config ? config.compaction : undefined;
-				assert(isMode(savedMode), "Unknown fast-mode setting");
-				assert(savedCompaction === undefined || isMode(savedCompaction), "Unknown fast-mode compaction setting");
-				mode = savedMode;
-				compaction = savedCompaction;
-			} catch (error) {
-				ctx.ui.notify(`Could not read fast-mode.json; fast mode is off. ${error}`, "warning");
-			}
+		try {
+			({ mode, compaction } = load());
+		} catch (error) {
+			ctx.ui.notify(`Could not read fast-mode.json; fast mode is off. ${error}`, "warning");
 		}
 
 		const refresh = (): void => {
@@ -112,8 +143,9 @@ export function fastMode(pi: ExtensionAPI, stream = streamSimple) {
 		const save = (next: { mode: FastMode; compaction?: never } | { compaction: FastMode | undefined; mode?: never }): void => {
 			if (next.mode !== undefined) { mode = next.mode; reportedTier = undefined; }
 			else compaction = next.compaction;
-			mkdirSync(dirname(configPath), { recursive: true });
-			writeFileSync(configPath, JSON.stringify({ mode, enabled: mode !== "off", compaction }, null, 2) + "\n");
+			mkdirSync(dirname(configPath()), { recursive: true });
+			tellCodexProvider();
+			writeFileSync(configPath(), JSON.stringify({ mode, enabled: mode !== "off", compaction }, null, 2) + "\n");
 			refresh();
 		};
 		refresh();
@@ -139,6 +171,8 @@ export function fastMode(pi: ExtensionAPI, stream = streamSimple) {
 			refresh();
 		});
 		pi.on("provider_stream_event", (event) => {
+			// A reply still streaming after /new, /resume, /fork or /reload belongs to a closed session whose ctx throws.
+			if (!active) return;
 			if (event.provider !== ctx.model?.provider || event.model !== ctx.model.id || !fastOption(ctx.model, mode)?.patch?.service_tier) return;
 			const data = event.data;
 			assert(data && typeof data === "object", "Expected an OpenAI stream event object");

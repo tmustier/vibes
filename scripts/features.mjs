@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { featureDefaults, isFeature, readFeatureConfig } from "../lib/features.ts";
+import { featureDefaults, isFeature, isFeatureEnabled, isReplacedByUiHarness, readFeatureConfig } from "../lib/features.ts";
 
 const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 const configPath = join(agentDir, "vibes.json");
@@ -16,7 +16,10 @@ try {
 	if (!command) {
 		console.log(`${configPath} (Pi filters and separate copies still apply)`);
 		for (const name of Object.keys(featureDefaults).sort()) {
-			console.log(`${name}: ${(choices[name] ?? featureDefaults[name]) ? "on" : "off"} (${Object.hasOwn(choices, name) ? "personal" : "default"})`);
+			const source = Object.hasOwn(choices, name)
+				? "personal"
+				: isReplacedByUiHarness(name, choices) ? "replaced by ui-harness" : "default";
+			console.log(`${name}: ${isFeatureEnabled(name, choices) ? "on" : "off"} (${source})`);
 		}
 		process.exit(0);
 	}
@@ -60,7 +63,8 @@ try {
 	if (existsSync(configPath)) copyFileSync(configPath, join(backup, "vibes.json"));
 	else writeFileSync(join(backup, "vibes.json.absent"), "vibes.json did not exist before migration.\n");
 	// Write choices first so an interrupted migration cannot re-enable an excluded wrapper.
-	for (const [path, value] of [[configPath, { features: choices }], [settingsPath, settings]]) {
+	const config = existsSync(configPath) ? JSON.parse(readFileSync(configPath, "utf8")) : {};
+	for (const [path, value] of [[configPath, { ...config, features: choices }], [settingsPath, settings]]) {
 		writeFileSync(`${path}.vibes-tmp`, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
 		renameSync(`${path}.vibes-tmp`, path);
 	}

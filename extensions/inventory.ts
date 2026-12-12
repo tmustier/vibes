@@ -1,6 +1,6 @@
 import { feature } from "../lib/feature.ts";
 /** Records Pi's startup inventory when `vibes check` requests it. scripts/inventory redacts it before upload. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -66,8 +66,11 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 						indexTokens: indexed?.tokens,
 					};
 				});
+				// Wrappers register under their module path, which can differ from Pi's configured path
+				// by a symlink (macOS /tmp is /private/tmp), so match real paths.
+				const wrappers = new Map([...bundles].map(([path, state]) => [realpathSync(path), state]));
 				const extensions = configured.extensions.map((entry) => {
-					const wrapped = bundles.get(entry.path);
+					const wrapped = existsSync(entry.path) ? wrappers.get(realpathSync(entry.path)) : undefined;
 					return {
 						...resource(entry),
 						...(wrapped && {

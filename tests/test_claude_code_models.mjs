@@ -48,6 +48,17 @@ try {
   assert.equal(migrated.subagents.agentOverridesByProvider[claude].oracle.model, "openai-codex/gpt-6.1-sol");
  }
  assert.deepEqual(run(template, migrated), migrated, "repeat sync is idempotent");
+ // A personal extra compaction override does not hold back the template's new claude-code keys.
+ const extra = structuredClone(anthropicOnly);
+ extra.compaction.modelOverrides["anthropic/claude-opus-5"] = { reserveTokens: 750000 };
+ assert.deepEqual(run(anthropicOnly, extra).compaction.modelOverrides, {
+  ...template.compaction.modelOverrides,
+  "anthropic/claude-opus-5": { reserveTokens: 750000 },
+ });
+ // A model override the user changed stays theirs.
+ const ownReserve = structuredClone(anthropicOnly);
+ ownReserve.compaction.modelOverrides["anthropic/claude-opus-5-5"] = { reserveTokens: 100000 };
+ assert.deepEqual(run(anthropicOnly, ownReserve).compaction.modelOverrides["anthropic/claude-opus-5-5"], { reserveTokens: 100000 });
 
  // Feature off: Claude models stay on, or return to, Pi's Anthropic sign-in.
  const anthropicRoute = onRoute(pick(template), "anthropic");
@@ -83,7 +94,7 @@ try {
  assert.deepEqual(chosen(run(solDefault, solDefault, { "claude-code": false })), ["anthropic", "claude-opus-5-5"]);
  assert.deepEqual(chosen(run(template, run(solDefault, solDefault), { "claude-code": false })), ["anthropic", "claude-opus-5-5"], "turning the feature off moves the default back");
  // A model the user picked keeps its own provider, even when only the model differs from the old template.
- assert.deepEqual(chosen(run(solDefault, { ...solDefault, defaultModel: "gpt-6-astra" })), ["openai-codex", "gpt-6-astra"]);
+ assert.deepEqual(chosen(run(solDefault, { ...solDefault, defaultModel: "gpt-6.2-sol" })), ["openai-codex", "gpt-6.2-sol"]);
  console.log("Claude Code model defaults follow the claude-code feature: ok");
 } finally {
  rmSync(root, { recursive: true, force: true });

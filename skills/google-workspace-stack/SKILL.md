@@ -35,6 +35,10 @@ After modifying a live Google object:
 - confirm the expected state
 - report what changed
 
+### 5) When a call fails
+- `no TTY available for keyring file backend`: Pi was started without `GOG_KEYRING_PASSWORD`. Do not switch gog to the Keychain backend; tell the user and follow `$VIBES/docs/gog-credentials.md` so the shell or launcher that starts Pi has it.
+- `accessNotConfigured`, `SERVICE_DISABLED` or "API has not been used in project": that Google API is off in the user's own OAuth project, so `gws` fails the same way. The error names the API and links to the page to enable it; ask the user to enable it there, or do it with them in the browser, then retry. Calendar `users` needs the People API; free/busy works without it when you know the email addresses.
+
 ## Service routing
 
 - **Gmail:** `gog` for search/read/send/drafts/labels/settings; `gws` for IMAP/POP/language, CSE/S-MIME, raw import/insert.

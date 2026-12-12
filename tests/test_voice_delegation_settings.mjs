@@ -5,9 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const team = { taskDelegationModel: "openai-codex/gpt-6.1-sol", taskDelegationReasoning: "medium" };
-const gippityDefault = { taskDelegationModel: "openai-codex/gpt-6-luna", taskDelegationReasoning: "low" };
-assert.deepEqual(JSON.parse(readFileSync("pi-gippity-control.template.json", "utf8")), { voice: team });
+const vibesDefault = { taskDelegationModel: "openai-codex/gpt-6.1-sol", taskDelegationReasoning: "medium" };
+const liveDefault = { taskDelegationModel: "default", taskDelegationReasoning: "low" };
+assert.deepEqual(JSON.parse(readFileSync("pi-live-voice.template.json", "utf8")), { openai: vibesDefault });
+assert.equal(existsSync("pi-gippity-control.template.json"), false);
 const root = mkdtempSync(join(tmpdir(), "vibes-voice-settings-"));
 const write = (path, value) => {
 	mkdirSync(dirname(path), { recursive: true });
@@ -18,51 +19,52 @@ try {
 	const previous = join(root, "previous");
 	const vibes = join(root, "vibes");
 	const agent = join(root, "agent");
-	const config = join(agent, "pi-gippity-control.json");
+	const config = join(agent, "pi-live-voice.json");
 	mkdirSync(previous);
-	write(join(vibes, "pi-gippity-control.template.json"), { voice: team });
+	write(join(vibes, "pi-live-voice.template.json"), { openai: vibesDefault });
 	const sync = () => execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent], { env: { ...process.env, VIBES_UPDATE_LOCKED: "" } });
 	const devices = { inputDevice: "coreaudio:Headset", v3Voice: "cove" };
 
-	// First update with the template: no file, or GipPity's own default written out by /gippity, moves to the team's.
+	// No legacy settings: the file gets the Vibes model.
 	sync();
-	assert.deepEqual(read(config), { voice: team });
-	write(config, { lan: { port: 43120 }, voice: { ...devices, ...gippityDefault } });
+	assert.deepEqual(read(config), { openai: vibesDefault });
+	// Live Voice's own default written out by /live-voice moves to the Vibes default; other settings stay.
+	write(config, { lan: { port: 43120 }, openai: { ...devices, ...liveDefault } });
 	sync();
-	assert.deepEqual(read(config), { lan: { port: 43120 }, voice: { ...devices, ...team } }, "other settings stay");
+	assert.deepEqual(read(config), { lan: { port: 43120 }, openai: { ...devices, ...vibesDefault } });
 
 	// A model the user chose stays theirs, on the first update and later ones.
 	const own = { taskDelegationModel: "anthropic/claude-opus-5-5", taskDelegationReasoning: "high" };
-	write(config, { voice: { ...devices, ...own } });
+	write(config, { openai: { ...devices, ...own } });
 	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...own } });
-	write(join(previous, "pi-gippity-control.template.json"), { voice: team });
+	assert.deepEqual(read(config), { openai: { ...devices, ...own } });
+	write(join(previous, "pi-live-voice.template.json"), { openai: vibesDefault });
 	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...own } });
+	assert.deepEqual(read(config), { openai: { ...devices, ...own } });
+	rmSync(join(previous, "pi-live-voice.template.json"));
 
-	// Once the template has shipped, choosing GipPity's default again is a choice too.
-	write(config, { voice: { ...devices, ...gippityDefault } });
+	// API Live picks its own rewrite model: Vibes leaves its delegation settings alone.
+	write(config, { openai: { model: "api-live-1.1", ...liveDefault } });
 	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...gippityDefault } });
+	assert.deepEqual(read(config), { openai: { model: "api-live-1.1", ...liveDefault } });
 
-	// sync-settings copies Codex Conversion's voice settings first, so the copy is not skipped.
+	// Moving from GipPity: its settings are saved to Live Voice's file before the template is applied,
+	// so the user's shortcuts and devices survive, and the template does not stop Live Voice's seeding.
 	rmSync(config);
-	write(join(agent, "pi-codex-conversion.json"), { voiceFeaturesOnly: true, voice: { ...devices, ...gippityDefault } });
-	rmSync(join(previous, "pi-gippity-control.template.json"));
+	write(join(agent, "pi-gippity-control.json"), { voice: { ...devices, realtimeShortcut: "ctrl+alt+v", taskDelegationModel: "openai-codex/gpt-6-luna", taskDelegationReasoning: "low" } });
 	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...team } });
-	assert.ok(existsSync(join(agent, "pi-codex-conversion.json")));
-	assert.doesNotMatch(readFileSync("scripts/vibes", "utf8"), /migrate-voice-settings/, "one copy step, which a hotfix's previous script also runs");
-
-	// The 25 November hotfix ran the sync before the copy, leaving only the delegation keys. The copy repairs that.
-	write(config, { voice: team });
+	const migrated = read(config);
+	assert.equal(migrated.shortcuts.voice, "ctrl+alt+v");
+	assert.equal(migrated.openai.inputDevice, devices.inputDevice);
+	assert.equal(migrated.openai.v3Voice, devices.v3Voice);
+	assert.ok(existsSync(join(agent, "pi-gippity-control.json")), "GipPity's file stays");
+	// A GipPity user who chose their own delegation model keeps it.
+	rmSync(config);
+	write(join(agent, "pi-gippity-control.json"), { voice: { ...devices, ...own } });
 	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...team } });
-	// A delegation model the user chose in Codex Conversion wins over the one Vibes set.
-	write(join(agent, "pi-codex-conversion.json"), { voice: { ...devices, ...own } });
-	write(config, { voice: team });
-	sync();
-	assert.deepEqual(read(config), { voice: { ...devices, ...own } });
+	assert.equal(read(config).openai.taskDelegationModel, own.taskDelegationModel);
+	assert.doesNotMatch(readFileSync("scripts/vibes", "utf8"), /migrate-voice-settings/, "one migration step in sync-settings.mjs");
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }
+console.log("ok");

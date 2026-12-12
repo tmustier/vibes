@@ -1,5 +1,5 @@
 {
-  "voice": {
+  "openai": {
     "taskDelegationModel": "openai-codex/gpt-6.1-sol",
     "taskDelegationReasoning": "medium"
   }

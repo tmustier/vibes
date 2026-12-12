@@ -4,9 +4,16 @@
 # A filtered personal package does not hide the bundle, and two wrappers of one package can make
 # different decisions. Needs tmux and `npm install --omit=dev`.
 set -u
-cd "$(dirname "$0")/.."
+# Run through a symlink, as macOS /tmp is one: wrappers must still be credited to their packages.
+scratch_home=$(mktemp -d)
+ln -s "$(cd "$(dirname "$0")/.." && pwd -P)" "$scratch_home/vibes"
+cd "$scratch_home/vibes"
 export PI_CODING_AGENT_DIR=$(mktemp -d)
-trap 'rm -rf "$PI_CODING_AGENT_DIR"' EXIT
+# Run apart from this Mac's own setup: skills in ~/.agents/skills collide with the bundle's, and a
+# Pi started from a subagent inherits PI_SUBAGENT_CHILD, which stops pi-subagents registering tools.
+trap 'rm -rf "$PI_CODING_AGENT_DIR" "$scratch_home"' EXIT
+export HOME=$scratch_home
+unset PI_SUBAGENT_CHILD PI_SUBAGENT_PARENT_SESSION PI_SUBAGENT_RUNNER_PID PI_ASYNC_NATIVE_RUNNER
 cat >"$PI_CODING_AGENT_DIR/settings.json" <<JSON
 {"packages": ["$PWD",
 	{"source": "$PWD/node_modules/surf-cli", "extensions": [], "skills": []},

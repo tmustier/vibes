@@ -303,6 +303,9 @@ const replies = [];
 const creations = [];
 const created = [];
 let creationStatus = 200;
+const pageFetches = [];
+const gatewayPage = '<link rel="modulepreload" href="/_app/immutable/entry/start.js"><link rel="modulepreload" href="/_app/immutable/chunks/rivet.js">';
+let page = gatewayPage;
 const server = http.createServer(async (request, response) => {
 	if (request.url === "/api/internal?createRemoteExecutorThread") {
 		let body = ""; for await (const chunk of request) body += chunk;
@@ -316,7 +319,10 @@ const server = http.createServer(async (request, response) => {
 		const [status, body = "private detail"] = [replies.shift()].flat();
 		return status === 200 ? response.end(JSON.stringify({ wsToken: "ws", threadVersion: 7 })) : response.writeHead(status).end(body);
 	}
-	response.end('<script>window.x={threadActorConfig:{baseURL:"https://default:public@127.0.0.1:9/actors",poolName:"k8s"}}</script>');
+	pageFetches.push(request.url);
+	if (request.url === "/_app/immutable/chunks/rivet.js") return response.end("let a=`pk_public`,b=`not_a_token`;");
+	if (request.url.startsWith("/_app/")) return response.end("export{}");
+	response.end(page);
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -363,6 +369,27 @@ test("authorization uses the active CLI session, refreshes once through the CLI 
 	const accounts = JSON.parse(fs.readFileSync(path.join(scratch, "amp/accounts.json")));
 	accounts.active[`${origin}/`] = "personal"; write(path.join(scratch, "amp/accounts.json"), accounts); replies.push(200);
 	await openOnce(); assert.deepEqual(authorizations.splice(0), ["Bearer personal"]);
+});
+
+test("the actor socket uses the same-origin /actors gateway with the token from Amp's page scripts, discovered once", async () => {
+	pageFetches.splice(0);
+	replies.push(200);
+	const { socket } = await openActor(id, "read", new AbortController().signal);
+	socket.addEventListener("error", () => {}); socket.close();
+	const url = new URL(socket.url);
+	assert.equal(`${url.host}${url.pathname}`, `${new URL(origin).host}/actors/gateway/threadActor/websocket/`);
+	assert.deepEqual(Object.fromEntries(url.searchParams), { "rvt-namespace": "default", "rvt-method": "get", "rvt-key": id, "rvt-token": "pk_public", "rvt-skip-ready-wait": "true" });
+	replies.push(200); await openOnce();
+	authorizations.splice(0);
+	assert.deepEqual(pageFetches, [], "a working token is reused, not rediscovered for every connection");
+});
+
+test("a page without a gateway token fails clearly as a discovery change", async () => {
+	const { openActor: freshOpen } = await import(`../lib/amp-orbs/connection.ts?fresh=${Date.now()}`);
+	page = '<script>window.x={threadActorConfig:{baseURL:"https://default:public@127.0.0.1:9/actors"}}</script>';
+	replies.push(200);
+	await assert.rejects(freshOpen(id, "read", new AbortController().signal), /Amp actor endpoint discovery changed/);
+	page = gatewayPage; authorizations.splice(0);
 });
 
 test("only Amp's THREAD_ARCHIVED code marks a thread archived", async () => {
@@ -446,5 +473,6 @@ test("external-agent launch includes the literal task and Pi attribution at crea
 	assert.deepEqual(task, { type: "text", text: prompt }, "external agents need a visible prompt in the creation request");
 	assert(!note.hidden && note.text.includes(`Pi session \`${sessionId}\``), "external agents drop hidden opening text, so the Pi note is visible");
 	assert(note.text.includes("not directly by the user") && note.text.includes("Pi watches this thread"));
+	assert(!note.text.includes("Unless you delegated"), "Pi attribution must not add a user-approval requirement");
 	assert(!note.text.includes("Start acting"), "the opening note is not follow-up steering");
 });
