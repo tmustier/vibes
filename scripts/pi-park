@@ -1,11 +1,13 @@
 #!/bin/zsh
 # Opt-in wrapper for extensions/park.ts. Runs the real pi; when a session is parked, keeps the
-# terminal exactly as pi left it and waits for a keypress (or a touch of
-# "$PI_PARK_FILE.wake") before relaunching pi on the parked session.
+# terminal exactly as pi left it and waits for a keypress, a touch of "$PI_PARK_FILE.wake", or
+# one of the session's wake-ups (extensions/wake.ts writes them to "$PI_PARK_FILE.wakeon")
+# before relaunching pi on the parked session.
 #
 # Users opt in by aliasing pi to this file in ~/.zshrc (see the README). It finds the first pi
 # on PATH that is not itself, so it survives npm global upgrades.
 emulate -L zsh
+zmodload zsh/datetime
 
 # zsh only hands the terminal to foreground jobs in interactive mode. Re-enter
 # without startup files, and enable job control without changing piped calls.
@@ -34,12 +36,30 @@ export PI_PARK_FILE="${TMPDIR:-/tmp}/pi-park.$$.$RANDOM"
 export PI_PARK_WRAPPER_PID=$$
 wake_file="$PI_PARK_FILE.wake"
 draft_file="$PI_PARK_FILE.draft"
+wakeon_file="$PI_PARK_FILE.wakeon"
 typeset -a args record
 args=("$@")
 session_file=""
 
+# True when a wake-up the parked session scheduled is due: "at <epoch s>", "pid <n>" or
+# "path <file>" per line. The relaunched Pi decides which wake-up fired and tells the agent.
+wake_due() {
+	[[ -s "$wakeon_file" ]] || return 1
+	local kind value
+	while IFS=' ' read -r kind value; do
+		case $kind in
+			at) [[ $value == <-> ]] && (( EPOCHSECONDS >= value )) && return 0 ;;
+			pid)
+				[[ $value == <-> ]] || continue
+				kill -0 "$value" 2>/dev/null || [[ $(kill -0 "$value" 2>&1) == *"not permitted"* ]] || return 0 ;;
+			path) [[ -e "$value" ]] && return 0 ;;
+		esac
+	done < "$wakeon_file"
+	return 1
+}
+
 cleanup() {
-	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file"
+	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file"
 	tput cnorm 2>/dev/null
 	printf '\n\e[2mParked session closed. To resume it: pi --session %s\e[0m\n' "${(q)session_file}"
 	exit 130
@@ -53,7 +73,7 @@ while true; do
 		source "${self:h}/lib/pi-park-run.zsh"
 	done
 	if [[ ! -s "$PI_PARK_FILE" ]]; then
-		rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file"
+		rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file"
 		exit $status_code
 	fi
 
@@ -71,14 +91,16 @@ while true; do
 	if [[ -t 0 ]]; then
 		until read -s -k 1 -t 2; do
 			[[ -e "$wake_file" ]] && break
+			wake_due && break
 		done
 	else
-		until [[ -e "$wake_file" ]]; do
+		until [[ -e "$wake_file" ]] || wake_due; do
 			sleep 2
 		done
 	fi
 	trap - INT TERM HUP
-	rm -f -- "$wake_file"
+	# The relaunched Pi republishes whatever is still pending.
+	rm -f -- "$wake_file" "$wakeon_file"
 	tput cnorm 2>/dev/null
 	printf '\r\e[2K'
 	cd -- "$cwd" || exit 1

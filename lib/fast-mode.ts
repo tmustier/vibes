@@ -18,12 +18,18 @@ export const fastOption = (model: { api: string; id: string } | undefined, mode:
 /** The fastest speed `model` supports that is no faster than `mode`. */
 export const fastOptionUpTo = (model: { api: string; id: string } | undefined, mode: FastMode): FastOption | undefined => fastOptions(model).filter((option) => faster(mode, option.value) === mode).at(-1);
 
+/**
+ * Models with Ultrafast, from OpenAI's Ultrafast guide (12 December 2026). Every GPT model on the
+ * Responses APIs has Fast (priority); GPT-6.3 Astra has Fast but not Ultrafast.
+ */
+export const ULTRAFAST_MODELS: ReadonlySet<string> = new Set(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"]);
+
 /** The speeds `model` supports, standard first. Empty when it supports no accelerated processing. */
 export function fastOptions(model: { api: string; id: string } | undefined): FastOption[] {
 	const standard: FastOption = { value: "off", label: "Standard" };
 	if (model?.api === "openai-responses" || model?.api === "openai-codex-responses") {
 		const options: FastOption[] = [standard, { value: "fast", label: "Fast", patch: { service_tier: "priority" } }];
-		if (model.id === "gpt-6-astra" || model.id === "gpt-6.1-sol") options.push({ value: "ultrafast", label: "Ultrafast", patch: { service_tier: "ultrafast" } });
+		if (ULTRAFAST_MODELS.has(model.id)) options.push({ value: "ultrafast", label: "Ultrafast", patch: { service_tier: "ultrafast" } });
 		return options;
 	}
 	if (model?.api === "anthropic-messages" && model.id.includes("claude-opus-4-6")) {

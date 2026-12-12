@@ -198,6 +198,14 @@ export async function readClaudeCodeAccount(env: NodeJS.ProcessEnv): Promise<{ a
 	return account && { accountUuid: account.accountUuid, email: account.emailAddress };
 }
 
+/** An artifact's live version and file hashes, from Claude Code's file listing in a Claude Code of its own. */
+async function listLive(url: string, cwd: string, env: NodeJS.ProcessEnv): Promise<LiveArtifact> {
+	const result = await askClaudeCode<McpResult>(cwd, env, "tools/call", { name: "Artifact", arguments: { action: "list", scope: "files", url } });
+	if (result.isError) throw new Error(resultText(result.content));
+	const list: { ver: string; files: { path: string; sha256?: string }[] } = JSON.parse(resultText(result.content)).file_list;
+	return { version: list.ver, files: Object.fromEntries(list.files.flatMap((row) => (row.sha256 ? [[row.path, row.sha256]] : []))) };
+}
+
 const resultText = (content: McpContent[]) => content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
 
 export default function claudeArtifacts(
@@ -205,7 +213,11 @@ export default function claudeArtifacts(
 	{
 		env = process.env,
 		deleteArtifact = (id: string, signal?: AbortSignal) => run("python3", [API_SCRIPT, "delete", id], signal),
-		liveArtifact = async (id: string, signal?: AbortSignal): Promise<LiveArtifact> => JSON.parse(await run("python3", [API_SCRIPT, "live", id], signal)),
+		// The live version and file hashes. A direct claude.ai request from Python is refused by Cloudflare
+		// (HTTP 403) when python3 is the macOS system Python, which left every republish refused as not
+		// viewed (#1882, #1910), so Pi then takes them from Claude Code's file listing.
+		liveArtifact = (id: string, url: string, cwd: string, signal?: AbortSignal): Promise<LiveArtifact> =>
+			run("python3", [API_SCRIPT, "live", id], signal).then(JSON.parse, () => listLive(url, cwd, env)),
 		idleMs = IDLE_MS,
 		cacheDir = join(getAgentDir(), "cache", "claude-artifacts"),
 		openUrl = (url: string) => run("open", [url]),
@@ -393,7 +405,7 @@ export default function claudeArtifacts(
 		}
 		// Bypass MCP's empty conversation only for the version and files seen unchanged.
 		const id = artifactId(input.url);
-		const live = id && (await liveArtifact(id, ctx.signal).catch(() => undefined));
+		const live = id && (await liveArtifact(id, input.url!, ctx.cwd, ctx.signal).catch(() => undefined));
 		if (!id || !live) return;
 		const refused = refusedPages.get(id);
 		if (refused && refused.version === live.version && refused.sha256 === (await pageHash(input.file_path, ctx.cwd))) {

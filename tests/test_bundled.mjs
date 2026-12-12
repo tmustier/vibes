@@ -249,7 +249,7 @@ assert.equal(fallback.other, 0, "local directory fallback covers the bundle");
 assert.ok((await start(whimsical, agentStuff({ extensions: ["extensions/notify.ts"] }), agentStuffInstall)).other > 0, "other entry");
 assert.equal((await start(whimsical, agentStuff({}), agentStuffInstall)).other, 0, "same entry");
 
-// A package that already includes the bundled one (Codex Conversion includes GipPity's voice) makes
+// A package that already includes the bundled one (Live Voice steps aside for an installed GipPity Control) makes
 // it step aside when the user loads that package's extensions. It is their choice, not a duplicate:
 // no notice and no migration turn.
 const included = bundled(new URL("../extensions/whimsical.ts", import.meta.url).href, { package: "mitsupi", entry: "extensions/whimsical.ts", includedIn: ["voice-superset"] });

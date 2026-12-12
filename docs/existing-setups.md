@@ -82,7 +82,9 @@ The same extension loads twice, but not through a package entry in `settings.jso
 
 ## Realtime voice from an older Vibes
 
-Vibes used to bundle Codex Conversion in voice-only mode for realtime voice; it now bundles GipPity Control, from the same author, through the same `realtime-voice` feature. Shortcuts stay the same, and settings move from `/codex` to `/gippity`. `vibes update` copies the `voice` settings from `~/.pi/agent/pi-codex-conversion.json` to `~/.pi/agent/pi-gippity-control.json` once, while the second file is missing or holds only the task delegation keys Vibes sets. Both files use the same keys. A separate Codex Conversion install includes the same voice controls, so Vibes' voice steps aside for it. Keep that install if the user wants Codex Conversion's adapter on purpose; otherwise remove it (`pi remove npm:@howaboua/pi-codex-conversion`, or its actual source from `pi list`) and reload. `~/.pi/agent/pi-codex-conversion.json` can stay: nothing reads it once Codex Conversion is gone. `vibes update` then sets the task delegation model to `openai-codex/gpt-6.1-sol` at `medium` unless the user chose another; [realtime-voice.md](realtime-voice.md) says why.
+Since 12 December 2026 Vibes bundles Live Voice (`@howaboua/pi-live-voice`), which its author made to replace GipPity Control. Shortcuts stay the same, and settings move from `/gippity` to `/live-voice` (`~/.pi/agent/pi-live-voice.json`). `vibes update` saves the user's GipPity settings (shortcuts, voices, audio devices, task delegation model) into Live Voice's file once, while that file is missing, using Live Voice's own import (`scripts/migrate-voice-settings.mjs`). `~/.pi/agent/pi-gippity-control.json` stays. A separate GipPity Control install would register the same shortcuts, so Vibes' voice steps aside for it; remove it (`pi remove npm:@howaboua/pi-gippity-control`, or its actual source from `pi list`) and reload to use Live Voice.
+
+See [Realtime voice](realtime-voice.md) for older Codex Conversion settings and the task delegation model.
 
 ## Pi crashes at startup with `DOMException [TimeoutError]` when using Claude Code models
 
@@ -201,7 +203,7 @@ Pi 0.99.1 added **Sign in with ChatGPT** to provider `openai`, using the OpenAI 
 
 Depending on account eligibility, `/login openai` can fail with `3p_delegated_access_policy_denied` even while `openai-codex` works. Do not direct a working Codex user to the new login just because Pi labels Codex legacy.
 
-1. Preserve the working provider, credentials and personal settings. The home defaults use `/login openai-codex`, `openai-codex/gpt-6.1-sol` and `openai-codex/gpt-6-astra`.
+1. Preserve the working provider, credentials and personal settings. The home defaults use `/login openai-codex`, `openai-codex/gpt-6.1-sol` and `openai-codex/gpt-6.3-astra`.
 2. `vibes update` keeps the selected OpenAI route while updating template-managed models and subagent references. It also preserves working `openai` setups; it does not infer eligibility from a saved credential or silently change billing paths.
 3. If an earlier migration selected `openai` without a successful login, back up settings and explicitly restore the working `openai-codex` references in the default, model list, per-model settings and subagent routing. Leave stored credentials alone. Select Codex with `/model` in resumed sessions too.
 4. An eligible user can explicitly choose the new `openai` route. Complete its own login, run a real prompt with tool calls and independently verify the result before changing defaults and launchers. Never copy credentials between providers or remove the working route as part of this change.

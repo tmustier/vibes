@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFeatureConfig } from "../lib/features.ts";
+import { isFeatureEnabled, readFeatureConfig } from "../lib/features.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const agent = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi/agent");
@@ -21,7 +21,7 @@ function main() {
 	const [mode, extensionId] = process.argv.slice(2);
 	assert(["check", "update", "setup"].includes(mode), "Expected check, update or setup [extension-id]");
 	assert(!extensionId || (mode === "setup" && /^[a-p]{32}$/.test(extensionId)), "Expected the 32-letter extension ID from chrome://extensions");
-	if (readFeatureConfig(path.join(agent, "vibes.json")).surf === false) {
+	if (!isFeatureEnabled("surf", readFeatureConfig(path.join(agent, "vibes.json")))) {
 		console.log("Surf is disabled in vibes.json; runtime left alone.");
 		return;
 	}

@@ -32,7 +32,8 @@ process.stdin.on("data", (chunk) => {
 		if (method === "tools/list") send({ id, result: { tools: [${JSON.stringify(tool("Artifact"))}, ...(process.env.SIGNED_OUT ? [] : [${JSON.stringify(tool("ArtifactComments"))}, ${JSON.stringify(tool("ArtifactData"))}]), { name: "Bash", description: "x", inputSchema: {} }] } });
 		if (method === "tools/call" && params.arguments.action === "hang") continue;
 		if (method === "tools/call") fs.appendFileSync(${JSON.stringify(path.join(claudeBin, "calls"))}, JSON.stringify(params) + "\\n");
-		if (method === "tools/call" && params.arguments.action === "read" && process.env.READ_PAGE) send({ id, result: { content: [{ type: "text", text: fs.readFileSync(process.env.READ_PAGE, "utf8") }] } });
+		if (method === "tools/call" && params.arguments.scope === "files" && process.env.LIST_VER) send({ id, result: { content: [{ type: "text", text: JSON.stringify({ file_list: { url: params.arguments.url, ver: process.env.LIST_VER, files: [{ path: "a.js", sha256: "sha-a" }, { path: "index.html" }] } }) }] } });
+		else if (method === "tools/call" && params.arguments.action === "read" && process.env.READ_PAGE) send({ id, result: { content: [{ type: "text", text: fs.readFileSync(process.env.READ_PAGE, "utf8") }] } });
 		else if (method === "tools/call") setTimeout(() => send({ id, result: { isError: params.arguments.action === "fail", content: [{ type: "text", text: JSON.stringify({ tool: params.name, args: params.arguments, cwd: process.cwd(), artifact: process.env.CLAUDE_CODE_ARTIFACT, nodeOptions: process.env.NODE_OPTIONS ?? null }) }] } }), params.arguments.action === "slow" ? 600 : 0);
 	}
 });
@@ -327,6 +328,24 @@ await unseen.get("tool_call")(unknownEvent, ctx());
 assert.equal(unknownEvent.input.force, undefined, "an artifact this conversation never saw is not forced");
 state.get("session_start")({});
 assert.equal((await publish({ file_path: "page.html" }, undefined, "p7")).url, undefined, "a new session starts with no record");
+
+// When Python cannot reach claude.ai (Cloudflare refuses the macOS system Python), the live version
+// comes from Claude Code's file listing, so a version this conversation saw is still forced (#1910).
+const failingPython = fs.mkdtempSync(path.join(os.tmpdir(), "pi-artifacts-python-"));
+fs.writeFileSync(path.join(failingPython, "python3"), "#!/bin/sh\necho 'error: HTTP 403 Just a moment...' >&2\nexit 1\n", { mode: 0o755 });
+const systemPath = process.env.PATH;
+process.env.PATH = `${failingPython}${path.delimiter}${systemPath}`;
+const listed = load({ env: { LIST_VER: "listed-v1" } }).handlers;
+const inTmp = { ...ctx(), cwd: os.tmpdir() };
+const listedFirst = { toolName: TOOL, toolCallId: "l1", input: { file_path: "listed.html" } };
+await listed.get("tool_call")(listedFirst, inTmp);
+await listed.get("tool_result")({ ...listedFirst, isError: false, content: [{ type: "text", text: JSON.stringify({ url, path: "/work/listed.html", artifact_id: uuid, version: "listed-v1", files_written: [{ path: "a.js", sha256: "sha-a" }] }) }] }, inTmp);
+const listedAgain = { toolName: TOOL, toolCallId: "l2", input: { url, file_path: "listed.html", files: { "a.js": "a.js" } } };
+await listed.get("tool_call")(listedAgain, inTmp);
+process.env.PATH = systemPath;
+fs.rmSync(failingPython, { recursive: true });
+assert.equal(listedAgain.input.force, true, "the version seen is recognised from Claude Code's file listing");
+assert.deepEqual(listedAgain.input.overwrite_unread, ["a.js"], "the listing's file hashes count too");
 
 // A type-only create returns its URL and version, but no artifact_id (#1744).
 let typedVersion = "typed-v1";

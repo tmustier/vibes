@@ -1,0 +1,115 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mac/build "$work"
+resources="$work/Vibes.app/Contents/Resources"
+cp "$resources/"*.mjs "$work/"
+# Run the packaged Terminal actions with stand-ins. Never install or update a real checkout.
+(
+    export HOME="$work/test home"
+    repo="$HOME/projects/vibes"
+    mkdir -p "$HOME/.nvm" "$HOME/.local/bin" "$repo/scripts"
+    cp package.json .node-version "$repo/"
+    printf '%s\n' 'nvm() { [[ $1 == use ]]; }' > "$HOME/.nvm/nvm.sh"
+    for cmd in "$HOME/.local/bin/"{npm,pi} "$repo/scripts/home-vibes"; do
+        printf '%s\n' '#!/bin/bash' 'echo "${0##*/} $*"' > "$cmd"
+        chmod +x "$cmd"
+    done
+    "$resources/Install.command" > "$work/install.log"
+    grep -Fxq 'npm ci --omit=dev --ignore-scripts' "$work/install.log"
+    grep -Fxq "pi install $repo" "$work/install.log"
+    [[ $("$resources/Update.command") == 'home-vibes update' ]]
+    mv "$repo" "$HOME/other checkout"
+    ln -s "$HOME/other checkout/scripts/home-vibes" "$HOME/.local/bin/vibes"
+    [[ $("$resources/Update.command") == 'home-vibes update' ]]
+    [[ $("$resources/Surf.command") == 'home-vibes surf-setup' ]]
+    [[ $("$resources/ChatGPT.command") == 'home-vibes chatgpt-update' ]]
+)
+swiftc -parse-as-library mac/{Tests,Keyboard,Setup,Theme,Window,Guide,Features,Appearance,Library,Capabilities,Permissions,Models}.swift -o "$work/tests"
+if ! command -v pi >/dev/null; then
+    "$work/tests"
+    echo "Skipping Pi integration tests: Pi is missing."
+    exit 0
+fi
+"$work/tests" --pi
+
+# Use the checkout so a pin bump tests the new renderers before it ships.
+vibes="$PWD"
+export PI_CODING_AGENT_DIR="$work/agent"
+mkdir "$PI_CODING_AGENT_DIR"
+printf '%s\n' '{"defaultProvider":"example","defaultModel":"local","enabledModels":["example/local:high","example/other"]}' > "$PI_CODING_AGENT_DIR/settings.json"
+printf '%s\n' '---' 'description: >-' '  Improve' '  a draft.' '---' 'Private skill body' > "$PI_CODING_AGENT_DIR/SKILL.md"
+printf '%s\n' 'Review a plan.' 'Private prompt body' > "$PI_CODING_AGENT_DIR/test.md"
+printf '%s\n' '{
+  "schema": 1, "generatedAt": "2026-12-12T12:00:00Z", "model": "example/local",
+  "packages": [], "skills": [{"loaded":true,"name":"writing","path":"'"$PI_CODING_AGENT_DIR"'/SKILL.md"},{"loaded":false,"name":"disabled"}],
+  "commands": [{"kind":"prompt","name":"test","path":"'"$PI_CODING_AGENT_DIR"'/test.md"},
+    {"kind":"prompt","name":"moved","path":"'"$PI_CODING_AGENT_DIR"'/missing.md"},{"kind":"extension","name":"excluded"}],
+  "extensions": [{"path":"/example/demo.ts","enabled":true},{"path":"/example/disabled.ts","enabled":false}],
+  "context": {"sections":[{"id":"context:/example/AGENTS.md","title":"Example instructions","chars":8000,"tokens":3000}]}
+}' > "$PI_CODING_AGENT_DIR/vibes-inventory.json"
+for scheme in --dark --light; do
+    COLORTERM=truecolor node "$work/preview.mjs" "$vibes" --test "$scheme" > "$work/sample.json"
+    node - "$work/sample.json" <<'JS'
+const assert = require('node:assert/strict');
+const { text, blocks, resources, timeline, spinner } = require(process.argv[2]);
+for (const key of ['prompt', 'reply', 'editor', 'footer', 'cachemire', 'contextimate', 'hud', 'working', 'whimsical']) {
+    assert.ok(text[key]?.trim(), key);
+    assert.doesNotMatch(text[key], /\x1b/);
+}
+assert.match(text.editor, /▌/);
+assert.match(text.working, /Working/);
+assert.ok(blocks.logo.runs.some(r => r.fill));
+assert.match(text.version, /^v\d/);
+assert.match(text.shortcuts, /interrupt/);
+assert.match(text.scope, /local:high, other/);
+assert.match(text.startupHUD, /local.*high/);
+assert.ok(text.snapshot);
+assert.match(text.Context, /AGENTS.md/);
+assert.deepEqual(resources.Skills, [{ name: 'writing', description: 'Improve a draft.' }]);
+assert.deepEqual(resources.Prompts, [
+    { name: '/moved', description: '' },
+    { name: '/test', description: 'Review a plan.' },
+]);
+assert.deepEqual(resources.Extensions.map(item => item.name), ['demo.ts']);
+assert.doesNotMatch(JSON.stringify(resources), /Private/);
+assert.ok(spinner.frames.length > 1 && spinner.interval > 0);
+assert.deepEqual(timeline[0].reads, []);
+assert.match(timeline[0].pace, /thinking/);
+assert.deepEqual(timeline.find(f => f.reading).reads, ['notes.md']);
+const steering = timeline.find(f => f.steering);
+assert.equal(steering.followUp, false);
+assert.match(steering.pace, /tools/);
+const last = timeline.at(-1);
+assert.ok(last.notice && last.steering && last.followUp && !last.reading);
+assert.match(last.pace, /writing/);
+assert.equal(steering.reply, '');
+assert.ok(timeline.some(f => f.reply && f.reply !== last.reply && last.reply.startsWith(f.reply)));
+assert.equal(last.reply, text.reply.trim().split('\n')[0]);
+assert.deepEqual(last.reads, ['notes.md', 'team/calendar.md']);
+assert.match(text.contextimate, /Example instructions.*3\.0k/);
+const value = key => blocks[key].runs.map(run => run.text).join('');
+for (const file of ['notes.md', 'team/calendar.md']) {
+    assert.ok(value('trace-running-' + file).includes(file));
+    assert.ok(value('running-' + file).includes(file));
+    assert.notDeepEqual(blocks['running-' + file], blocks[file]);
+    assert.equal(blocks[file].background.length, 3);
+    assert.ok(value(file).includes(file));
+    assert.ok(value('trace-' + file).includes(file));
+    assert.notEqual(value(file), value('trace-' + file));
+}
+for (const key of ['queue-steer', 'pending-steer']) {
+    assert.match(value(key), /Focus on the prototype/);
+    assert.doesNotMatch(value(key), /Draft an agenda/);
+}
+assert.match(value('pending'), /Steering:.*\n Follow-up:/);
+assert.match(value('queue'), /next turn[\s\S]*after this run/);
+assert.doesNotMatch(JSON.stringify(blocks), /\\u001b/);
+console.log('Pi preview passed');
+JS
+done
+printf '[' > "$PI_CODING_AGENT_DIR/vibes-inventory.json"
+node "$work/preview.mjs" "$vibes" --test > "$work/sample.json"
+node -e 'const { text, resources } = require(process.argv[1]); require("node:assert")(!text.snapshot && resources.Skills.length && text.contextimate)' "$work/sample.json"

@@ -44,6 +44,17 @@ class SendGateTests(unittest.TestCase):
         self.assertIn("Usage: send-gate <command> [args...]", result.stdout)
         self.assertFalse(self.log.exists())
 
+    def test_unknown_option_fails_before_countdown(self):
+        stub = self.root / "--mcp-countdown"
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "${0##*/} $*" >> "$CALLS"\n')
+        stub.chmod(0o755)
+        result = self.run_gate("--mcp-countdown", "mcp__slack__send_message")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unknown option --mcp-countdown", result.stderr)
+        self.assertIn("Nothing was sent", result.stderr)
+        self.assertNotIn("OUTBOUND EMAIL", result.stdout)
+        self.assertFalse(self.log.exists())
+
     def test_command_help_still_previews_counts_down_and_executes(self):
         self.env["SEND_GATE_GRACE"] = "2"
         for flag in ("--help", "-h"):

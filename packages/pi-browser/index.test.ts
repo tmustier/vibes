@@ -73,6 +73,10 @@ test("only Chrome for Testing uses the mock keychain", () => {
   assert.ok(chromeArguments("/profile", "mock").includes("--user-data-dir=/profile"));
 });
 
+test("pages open at a desktop viewport, not headless Chrome's 756x413 default", () => {
+  assert.ok(chromeArguments("/profile", "mock").includes("--window-size=1440,900"));
+});
+
 test("isProfileChrome accepts only a Chrome browser process with this profile's files open", () => {
   const chrome = "/Caches/ms-playwright/chromium-1/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
   const profile = "/Users/a/.pi/agent/browser/chrome-for-testing-profile";

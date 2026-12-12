@@ -7,14 +7,14 @@ Vibes owns `/fast`. The setting persists across sessions and applies to supporte
 | `/fast` | Toggle Fast on or off; also turns Ultrafast off |
 | `/fast on` | OpenAI Priority, or the existing Claude Opus 4.6 Fast beta |
 | `/fast off` | Stop applying the speed patch |
-| `/fast ultrafast` | Astra or GPT-6.1 Sol Ultrafast |
+| `/fast ultrafast` | Ultrafast on GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Astra and GPT-6.1 Sol |
 | `/fast status` | Show the selected mode, compaction speed, model, request patches and last reported service tier |
 | `/fast compaction off\|fast\|ultrafast` | Speed for compaction summaries; Fast until you set one |
 | `/fast compaction default` | Back to the default compaction speed |
 
 Compaction has its own speed so that summaries can run fast while turns stay standard. Compaction never runs slower than the turns: with `/fast ultrafast` and compaction at Fast, summaries run at Ultrafast. If the model lacks the requested speed, summaries use the fastest it has, so Ultrafast compaction on a model with only Fast runs at Fast. `/fast status` shows the setting, whether it is the default, and whether fast mode raised it.
 
-Ultrafast sends `service_tier: "ultrafast"` for `gpt-6-astra` and `gpt-6.1-sol` on both OpenAI Responses transports. It leaves other models unchanged. The footer shows `ultrafast n/a` when the selected model does not support the patch. Switching back to Astra or GPT-6.1 Sol applies the saved selection again.
+Fast sends `service_tier: "priority"` for every GPT model on the OpenAI Responses transports. Ultrafast sends `service_tier: "ultrafast"` for the models OpenAI's [Ultrafast guide](https://developers.openai.com/api/docs/guides/ultrafast-mode) lists: `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra` and `gpt-6.1-sol` (`ULTRAFAST_MODELS` in `lib/fast-mode.ts`, checked 12 December 2026). GPT-6.3 Astra has Fast but not Ultrafast. The footer shows `ultrafast n/a` when the selected model does not support the patch. Switching back to a model with Ultrafast applies the saved selection again.
 
 ## How the speed reaches requests
 
@@ -37,7 +37,7 @@ Labels record the speed Vibes applied. The backend can still report `default`, a
 
 ## HUD controls
 
-With the updated `pi-session-hud` loaded, the input border shows `standard`, `↯ fast` or `↯ ultrafast`. In fullscreen mode, click that label to cycle Standard → Fast → Ultrafast → Standard on Astra and GPT-6.1 Sol. On other supported models, it cycles Standard → Fast → Standard. `/fast` itself keeps its existing on/off behaviour. Hover the label to open Speed, then click a row to select a specific mode. Clicking the label while the hover menu is open still cycles—it does not pin the menu. The popup offers Standard and Fast for supported models, adding Ultrafast for Astra and GPT-6.1 Sol. It uses the same saved setting as `/fast`.
+With the updated `pi-session-hud` loaded, the input border shows `standard`, `↯ fast` or `↯ ultrafast`. In fullscreen mode, click that label to cycle Standard → Fast → Ultrafast → Standard on models with Ultrafast. On other supported models, it cycles Standard → Fast → Standard. `/fast` itself keeps its existing on/off behaviour. Hover the label to open Speed, then click a row to select a specific mode. Clicking the label while the hover menu is open still cycles—it does not pin the menu. The popup offers Standard and Fast for supported models, adding Ultrafast for models that have it. It uses the same saved setting as `/fast`.
 
 If a saved mode is unavailable for the current model, the border shows `ultrafast n/a` (or `fast n/a`) without the acceleration glyph. No row is checked until you choose a supported mode. Closing the popup leaves the saved preference intact; switching back to a supported model restores it. Picking Standard explicitly turns acceleration off. Models with no accelerated mode have no speed popup.
 
@@ -47,9 +47,11 @@ The backend's reported tier stays in the footer when it differs from the request
 
 For subscription usage, use your working OpenAI provider. The home defaults use `/login openai-codex`; the optional `/login openai` → Sign in with ChatGPT route also supports the patch. OpenAI lists Pro $500 and eligible Enterprise and Edu plans for Ultrafast. Workspace permissions and processing residency also affect access. Other self-serve plans do not have access at launch, even with purchased credits.
 
-Ultrafast on Astra and GPT-6.1 Sol consumes included subscription usage at 8 times the Standard rate. Purchased credits use 6 times the Standard rate. API keys use separate API pricing. Check [OpenAI's Codex speed guide](https://developers.openai.com/codex/agent-configuration/speed) and [API Ultrafast guide](https://developers.openai.com/api/docs/guides/ultrafast-mode) for current terms.
+Ultrafast uses more included subscription usage and credits than Standard; the rate depends on the model (see OpenAI's pricing). API keys use separate API pricing. Check [OpenAI's Codex speed guide](https://developers.openai.com/codex/agent-configuration/speed) and [API Ultrafast guide](https://developers.openai.com/api/docs/guides/ultrafast-mode) for current terms.
 
 The command and footer show the selected mode and the service tier reported by the last completed response. That field may remain `default` even when Ultrafast measurably increases throughput. It is not reliable proof of a downgrade. Pi 0.99.1's cost estimate does not include Ultrafast pricing. Pi's Codex subscription transport supports persistent WebSockets; this extension does not replace the transport.
+
+With the `codex-provider` feature on, Pi Codex Provider replaces Pi's `openai-codex` transport. `/fast` still owns the speed: it wraps that transport's stream in place, so turns, Pi compaction and Codex V2 compaction get the same tiers as before, and any tier from the provider's own Fast Mode setting (`/codex-provider openai`) is replaced. The provider's cache prewarm requests bypass the stream; Vibes sets `PI_CODEX_FAST` to the `/fast` mode so they use the same tier. Leave the provider's own Fast Mode alone.
 
 Pi Codex Conversion also has a Fast mode setting. Keep it off when using `/fast ultrafast`: both would set a tier, and Vibes fast mode now applies last, so the two settings would disagree without changing the result. Its prewarm requests use its own settings too.
 

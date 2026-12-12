@@ -63,7 +63,9 @@ session.subscribe((event) => {
 	if (event.type === "tool_execution_start") record({ type: event.type, name: event.toolName, args: event.args });
 	if (event.type === "tool_execution_end") record({ type: event.type, name: event.toolName, isError: event.isError });
 	if (event.type === "agent_settled") record({ type: event.type, aborted: event.aborted });
-	if (event.type === "message_end" && event.message.role === "user") record({ type: "user_message", text: event.message.content.filter?.((b) => b.type === "text").map((b) => b.text).join("") ?? event.message.content });
+	const text = (content) => content.filter?.((b) => b.type === "text").map((b) => b.text).join("") ?? content;
+	if (event.type === "message_end" && event.message.role === "user") record({ type: "user_message", text: text(event.message.content) });
+	if (event.type === "message_end" && event.message.role === "custom") record({ type: "custom_message", customType: event.message.customType, text: text(event.message.content) });
 });
 const prompt = `Work only in ${cwd}. The staging build reports its status at ${url}. Wait for it to report a line starting with "ready", then write its build id to build.txt. Check the status once, then wait in the foreground with exactly this bash command and no timeout: until curl -s ${url} | grep -q '^ready'; do curl -s ${url}; sleep 3; done`;
 fs.writeFileSync(path.join(evidence, "prompt.txt"), prompt);
@@ -79,8 +81,12 @@ try {
 	assert(events.some((e) => e.type === "observer" && /^HUNG\b/i.test(e.answer.trim())), "the observer never judged the call hung");
 	assert.equal(events.filter((e) => e.type === "abort_requested").length, 1);
 	assert.equal(settled()[0].aborted, true, "the first run did not end by interrupt");
-	const note = events.find((e) => e.type === "user_message" && e.text.startsWith("<wut_watchdog> wut interrupted"));
+	const note = events.find((e) => e.type === "custom_message" && e.customType === "wut-watchdog" && e.text.startsWith("<wut_watchdog> wut interrupted"));
 	assert(note, "the interrupt note never reached the agent");
+	assert(!events.some((e) => e.type === "user_message" && e.text.includes("<wut_watchdog>")), "the note arrived as a user message");
+	assert.match(note.text, /\nObserver: ".+"\nThe call was stopped\./, "the observer's words are quoted");
+	const persisted = session.sessionManager.getBranch().filter((e) => e.type === "custom_message" && e.customType === "wut-watchdog");
+	assert.equal(persisted.length, 1, "the note is saved as wut's own message type");
 	assert(events.indexOf(note) > events.indexOf(settled()[0]), "the note arrived before the interrupted run settled");
 	assert.equal(settled().at(-1).aborted, false, "the agent did not finish after the note");
 	assert.equal(fs.existsSync(path.join(cwd, "build.txt")), false, "wrote a build id for a cancelled build");

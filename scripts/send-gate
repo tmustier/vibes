@@ -33,6 +33,13 @@ if [[ $# -eq 0 || ( $# -eq 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   exit 0
 fi
 
+# send-gate has no options of its own: a leading dash is a mistaken mode, not a send command.
+if [[ $1 == -* ]]; then
+  echo "send-gate: unknown option $1. It has no modes; pass the send command itself: send-gate <command> [args...]" >&2
+  echo "Nothing was sent. send-gate wraps command-line email sends only; MCP send tools (Slack, Superhuman, Front) do not go through it." >&2
+  exit 2
+fi
+
 CMD=("$@")
 echo "══════════════════════════════════════════════════════"
 echo "📤  OUTBOUND EMAIL — REVIEW BEFORE SENDING"

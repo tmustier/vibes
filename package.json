@@ -4,30 +4,33 @@
   "license": "MIT",
   "description": "Personal Pi setup and starter bundle",
   "type": "module",
-  "piDependencyCutoff": "2026-11-28T01:04:55.802Z",
+  "piDependencyCutoff": "2026-12-12T01:07:37.730Z",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:anthropic-gzip": "node --test packages/pi-anthropic-gzip/index.test.ts && node tests/test_anthropic_gzip.mjs",
     "test:browser": "node --experimental-strip-types --test packages/pi-browser/index.test.ts && uv run packages/pi-browser/test_import_chrome_cookies.py"
   },
   "dependencies": {
-    "@earendil-works/pi-claude-code": "git+https://github.com/tmustier/pi-claude-code.git#6989093e7b6baf72c5ea8743955143dc223ee10c",
+    "@earendil-works/pi-claude-code": "git+https://github.com/tmustier/pi-claude-code.git#31036f4b872704a6a331cff58d727f9a68df95cc",
     "@earendil-works/pi-radius": "0.1.19",
     "@earendil-works/pi-voice": "0.2.0",
-    "@howaboua/pi-codex-imagegen": "0.0.18",
-    "@howaboua/pi-gippity-control": "0.0.36",
+    "@howaboua/pi-codex-imagegen": "0.0.20",
+    "@howaboua/pi-codex-provider": "0.1.1",
+    "@howaboua/pi-codex-wire": "0.1.0",
+    "@howaboua/pi-live-voice": "0.1.2",
+    "@injaneity/pi-computer-use": "git+https://github.com/injaneity/pi-computer-use.git#67e9e2f77643f84605b738a3198048a88e92190e",
     "@tmustier/pi-anthropic-gzip": "file:packages/pi-anthropic-gzip",
     "@tmustier/pi-browser": "file:packages/pi-browser",
     "@tmustier/pi-queue-steer": "git+https://github.com/tmustier/pi-queue-steer.git#v0.2.2",
     "@tmustier/pi-session-hud": "latest",
     "codex-computer-use-mcp": "latest",
     "mitsupi": "1.6.0",
-    "pi-codex-goal": "0.7.11",
+    "pi-codex-goal": "0.7.20",
     "pi-extensions": "0.1.77",
     "pi-subagents": "0.90.0",
     "pi-web-access": "0.48.0",
     "pi-you-should-know": "git+https://github.com/tmustier/pi-you-should-know.git#63c97e49e514594d145121b15575b185f8e75abb",
-    "pine-of-glass": "0.18.4",
+    "pine-of-glass": "0.19.1",
     "read-agent-instructions": "git+https://github.com/tmustier/read-agent-instructions.git",
     "surf-cli": "2.26.0"
   },
@@ -43,8 +46,8 @@
     ]
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@types/node": "26.6.3",
     "typescript": "7.0.2"
   }

@@ -53,12 +53,13 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     config.write_text(json.dumps({"features": {"claude-artifacts": False}}))
     assert not {"skill:artifact-design", "skill:artifact-capabilities"} & commands(agent, project), "the feature opt-out also removes its skills"
     config.unlink()
-    assert {"skill:surf", "open", "ysk", "claude-code-status"} <= default
+    assert {"predictions", "skill:surf", "open", "ysk", "claude-code-status"} <= default
     settings.write_text(json.dumps({"packages": [str(ROOT), str(ROOT / "node_modules/pi-you-should-know")]}))
     assert "ysk" in commands(agent, project), "a separately installed copy must not register /ysk twice"
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "open": False, "you-should-know": False, "claude-code": False}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False}}))
     opted = commands(agent, project)
+    assert "predictions" not in opted
     assert "cache" in opted and "pace" not in opted and "skill:surf" not in opted, "Vibes must not bypass the Meantime experimental flag"
     assert "open" not in opted and "ysk" not in opted, "named opt-outs also disable Vibes-owned extensions"
     assert "claude-code-status" not in opted, "personal opt-out disables the Claude Code provider"

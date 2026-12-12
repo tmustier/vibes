@@ -230,10 +230,58 @@ install_pinned_pi() {
 		[ -n "$bins" ] || return 1
 	fi
 	while IFS= read -r bin; do
-		[ "$("$bin" --version)" = "$pinned" ] && continue
-		npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
-		[ "$("$bin" --version)" = "$pinned" ] || return 1
+		if [ -L "$bin" ]; then
+			update_linked_pi "$bin" "$pinned" "$before" || return 1
+		elif [ "$("$bin" --version)" != "$pinned" ]; then
+			npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
+			[ "$("$bin" --version)" = "$pinned" ] || return 1
+		fi
 	done <<<"$bins"
+}
+
+# Pi loads parts of itself only when first needed, so replacing its files in place breaks every
+# session already open ("Cannot find module .../chunks/..." on the next message). Instead, each
+# version goes in its own folder beside the prefix, and the `pi` link moves to it in one rename:
+# open sessions keep the folder they started from, new ones get the new version.
+update_linked_pi() {
+	local bin=$1 version=$2 before=$3 store dir old link target
+	store="$(cd "$(dirname "$bin")/.." && pwd -P)/lib/vibes-pi" || return 1
+	[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+	dir="$store/$version"
+	if [ "$("$bin" --version)" != "$version" ]; then
+		old=$(readlink -f "$bin") || return 1
+		if [ "$("$dir/bin/pi" --version 2>/dev/null)" != "$version" ]; then
+			npm install -g --prefix "$dir" --ignore-scripts --before "$before" "@earendil-works/pi-coding-agent@$version" || return 1
+			[ "$("$dir/bin/pi" --version)" = "$version" ] || return 1
+		fi
+		target=$(readlink -f "$dir/bin/pi") || return 1
+		link="$(dirname "$bin")/.pi-vibes-$$"
+		ln -s "$target" "$link" || return 1
+		mv -f "$link" "$bin" || { rm -f "$link"; return 1; }
+		case $old in
+			"$dir"/*) ;;
+			"$store"/*) date +%s >"$store/$(cut -d/ -f1 <<<"${old#"$store/"}")/.vibes-retired" || return 1 ;;
+		esac
+	fi
+	# A rollback (including one done by hand) may have made a retired version current again.
+	[ ! -f "$dir/.vibes-retired" ] || rm -f "$dir/.vibes-retired" || return 1
+	prune_pi_versions "$store"
+}
+
+# Remove the Pi versions the `pi` link moved away from, once no Pi session started before the move.
+prune_pi_versions() {
+	local store=$1 marker oldest="" pids pid started
+	[ -d "$store" ] || return 0
+	pids=$(pgrep -x pi) || [ "$?" = 1 ] || return 0
+	for pid in $pids; do
+		started=$(LC_ALL=C date -j -f '%a %b %d %T %Y' "$(LC_ALL=C ps -o lstart= -p "$pid" | xargs)" +%s 2>/dev/null) || return 0
+		[ -n "$oldest" ] && [ "$oldest" -le "$started" ] || oldest=$started
+	done
+	for marker in "$store"/*/.vibes-retired; do
+		[ -f "$marker" ] || continue
+		[ -z "$oldest" ] || [ "$oldest" -gt "$(cat "$marker")" ] || continue
+		rm -rf "$(dirname "$marker")"
+	done
 }
 
 # The first update to the Pi 1.0 pin runs a Pi agent that checks the MCP migration and repairs
@@ -403,6 +451,7 @@ cmd_hotfix_check() {
 	cp "$VIBES/settings.template.json" "$VIBES/subagent-config.template.json" "$VIBES/web-search.template.json" "$previous/" 2>/dev/null
 	[ ! -f "$VIBES/models.template.json" ] || cp "$VIBES/models.template.json" "$previous/"
 	[ ! -f "$VIBES/pi-gippity-control.template.json" ] || cp "$VIBES/pi-gippity-control.template.json" "$previous/"
+	[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
 	step packages update_vibes_packages
 	step rolling-packages refresh_rolling_packages
 	step claude-code ensure_claude_code
@@ -726,7 +775,7 @@ save_backup() {
 
 # The problems on Pi's startup screen (stdin) for the folder it started in ($1, resolved).
 # A collision between this folder's own file and the same file in a package is not a problem when
-# the folder is a checkout of that package (~/projects/commercial and the commercial package):
+# the folder is a checkout of that package:
 # Pi uses the checkout's copy. Same package means the same package.json name (the first "name"
 # field: a file that nests one before it just gets its collisions reported).
 startup_problems() {
@@ -749,6 +798,12 @@ startup_problems() {
 			block = ""; kept = ""; other = 0
 		}
 		function path(line) { sub(/^ *[✓✗] (auto \([a-z]+\) )?/, "", line); sub(/ \(skipped\)$/, "", line); sub(/^~/, home, line); return line }
+		# The first start after an upgrade shows the Pi and package changelogs between two rules. Their
+		# notes quote the errors they fixed ("failing with SyntaxError: ..."), which are not problems.
+		# (No apostrophes in this program: the shell passes it in single quotes.)
+		/^ *(What.s New|Extension Updates)$/ { changelog = 1; next }
+		changelog && /^(─)+$/ { changelog = 0; next }
+		changelog { next }
 		/^\[(Skill conflicts|Skill warnings|Prompt conflicts|Theme conflicts|Extension issues)\]/ { flush(); section = 1; next }
 		section && /^$/ { flush(); section = 0; next }
 		section && /^  [^ ]/ { flush() }
@@ -774,13 +829,57 @@ check_gog_keyring() {
 	return 0
 }
 
+# Warn when an enabled server in mcp.json loaded zero tools in Pi's startup inventory.
+# Strictly non-fatal: missing or unreadable files produce no warning and never fail an update or check.
+check_zero_tool_mcp() {
+	local agent_dir="${PI_CODING_AGENT_DIR:-$AGENT_DIR}"
+	local mcp="${1:-$agent_dir/mcp.json}" inv="${2:-$agent_dir/vibes-inventory.json}"
+	[ -s "$mcp" ] && [ -s "$inv" ] || return 0
+	command -v node >/dev/null || return 0
+	node -e '
+		const fs = require("node:fs");
+		let mcp, inv;
+		try {
+			mcp = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+			inv = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+		} catch {
+			process.exit(0);
+		}
+		if (!mcp || typeof mcp !== "object" || !mcp.mcpServers || typeof mcp.mcpServers !== "object" || Array.isArray(mcp.mcpServers)) process.exit(0);
+		if (!inv || typeof inv !== "object" || inv.error || !Array.isArray(inv.tools)) process.exit(0);
+		const mcpTools = inv.tools.filter((t) => t && t.path === "builtin:mcp" && typeof t.name === "string").map((t) => t.name);
+		const dead = Object.entries(mcp.mcpServers)
+			.filter(([, cfg]) => {
+				if (!cfg || typeof cfg !== "object" || cfg.enabled === false) return false;
+				if (cfg.exposure === "hidden") {
+					const overrides = cfg.toolExposure && typeof cfg.toolExposure === "object" ? Object.values(cfg.toolExposure) : [];
+					if (!overrides.some((value) => value !== "hidden")) return false;
+				}
+				return true;
+			})
+			.map(([name]) => name)
+			.sort()
+			.filter((name) => {
+				const prefix = `mcp__${name.replace(/[^A-Za-z0-9_]/g, "_")}__`;
+				return !mcpTools.some((tool) => tool.startsWith(prefix));
+			});
+		if (dead.length) {
+			console.log(`WARNING: MCP servers configured with 0 loaded tools (run \`pi mcp list\` to inspect): ${dead.join(", ")}`);
+		}
+	' "$mcp" "$inv" || true
+	return 0
+}
+
 cmd_check() {
-	local dir=$1 scratch screen="" previous="" stable=0 problems surf_status=0
+	local dir=${1:-} scratch screen="" previous="" stable=0 problems surf_status=0 agent_dir="${PI_CODING_AGENT_DIR:-$AGENT_DIR}" inv_file="${INVENTORY:-}"
 	case $dir in -h|--help) echo 'usage: vibes check [dir]'; return 0 ;; esac
 	check_gog_keyring
 	check_surf || surf_status=$?
 	command -v tmux >/dev/null || { echo "vibes check needs tmux: brew install tmux"; return 1; }
-	scratch=$(mktemp -d)
+	scratch=$(mktemp -d) || return 1
+	if [ -z "$inv_file" ] && [ -s "$agent_dir/mcp.json" ]; then
+		inv_file="$scratch/inventory.json"
+	fi
 	# With no folder, start in an empty one: that checks the global setup on its own. A folder's own
 	# .pi config loads too (--approve trusts it for this run only).
 	local pi_args=(--no-session)
@@ -789,8 +888,12 @@ cmd_check() {
 	real_dir=$(cd "$dir" && pwd -P) || { rm -rf "$scratch"; return 1; }
 	# A private tmux server, so the user's sessions are untouched and Pi gets this PATH.
 	local tmux=(tmux -S "$scratch/tmux")
-	"${tmux[@]}" new-session -d -x 220 -y 80 -c "$dir" -e "PATH=$PATH" -e "VIBES_CHECK_READY=$scratch/ready" \
-		${PI_CODING_AGENT_DIR:+-e "PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR"} ${INVENTORY:+-e "VIBES_INVENTORY=$INVENTORY"} \
+	# Regular mode with a long history, not fullscreen (the template's tuiMode): fullscreen keeps only
+	# the last screen, so a long What's New list after a Pi upgrade pushed earlier errors out of the
+	# capture and put changelog lines in it.
+	pi_args+=(--tui-mode regular)
+	"${tmux[@]}" start-server \; set-option -g history-limit 100000 \; new-session -d -x 220 -y 80 -c "$dir" -e "PATH=$PATH" -e "VIBES_CHECK_READY=$scratch/ready" \
+		${PI_CODING_AGENT_DIR:+-e "PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR"} ${inv_file:+-e "VIBES_INVENTORY=$inv_file"} \
 		"pi ${pi_args[*]}; echo '[pi exited]'; sleep 600" || { rm -rf "$scratch"; return 1; }
 	# Pi has finished starting when extensions/vibes-check.ts writes the marker, or it has exited.
 	local waited=0 started=""
@@ -810,16 +913,15 @@ cmd_check() {
 		[ $stable -ge 2 ] && break
 	done
 	# Commands run after startup and resource discovery have both finished.
-	if [ -n "$started" ] && [ -n "${INVENTORY:-}" ] && ! grep -q '^\[pi exited\]' <<<"$screen"; then
+	if [ -n "$started" ] && [ -n "$inv_file" ] && ! grep -q '^\[pi exited\]' <<<"$screen"; then
 		"${tmux[@]}" send-keys -t 0 -l /vibes-inventory
 		"${tmux[@]}" send-keys -t 0 Enter
 		for _ in $(seq 1 10); do
-			[ -s "$INVENTORY" ] && break
+			[ -s "$inv_file" ] && break
 			sleep 1
 		done
 	fi
 	"${tmux[@]}" kill-server
-	rm -rf "$scratch"
 	problems=$(startup_problems "$real_dir" <<<"$screen")
 	if grep -q '^\[pi exited\]' <<<"$screen"; then
 		problems="Pi exited while starting. Last screen:
@@ -833,9 +935,12 @@ $(grep -v '^$' <<<"$screen" | tail -15)${problems:+
 $problems}"
 	fi
 	if [ -z "$problems" ]; then
+		check_zero_tool_mcp "$agent_dir/mcp.json" "$inv_file"
+		rm -rf "$scratch"
 		echo "Pi started cleanly in $dir."
 		return "$surf_status"
 	fi
+	rm -rf "$scratch"
 	echo "Pi reported startup problems in $dir:"
 	echo "$problems"
 	return 1
@@ -925,6 +1030,7 @@ cmd_update() {
 		cp "$VIBES/settings.template.json" "$VIBES/subagent-config.template.json" "$VIBES/web-search.template.json" "$previous/" 2>/dev/null
 		[ ! -f "$VIBES/models.template.json" ] || cp "$VIBES/models.template.json" "$previous/"
 		[ ! -f "$VIBES/pi-gippity-control.template.json" ] || cp "$VIBES/pi-gippity-control.template.json" "$previous/"
+		[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
 		# Hotfixes tag main, so updating to main now includes every hotfix tagged before it.
 		hotfix=$(latest_hotfix 2>/dev/null)
 		step packages update_vibes_packages
@@ -1000,7 +1106,8 @@ cmd_status() {
 		for (const step of s.steps) console.log(`  ${step.ok ? "ok  " : "FAIL"} ${step.name}${step.detail ? ` (${step.detail})` : ""}`);
 		for (const note of s.notes ?? []) console.log(note);
 		console.log(`Log: ${s.log}`);
-	' "$STATUS_FILE"
+	' "$STATUS_FILE" || return
+	check_zero_tool_mcp
 }
 
 main() {

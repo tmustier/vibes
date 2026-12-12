@@ -4,7 +4,11 @@
 set -u
 cd "$(dirname "$0")/.."
 export PI_CODING_AGENT_DIR=$(mktemp -d)
-trap 'rm -rf "$PI_CODING_AGENT_DIR"' EXIT
+# A scratch home: Pi also loads ~/.agents/skills, where Vibes links the installed copy's skills.
+real_home=$HOME
+export HOME=$(mktemp -d)
+export PATH="$real_home/.local/bin:$PATH"
+trap 'rm -rf "$PI_CODING_AGENT_DIR" "$HOME"' EXIT
 printf '{"packages":["%s"]}\n' "$PWD" >"$PI_CODING_AGENT_DIR/settings.json"
 
 [ "$(scripts/vibes check --help)" = 'usage: vibes check [dir]' ] || { echo 'FAIL check --help'; exit 1; }
@@ -74,7 +78,17 @@ export default function (pi) {
 TS
 expect_problem "slow session_start" 'late session_start failure'
 
-# In a checkout of a package the user also installs (~/projects/commercial), Pi uses the checkout's
+# The first start after a Pi upgrade (an old lastChangelogVersion) prints every newer changelog entry,
+# hundreds of lines that quote errors Pi fixed. In fullscreen, the template's mode, the check saw only
+# the last screen: an error printed before the notes scrolled away, and changelog lines were reported.
+printf '{"packages":["%s"],"lastChangelogVersion":"1.0.0","tuiMode":"fullscreen"}\n' "$PWD" >"$PI_CODING_AGENT_DIR/settings.json"
+expect_problem "error before a long changelog" 'late session_start failure'
+rm -rf "$PI_CODING_AGENT_DIR/extensions"
+printf '{"packages":["%s"],"lastChangelogVersion":"1.0.0","tuiMode":"fullscreen"}\n' "$PWD" >"$PI_CODING_AGENT_DIR/settings.json"
+output=$(scripts/vibes check) || { echo 'FAIL changelog after an upgrade reported as a problem:'; echo "$output"; exit 1; }
+printf '{"packages":["%s"]}\n' "$PWD" >"$PI_CODING_AGENT_DIR/settings.json"
+
+# In a checkout of a package the user also installs, Pi uses the checkout's
 # copy of each skill: not a problem. The same skill at another path in the package still is, and so
 # is the same path in another package. The screens are as Pi prints them: the kept path resolved,
 # the skipped ones as configured.
@@ -100,4 +114,20 @@ expect_collision "checkout of an installed package" no "$work/package/$skill"
 expect_collision "same skill at another path" yes "$work/package/.claude/skills/probe-skill/SKILL.md"
 expect_collision "same path in another package" yes "$work/other/$skill"
 expect_collision "two skipped copies, one foreign" yes "$work/package/$skill" "$work/other/$skill"
+
+# How the screen around a changelog is read: errors before and after it count, its own lines and an
+# Extension Updates block do not, and the blank lines Pi prints before an error don't hide it.
+rule=$(printf '─%.0s' $(seq 1 40))
+changelog_screen=$(printf '%s\n' '' '' ' Error: before the notes' '' "$rule" " What's New" '' ' [1.8.0] - 2026-12-03' \
+	' - Fixed codemode scripts failing with SyntaxError: invalid redefinition of parameter name' '' \
+	' Extension Updates' ' - Fixed a Failed to load message' "$rule" '' ' Error: after the notes')
+output=$(startup_problems "$checkout" <<<"$changelog_screen")
+[ "$output" = "$(printf ' Error: before the notes\n Error: after the notes')" ] || { echo 'FAIL reading a screen with a changelog:'; echo "$output"; exit 1; }
+
+# Configured MCP servers with 0 loaded tools produce a non-fatal warning in vibes check and never fail it.
+printf '{"mcpServers":{"dead-mcp":{"url":"http://127.0.0.1:1/mcp","timeout":2},"off-mcp":{"url":"http://127.0.0.1:1/mcp","enabled":false}}}\n' >"$PI_CODING_AGENT_DIR/mcp.json"
+output=$(scripts/vibes check) || { echo "FAIL dead MCP server must not fail vibes check:"; echo "$output"; exit 1; }
+grep -q 'WARNING: MCP servers configured with 0 loaded tools.*dead-mcp' <<<"$output" || { echo "FAIL missing dead MCP warning in:"; echo "$output"; exit 1; }
+grep -q 'off-mcp' <<<"$output" && { echo "FAIL disabled MCP server warned in:"; echo "$output"; exit 1; }
+rm -f "$PI_CODING_AGENT_DIR/mcp.json"
 echo ok

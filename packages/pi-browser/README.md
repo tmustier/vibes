@@ -39,6 +39,7 @@ The extension registers one `browser` tool with these actions:
 - `press`
 - `wait`
 - `screenshot`
+- `viewport` — resize the page to `width` x `height` CSS pixels (pages start at 1440x900); take a fresh full-page screenshot after resizing
 - `tabs`
 - `close`
 - `stop` (exits the browser process, killing it if it is hung; it never starts one)

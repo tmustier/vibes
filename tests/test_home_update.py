@@ -30,6 +30,7 @@ class HomeUpdateTests(unittest.TestCase):
                     "TEST_TRACE": str(self.root / "trace")}
         self.env.pop("VIBES_UPDATE_LOCKED", None)
         self.env.pop("VIBES_CHECK_READY", None)
+        self.env.pop("INVENTORY", None)
         (self.home / ".nvm/nvm.sh").write_text(
             '''export PATH="$TEST_BIN:$TEST_NODE_BIN:$PATH"
 nvm() {
@@ -68,6 +69,7 @@ nvm() {
             '#!/bin/bash\nsource ' + repr(str(ROOT / "scripts/vibes")) + '\n'
             'VIBES="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"\n'
             'if [ "${BASH_SOURCE[0]}" = "$0" ]; then\n'
+            '  if [ -n "$INVENTORY" ]; then echo \'{"tools":[]}\' >"$INVENTORY"; fi\n'
             '  case "$1" in\n'
             '    check) exit "${TEST_STARTUP_EXIT:-0}" ;;\n'
             '    status) cmd_status ;;\n'
@@ -87,7 +89,13 @@ nvm() {
         (seed / "scripts/ensure-claude-code.mjs").write_text(
             'import { writeFileSync } from "node:fs";\n'
             'writeFileSync(process.env.PI_CODING_AGENT_DIR + "/claude-code-proof", "ok");\n')
-        for name in (".node-version", "package.json", "settings.template.json", "subagent-config.template.json", "web-search.template.json", "pi-gippity-control.template.json"):
+        # Record helper calls without installing CLIs, building apps or sharing skills on this Mac.
+        for helper in ("ensure-amp", "ui-harness-helper", "pi-computer-use-helper", "agent-skills"):
+            (seed / f"scripts/{helper}.mjs").write_text(
+                'import { appendFileSync } from "node:fs";\n'
+                f'appendFileSync(process.env.TEST_TRACE, ["{helper}", ...process.argv.slice(2)].join(" ") + "\\n");\n')
+        (seed / "pi-live-voice.template.json").write_text('{"openai":{"taskDelegationReasoning":"high"}}\n')
+        for name in (".node-version", "package.json", "settings.template.json", "subagent-config.template.json", "web-search.template.json"):
             shutil.copy2(ROOT / name, seed / name)
         self.git(seed, "init", "-q", "-b", "main")
         self.git(seed, "config", "user.name", "Vibes test fixture")
@@ -121,7 +129,7 @@ nvm() {
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.agent / "sync-proof").read_text(), "ok")
         # The templates from before the update, so a voice delegation model the user chose stays theirs.
-        self.assertIn("pi-gippity-control.template.json", (self.agent / "previous-templates").read_text().splitlines())
+        self.assertIn("pi-live-voice.template.json", (self.agent / "previous-templates").read_text().splitlines())
         names = [step["name"] for step in status["steps"]]
         self.assertLess(names.index("packages"), names.index("surf"))
         self.assertLess(names.index("packages"), names.index("claude-code"))
@@ -146,6 +154,69 @@ nvm() {
         self.assertIn("succeeded", cli.stdout)
         self.assertIn("startup", cli.stdout)
         self.assertIn(status["log"], cli.stdout)
+
+    def test_optional_helpers_follow_packages_and_leave_feature_choices_alone(self):
+        config = self.agent / "vibes.json"
+        choices = '{"features":{"amp-orbs":false,"agent-skills":true,"ui-harness":false}}\n'
+        config.write_text(choices)
+        self.assertEqual(self.update().returncode, 0)
+        self.assertEqual(config.read_text(), choices)
+        names = [step["name"] for step in self.status()["steps"]]
+        for name in ("amp", "ui-harness", "pi-computer-use", "agent-skills"):
+            self.assertLess(names.index("packages"), names.index(name))
+            self.assertLess(names.index(name), names.index("startup"))
+        self.assertLess(names.index("pi"), names.index("agent-skills"))
+        self.assertLess(names.index("ui-harness"), names.index("agent-skills"))
+        trace = (self.root / "trace").read_text().splitlines()
+        for call in ("ensure-amp", "ui-harness-helper install", "pi-computer-use-helper install", "agent-skills sync"):
+            self.assertEqual(trace.count(call), 1)
+        self.assertFalse((self.home / "Library/LaunchAgents").exists())
+
+    def test_empty_mcp_warning_reaches_status_without_retaining_inventory(self):
+        (self.agent / "mcp.json").write_text('{"mcpServers":{"empty-server":{},"disabled":{"enabled":false}}}')
+        self.assertEqual(self.update().returncode, 0)
+        self.assertTrue(self.status()["ok"])
+        cli = subprocess.check_output([str(self.repo / "scripts/home-vibes"), "status"], env=self.env, text=True)
+        self.assertIn("0 loaded tools", cli)
+        self.assertIn("empty-server", cli)
+        self.assertNotIn("disabled", cli)
+        self.assertFalse((self.agent / "vibes-inventory.json").exists())
+
+    def test_linked_pi_switches_only_after_verification_and_keeps_open_sessions(self):
+        manifest = json.loads((self.repo / "package.json").read_text())
+        version = manifest["devDependencies"]["@earendil-works/pi-coding-agent"]
+        store = self.bin.parent / "lib/vibes-pi"
+        old = store / "0.0.1/lib/node_modules/@earendil-works/pi-coding-agent/cli.js"
+        old.parent.mkdir(parents=True)
+        old.write_text("#!/bin/bash\necho 0.0.1\n")
+        old.chmod(0o755)
+        pi = self.bin / "pi"
+        pi.unlink()
+        pi.symlink_to(old)
+        (self.bin / "npm").write_text('''#!/bin/bash
+printf 'npm %s\\n' "$*" >>"$TEST_TRACE"
+[ "$3" = --prefix ] || exit 0
+pkg="$4/lib/node_modules/@earendil-works/pi-coding-agent"
+mkdir -p "$4/bin" "$pkg"
+printf '#!/bin/bash\\necho %s\\n' "$TEST_INSTALLED_VERSION" >"$pkg/cli.js"
+chmod +x "$pkg/cli.js"
+ln -sf "$pkg/cli.js" "$4/bin/pi"
+''')
+        # Simulate a session started before the upgrade, then its exit.
+        pgrep = self.bin / "pgrep"
+        pgrep.write_text(f"#!/bin/bash\necho {os.getpid()}\n")
+        pgrep.chmod(0o755)
+        self.assertNotEqual(self.update(TEST_INSTALLED_VERSION="0.0.2").returncode, 0)
+        self.assertEqual(self.status()["steps"][-1]["name"], "pi")
+        self.assertEqual(pi.resolve(), old.resolve())
+        self.assertEqual(self.update(TEST_INSTALLED_VERSION=version).returncode, 0)
+        self.assertTrue(pi.resolve().is_relative_to((store / version).resolve()))
+        self.assertIn(f"--ignore-scripts --before {manifest['piDependencyCutoff']}", (self.root / "trace").read_text())
+        self.assertTrue(old.is_file())
+        pgrep.write_text("#!/bin/bash\nexit 1\n")
+        self.assertEqual(self.update().returncode, 0)
+        self.assertFalse(old.exists())
+        self.assertTrue(pi.is_file())
 
     def test_node_update_follows_merge_and_precedes_packages(self):
         # The helper must read the just-fast-forwarded major, not the pre-fetch file.

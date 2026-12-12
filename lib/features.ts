@@ -4,10 +4,13 @@ import { existsSync, readFileSync } from "node:fs";
 export const featureDefaults = {
 	// agent-default (not a user rule): 2026-10-16. Compress eligible Anthropic uploads.
 	"anthropic-gzip": true,
+	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
+	"agent-skills": false,
 	browser: true,
 	"claude-artifacts": true,
 	"claude-code": true,
 	"code-actions": true,
+	"composer-predictions": true,
 	"computer-use": true,
 	contextimate: true,
 	"continue-shortcut": true,
@@ -35,6 +38,8 @@ export const featureDefaults = {
 	tmux: true,
 	traceline: true,
 	"update-status": true,
+	// agent-default (not a user rule): 2026-12-04. Lets agents schedule wake-ups instead of sleeping.
+	wake: true,
 	usage: true,
 	"vibes-check": true,
 	voice: true,
@@ -45,12 +50,48 @@ export const featureDefaults = {
 	"amp-orbs": false,
 	cachemire: false,
 	meantime: false,
+	// agent-default (not a user rule): 2026-12-02. Trial alternative to Codex Computer Use; opt in.
+	"pi-computer-use": false,
+	// Not a Pi extension: an experimental hack that gives Claude Code pi-computer-use's tools through
+	// scripts/pi-computer-use-mcp.mjs, in place of Codex Computer Use. Needs pi-computer-use on too.
+	"pi-computer-use-mcp": false,
+	// agent-default (not a user rule): 2026-12-12. Pi Codex Provider replaces Pi's openai-codex transport
+	// (persistent mode, Codex V2 compaction, audio input); opt in until it has run on more laptops.
+	"codex-provider": false,
+	// Opt-in browser + desktop MCP replacing browser, surf, computer-use, pi-computer-use, pi-computer-use-mcp.
+	"ui-harness": false,
 } as const;
 
-type FeatureName = keyof typeof featureDefaults;
+export type FeatureName = keyof typeof featureDefaults;
+
+export const UI_HARNESS_REPLACED_FEATURES = [
+	"browser",
+	"surf",
+	"computer-use",
+	"pi-computer-use",
+	"pi-computer-use-mcp",
+] as const satisfies readonly FeatureName[];
+
+const UI_HARNESS_REPLACED_SET: ReadonlySet<string> = new Set(UI_HARNESS_REPLACED_FEATURES);
 
 export function isFeature(name: string): name is FeatureName {
 	return Object.hasOwn(featureDefaults, name);
+}
+
+/** Whether a feature is on, taking personal choices and ui-harness's default replacements into account. */
+export function isFeatureEnabled(name: FeatureName, choices: Partial<Record<FeatureName, boolean>>): boolean {
+	if (Object.hasOwn(choices, name) && choices[name] !== undefined) return choices[name];
+	if (name !== "ui-harness" && (choices["ui-harness"] ?? featureDefaults["ui-harness"]) && UI_HARNESS_REPLACED_SET.has(name)) {
+		return false;
+	}
+	return featureDefaults[name];
+}
+
+export function isReplacedByUiHarness(name: FeatureName, choices: Partial<Record<FeatureName, boolean>>): boolean {
+	return !Object.hasOwn(choices, name)
+		&& name !== "ui-harness"
+		&& (choices["ui-harness"] ?? featureDefaults["ui-harness"])
+		&& UI_HARNESS_REPLACED_SET.has(name);
 }
 
 export function readFeatureConfig(path: string): Partial<Record<FeatureName, boolean>> {
@@ -58,7 +99,7 @@ export function readFeatureConfig(path: string): Partial<Record<FeatureName, boo
 	try {
 		const value: unknown = JSON.parse(readFileSync(path, "utf8"));
 		assert(value && typeof value === "object" && !Array.isArray(value), "Expected a features object");
-		assert(Object.keys(value).every((key) => key === "features"), "Only the features key is supported");
+		assert(Object.keys(value).every((key) => key === "features" || key === "keepModels"), "Only the features and keepModels keys are supported");
 		const features = "features" in value ? value.features : {};
 		assert(features && typeof features === "object" && !Array.isArray(features), "features must be a boolean map");
 		const choices: Partial<Record<FeatureName, boolean>> = {};
@@ -71,4 +112,14 @@ export function readFeatureConfig(path: string): Partial<Record<FeatureName, boo
 	} catch (error) {
 		throw new Error(`${path}: ${error}`);
 	}
+}
+
+/** Models the user keeps on purpose: `vibes update` does not move them to newer versions or drop them. */
+export function readKeepModels(path: string): string[] {
+	readFeatureConfig(path);
+	if (!existsSync(path)) return [];
+	const keep: unknown = JSON.parse(readFileSync(path, "utf8")).keepModels ?? [];
+	assert(Array.isArray(keep) && keep.every((id) => typeof id === "string" && !id.includes("/") && !id.includes(":")),
+		`${path}: keepModels must list model IDs such as "claude-opus-5-5", without provider or thinking level`);
+	return keep;
 }

@@ -61,10 +61,11 @@ trap 'finish "$?"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 run_step() {
+  local step_detail=""
   current_step=$1
   shift
   "$@"
-  record "$current_step" ok ""
+  record "$current_step" ok "$step_detail"
   current_step=""
 }
 setup_log() {
@@ -84,20 +85,36 @@ save_templates() {
   previous="$(mktemp -d)"
   cp "$repo/settings.template.json" "$repo/subagent-config.template.json" "$repo/web-search.template.json" "$previous/"
   [ ! -f "$repo/models.template.json" ] || cp "$repo/models.template.json" "$previous/"
-  [ ! -f "$repo/pi-gippity-control.template.json" ] || cp "$repo/pi-gippity-control.template.json" "$previous/"
+  [ ! -f "$repo/pi-live-voice.template.json" ] || cp "$repo/pi-live-voice.template.json" "$previous/"
 }
 packages() {
   (cd "$repo" && npm ci --omit=dev --ignore-scripts && npm install --no-save --omit=dev codex-computer-use-mcp@latest @tmustier/pi-session-hud@latest)
 }
 install_pi() {
-  local pinned cutoff
-  pinned="$(node -p "require('$repo/package.json').devDependencies['@earendil-works/pi-coding-agent']")"
+  local pinned cutoff bin
+  pinned=$(pinned_pi)
   cutoff="$(node -p "require('$repo/package.json').piDependencyCutoff")"
-  [ "$(pi --version)" = "$pinned" ] || npm install -g --ignore-scripts --before "$cutoff" "@earendil-works/pi-coding-agent@$pinned"
+  # Only switch the active npm Pi link. Do not replace personal wrappers or other installations.
+  bin=$(command -v pi || true)
+  if [ -L "$bin" ] && [[ $(readlink -f "$bin") == */@earendil-works/pi-coding-agent/* ]]; then
+    update_linked_pi "$bin" "$pinned" "$cutoff"
+  elif [ -z "$bin" ] || [ "$(pi --version)" != "$pinned" ]; then
+    npm install -g --ignore-scripts --before "$cutoff" "@earendil-works/pi-coding-agent@$pinned"
+    [ "$(pi --version)" = "$pinned" ]
+  fi
 }
 # Refresh catalogs without updating Pi itself or the user's installed packages.
 refresh_models() {
   (cd "$HOME" && pi update --models)
+}
+startup_check() {
+  if [ -s "$AGENT_DIR/mcp.json" ]; then
+    # Keep only the warning in `vibes status`, not a copy of the user's startup inventory.
+    INVENTORY="$previous/inventory.json" "$repo/scripts/vibes" check
+    step_detail=$(check_zero_tool_mcp "$AGENT_DIR/mcp.json" "$previous/inventory.json")
+  else
+    "$repo/scripts/vibes" check
+  fi
 }
 run_step logging setup_log
 run_step node-env node_env
@@ -108,12 +125,17 @@ run_step merge git -C "$repo" merge --ff-only origin/main
 run_step node update_node
 run_step packages packages
 run_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
+run_step amp node "$repo/scripts/ensure-amp.mjs"
 run_step surf node "$repo/scripts/surf-runtime.mjs" update
 run_step settings node "$repo/scripts/sync-settings.mjs" "$previous" "$repo" "$AGENT_DIR"
 run_step pi install_pi
 run_step models refresh_models
 run_step terminal-browser update_terminal_browser
-run_step startup "$repo/scripts/vibes" check
+# Each helper reads the user's feature choices. Sync also retires its own links on opt-out.
+run_step ui-harness node "$repo/scripts/ui-harness-helper.mjs" install
+run_step pi-computer-use node "$repo/scripts/pi-computer-use-helper.mjs" install
+run_step agent-skills node "$repo/scripts/agent-skills.mjs" sync
+run_step startup startup_check
 run_step checkout-clean check_clean
 printf '=== update succeeded: %s ===\n' "$(git -C "$repo" rev-parse --short HEAD)"
 }

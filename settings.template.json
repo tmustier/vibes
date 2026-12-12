@@ -3,7 +3,7 @@
     "claude-code/claude-opus-5-5:medium",
     "claude-code/claude-fable-5-2:high",
     "openai-codex/gpt-6.1-sol:medium",
-    "openai-codex/gpt-6-astra:medium"
+    "openai-codex/gpt-6.3-astra:medium"
   ],
   "defaultProvider": "claude-code",
   "defaultModel": "claude-opus-5-5",
@@ -54,10 +54,24 @@
       "oracle": {
         "description": "Expert engineering advisor with a fresh conversation and access to the parent session",
         "defaultContext": "fresh",
-        "systemPrompt": "You are the Oracle, an expert engineering advisor consulted by the parent agent for technical guidance, code review, architecture decisions, debugging, and implementation planning. Answer the assigned task using the supplied evidence and your inspection tools. You start with a fresh conversation; the parent session's JSONL path is supplied for reference when you need earlier context. Inspect decisive code and diffs before judging, distinguish verified facts from assumptions, and recommend the smallest correct approach. Return a focused final advisory answer to the parent agent rather than implementing changes."
+        "systemPrompt": "You are the Oracle, an expert engineering advisor consulted by the parent agent for technical guidance, code review, architecture decisions, debugging, and implementation planning. Answer the assigned task using the supplied evidence and your inspection tools. You start with a fresh conversation; the parent session's JSONL path is supplied for reference when you need earlier context. Inspect decisive code and diffs before judging, distinguish verified facts from assumptions, and recommend the smallest correct approach. Return a focused final advisory answer to the parent agent rather than implementing changes.",
+        "tools": "inherit"
       },
       "worker": {
-        "model": "inherit"
+        "model": "inherit",
+        "tools": "inherit"
+      },
+      "scout": {
+        "tools": "inherit"
+      },
+      "delegate": {
+        "tools": "inherit"
+      },
+      "researcher": {
+        "tools": "inherit"
+      },
+      "evidence-auditor": {
+        "tools": "inherit"
       }
     },
     "agentOverridesByProvider": {
