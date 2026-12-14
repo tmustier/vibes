@@ -6,6 +6,7 @@ export const featureDefaults = {
 	"anthropic-gzip": true,
 	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
 	"agent-skills": false,
+	"background-compaction": false,
 	browser: true,
 	"claude-artifacts": true,
 	"claude-code": true,
@@ -17,7 +18,7 @@ export const featureDefaults = {
 	"extending-pi": true,
 	"fast-mode": true,
 	"files-widget": true,
-	goal: true,
+	goal: false,
 	imagegen: true,
 	inventory: true,
 	"non-interactive-bash": true,
@@ -49,6 +50,8 @@ export const featureDefaults = {
 	wut: true,
 	"amp-orbs": false,
 	cachemire: false,
+	// agent-default (not a user rule): 2026-12-14. Start local MCP servers on first use.
+	"mcp-broker": false,
 	meantime: false,
 	// agent-default (not a user rule): 2026-12-02. Trial alternative to Codex Computer Use; opt in.
 	"pi-computer-use": false,
@@ -63,6 +66,42 @@ export const featureDefaults = {
 } as const;
 
 export type FeatureName = keyof typeof featureDefaults;
+
+/**
+ * Wrappers that only draw Pi's terminal or answer the person at it: no tools, providers or model
+ * requests, and nothing to do in a session without a UI. The process hosting background subagent
+ * children skips them (lib/feature.ts). Wrappers that act for the agent stay, even when they also
+ * draw something: session-hud's subscription-limit retry, wut's watchdog, send-approval, voice's transcription tool.
+ */
+export const INTERACTIVE_ONLY_FEATURES = [
+	"cachemire",
+	"code-actions",
+	"composer-predictions",
+	"contextimate",
+	"continue-shortcut",
+	"files-widget",
+	"meantime",
+	"open",
+	"park",
+	"queue-steer",
+	"raw-paste",
+	"traceline",
+	"update-status",
+	"usage",
+	"whimsical",
+	"you-should-know",
+] as const satisfies readonly FeatureName[];
+
+const INTERACTIVE_ONLY_SET: ReadonlySet<string> = new Set(INTERACTIVE_ONLY_FEATURES);
+
+/**
+ * Whether this process hosts background subagent sessions and so skips the wrapper. pi-subagents' runner
+ * sets PI_SUBAGENT_RUNNER_PID to its own pid; a Pi the child starts (`vibes check`, tests) inherits the
+ * variable with a different pid and loads everything.
+ */
+export function skippedInSubagentChild(name: FeatureName, env: NodeJS.ProcessEnv = process.env, pid = process.pid): boolean {
+	return env.PI_SUBAGENT_RUNNER_PID === String(pid) && INTERACTIVE_ONLY_SET.has(name);
+}
 
 export const UI_HARNESS_REPLACED_FEATURES = [
 	"browser",

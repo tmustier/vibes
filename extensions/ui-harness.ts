@@ -5,7 +5,9 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { feature } from "../lib/feature.ts";
-import { helperAppPath, MCP_SERVER_NAME, skillDir, uiHarnessBuilt, uiHarnessMcpConfig } from "../lib/ui-harness.ts";
+import { helperAppPath, helperExecutablePath, MCP_SERVER_NAME, skillDir, uiHarnessBuilt, uiHarnessMcpConfig } from "../lib/ui-harness.ts";
+// @ts-expect-error plain ESM helper
+import { inheritedPermissions } from "../lib/ui-harness-permissions.mjs";
 
 const buildScript = fileURLToPath(new URL("../scripts/ui-harness-helper.mjs", import.meta.url));
 let building: Promise<number | null> | undefined;
@@ -32,7 +34,8 @@ export default feature(import.meta.url, async (pi) => {
 		return;
 	}
 
-	pi.registerMcpServer(MCP_SERVER_NAME, uiHarnessMcpConfig());
+	const inherit = process.platform === "darwin" && (await inheritedPermissions(helperExecutablePath()));
+	pi.registerMcpServer(MCP_SERVER_NAME, uiHarnessMcpConfig(process.platform, inherit));
 	pi.on("resources_discover", () => ({ skillPaths: [skillDir()] }));
 	pi.registerCommand("ui-harness-setup", {
 		description: "Open System Settings and Finder to grant UI Harness macOS permissions",
@@ -42,7 +45,7 @@ export default feature(import.meta.url, async (pi) => {
 				spawn("/usr/bin/open", ["-R", app], { stdio: "ignore", detached: true }).unref();
 				spawn("/usr/bin/open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], { stdio: "ignore", detached: true }).unref();
 				ctx.ui.notify(
-					`Revealed ${app} and opened System Settings → Accessibility.\n1. Drag or add UI Harness Mac Tools.app to Accessibility and Screen & System Audio Recording.\n2. In Chrome, tick "Allow remote debugging" at chrome://inspect/#remote-debugging.`,
+					`Revealed ${app} and opened System Settings → Accessibility.\n1. Turn on Accessibility and Screen & System Audio Recording for the terminal app you run Pi in; UI Harness then uses its access. For Pi without a terminal (scheduled or remote runs), add UI Harness Mac Tools.app to both lists too.\n2. In Chrome, tick "Allow remote debugging" at chrome://inspect/#remote-debugging.\nThen /reload.`,
 					"info",
 				);
 				return;

@@ -1,0 +1,513 @@
+#!/usr/bin/env python3
+"""Read and search the Mac's iMessage/SMS history, and prepare unsent drafts.
+
+Reads ~/Library/Messages/chat.db read-only with the standard library, and names
+people from the local Contacts database. It cannot send: `draft` opens Messages
+with the recipient and text filled in, and a person (or an agent the user has
+approved word for word) presses Return there.
+
+Run `imessage --help` or see ../SKILL.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+
+HOME = Path.home()
+MESSAGES_DB = Path(os.environ.get("IMESSAGE_DB", HOME / "Library/Messages/chat.db"))
+CONTACTS_DIR = Path(os.environ.get("IMESSAGE_CONTACTS_DIR", HOME / "Library/Application Support/AddressBook"))
+
+APPLE_EPOCH_UNIX = 978307200  # 2001-01-01 UTC
+GROUP_STYLE = 43
+# Tapbacks ("Loved …") and their removals; read and search hide them.
+REACTION_TYPES = (2000, 3999)
+
+FULL_DISK_ACCESS_HELP = """\
+Pi cannot read your Messages history: macOS protects ~/Library/Messages and
+Contacts behind Full Disk Access.
+
+Grant it to the app that runs Pi (your terminal, for example Ghostty, iTerm,
+Terminal, Rex or cmux; not Pi itself):
+  1. Open System Settings > Privacy & Security > Full Disk Access
+     (open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").
+  2. Turn the terminal app on, or add it with + from /Applications.
+  3. Quit and reopen that app completely (every window), start Pi again, and
+     run: imessage doctor
+"""
+
+
+class Unreadable(Exception):
+    pass
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    if not path.exists():
+        raise Unreadable(f"{path} does not exist")
+    try:
+        conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+    except sqlite3.Error as error:
+        raise Unreadable(f"{path}: {error}") from error
+    conn.row_factory = sqlite3.Row
+    conn.create_function("body", 2, message_text, deterministic=True)
+    conn.create_function("contains", 2, lambda text, query: int(bool(text) and query in text.casefold()), deterministic=True)
+    return conn
+
+
+def message_text(text: str | None, attributed_body: bytes | None) -> str | None:
+    """Messages on recent macOS keep the text in attributedBody (a typedstream NSAttributedString), not `text`."""
+    if text:
+        return text
+    if not attributed_body:
+        return None
+    blob = bytes(attributed_body)
+    start = blob.find(b"NSString")
+    if start < 0:
+        return None
+    plus = blob.find(b"+", start + 8, start + 16)
+    if plus < 0:
+        return None
+    offset = plus + 1
+    length = blob[offset]
+    offset += 1
+    if length == 0x81:
+        length = int.from_bytes(blob[offset:offset + 2], "little")
+        offset += 2
+    elif length == 0x82:
+        length = int.from_bytes(blob[offset:offset + 4], "little")
+        offset += 4
+    return blob[offset:offset + length].decode("utf-8", "replace") or None
+
+
+def apple_time(value: int | None) -> datetime | None:
+    if not value:
+        return None
+    seconds = value / 1e9 if value > 1e11 else value  # Before High Sierra the column held seconds.
+    return datetime.fromtimestamp(seconds + APPLE_EPOCH_UNIX)
+
+
+def to_apple_time(moment: datetime) -> int:
+    return int((moment.timestamp() - APPLE_EPOCH_UNIX) * 1e9)
+
+
+def parse_since(value: str) -> datetime:
+    match = re.fullmatch(r"(\d+)([hdw])", value)
+    if match:
+        amount, unit = int(match[1]), match[2]
+        return datetime.now() - timedelta(hours=amount * {"h": 1, "d": 24, "w": 168}[unit])
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("use 24h, 7d, 2w, or a date like 2026-12-01") from None
+
+
+def phone_key(handle: str) -> str | None:
+    digits = re.sub(r"\D", "", handle)
+    return digits[-9:] if "@" not in handle and len(digits) >= 7 else None
+
+
+class Contacts:
+    """Names from the local Contacts databases, keyed by email or the last nine digits of a phone number."""
+
+    def __init__(self) -> None:
+        self.names: dict[str, str] = {}
+        paths = list(CONTACTS_DIR.glob("AddressBook-v22.abcddb")) + list(CONTACTS_DIR.glob("Sources/*/AddressBook-v22.abcddb"))
+        for path in paths:
+            try:
+                conn = connect(path)
+            except Unreadable:
+                continue
+            with conn:
+                people = {
+                    row["Z_PK"]: " ".join(part for part in (row["ZFIRSTNAME"], row["ZLASTNAME"]) if part) or row["ZORGANIZATION"] or row["ZNICKNAME"]
+                    for row in conn.execute("SELECT Z_PK, ZFIRSTNAME, ZLASTNAME, ZORGANIZATION, ZNICKNAME FROM ZABCDRECORD")
+                }
+                for owner, number in conn.execute("SELECT ZOWNER, ZFULLNUMBER FROM ZABCDPHONENUMBER"):
+                    key = phone_key(number or "")
+                    if key and people.get(owner):
+                        self.names.setdefault(key, people[owner])
+                for owner, address in conn.execute("SELECT ZOWNER, ZADDRESS FROM ZABCDEMAILADDRESS"):
+                    if address and people.get(owner):
+                        self.names.setdefault(address.strip().lower(), people[owner])
+
+    def name(self, handle: str | None) -> str | None:
+        if not handle:
+            return None
+        return self.names.get(handle.lower()) or self.names.get(phone_key(handle) or "")
+
+    def label(self, handle: str | None) -> str:
+        name = self.name(handle)
+        return f"{name} ({handle})" if name and handle else handle or "unknown"
+
+    def handles_named(self, query: str) -> set[str]:
+        folded = query.casefold()
+        return {key for key, name in self.names.items() if folded in name.casefold()}
+
+
+class Messages:
+    def __init__(self) -> None:
+        self.conn = connect(MESSAGES_DB)
+        self.contacts = Contacts()
+        self._participants: dict[int, list[str]] = {}
+        for chat_id, handle in self.conn.execute(
+            "SELECT chj.chat_id, h.id FROM chat_handle_join chj JOIN handle h ON h.ROWID = chj.handle_id ORDER BY h.ROWID"
+        ):
+            self._participants.setdefault(chat_id, []).append(handle)
+
+    def participants(self, chat_id: int) -> list[str]:
+        return self._participants.get(chat_id, [])
+
+    def chat_name(self, row: sqlite3.Row) -> str:
+        if row["display_name"]:
+            return row["display_name"]
+        people = self.participants(row["chat_id"]) or [row["chat_identifier"]]
+        return ", ".join(self.contacts.name(handle) or handle for handle in people)
+
+    def chats(self, limit: int, query: str | None = None) -> list[dict]:
+        rows = self.conn.execute(
+            """
+            SELECT c.ROWID AS chat_id, c.chat_identifier, c.display_name, c.style, c.service_name,
+                   MAX(cmj.message_date) AS last_date
+            FROM chat c JOIN chat_message_join cmj ON cmj.chat_id = c.ROWID
+            GROUP BY c.ROWID ORDER BY last_date DESC
+            """
+        )
+        result = []
+        for row in rows:
+            people = self.participants(row["chat_id"])
+            chat = {
+                "chat_id": row["chat_id"],
+                "name": self.chat_name(row),
+                "is_group": row["style"] == GROUP_STYLE,
+                "service": row["service_name"],
+                "participants": [{"handle": handle, "name": self.contacts.name(handle)} for handle in people],
+                "last_message_at": iso(apple_time(row["last_date"])),
+            }
+            if query and not self.chat_matches(chat, row["chat_identifier"], query):
+                continue
+            result.append(chat)
+            if len(result) >= limit:
+                break
+        return result
+
+    @staticmethod
+    def chat_matches(chat: dict, identifier: str, query: str) -> bool:
+        folded = query.casefold()
+        key = phone_key(query)
+        haystack = [chat["name"], identifier] + [p["handle"] for p in chat["participants"]] + [p["name"] or "" for p in chat["participants"]]
+        return any(folded in value.casefold() for value in haystack if value) or bool(
+            key and any(phone_key(p["handle"]) == key for p in chat["participants"])
+        )
+
+    def resolve_chats(self, query: str) -> list[int]:
+        """Chat IDs for a chat number, group name, phone number, email or contact name; 1:1 chats with one person merge."""
+        if query.isdigit() and len(query) < 7:
+            if not self.conn.execute("SELECT 1 FROM chat WHERE ROWID = ?", (int(query),)).fetchone():
+                raise LookupError(f"No chat {query}. Run: imessage chats")
+            return [int(query)]
+        matches = self.chats(limit=10_000, query=query)
+        if not matches:
+            raise LookupError(f"No chat matches {query!r}. Try a phone number, email or another spelling; run: imessage chats --query <name>")
+        direct = [chat for chat in matches if not chat["is_group"]]
+        people = {self.person_key(chat) for chat in direct}
+        if len(people) == 1 and direct:
+            return [chat["chat_id"] for chat in direct]
+        exact_groups = [chat for chat in matches if chat["is_group"] and chat["name"].casefold() == query.casefold()]
+        if len(exact_groups) == 1:
+            return [exact_groups[0]["chat_id"]]
+        if len(matches) == 1:
+            return [matches[0]["chat_id"]]
+        lines = "\n".join(f"  {chat['chat_id']}: {chat['name']} (last {chat['last_message_at']})" for chat in matches[:15])
+        raise LookupError(f"{query!r} matches several chats; pass a chat number:\n{lines}")
+
+    def person_key(self, chat: dict) -> str:
+        handle = chat["participants"][0]["handle"] if chat["participants"] else str(chat["chat_id"])
+        return self.contacts.name(handle) or phone_key(handle) or handle.lower()
+
+    def messages(
+        self,
+        chat_ids: list[int] | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        query: str | None = None,
+        sender: str | None = None,
+        unread: bool = False,
+        limit: int = 50,
+        newest_first: bool = False,
+        earliest: bool = False,
+    ) -> list[dict]:
+        """Matching messages, oldest first: the latest `limit` of them, or the first `limit` with earliest."""
+        where = [f"m.associated_message_type NOT BETWEEN {REACTION_TYPES[0]} AND {REACTION_TYPES[1]}"]
+        params: list = []
+        if chat_ids:
+            where.append(f"cmj.chat_id IN ({','.join('?' * len(chat_ids))})")
+            params += chat_ids
+        if since:
+            where.append("m.date >= ?")
+            params.append(to_apple_time(since))
+        if until:
+            where.append("m.date < ?")
+            params.append(to_apple_time(until))
+        if query:
+            where.append("contains(body(m.text, m.attributedBody), ?)")
+            params.append(query.casefold())
+        if unread:
+            where.append("m.is_from_me = 0 AND m.is_read = 0 AND m.item_type = 0")
+        if sender:
+            handles = self.sender_handles(sender)
+            if handles is None:
+                where.append("m.is_from_me = 1")
+            else:
+                where.append(f"m.is_from_me = 0 AND h.id IN ({','.join('?' * len(handles)) or 'NULL'})")
+                params += sorted(handles)
+        rows = self.conn.execute(
+            f"""
+            SELECT m.ROWID AS message_id, m.guid, m.date, m.is_from_me, m.is_read, m.service, m.item_type,
+                   m.cache_has_attachments, m.balloon_bundle_id, m.date_edited, m.date_retracted, m.reply_to_guid,
+                   body(m.text, m.attributedBody) AS text, h.id AS handle,
+                   c.ROWID AS chat_id, c.chat_identifier, c.display_name, c.style
+            FROM message m
+            JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+            JOIN chat c ON c.ROWID = cmj.chat_id
+            LEFT JOIN handle h ON h.ROWID = m.handle_id
+            WHERE {' AND '.join(where)}
+            ORDER BY m.date {'ASC' if earliest else 'DESC'} LIMIT ?
+            """,
+            params + [limit],
+        ).fetchall()
+        result = [self.format_message(row) for row in rows]
+        return result if newest_first or earliest else result[::-1]
+
+    def around(self, message_id: int, limit: int) -> list[dict]:
+        """The conversation around one message (from search), about half before and half after it."""
+        anchor = self.conn.execute(
+            "SELECT m.date, cmj.chat_id FROM message m JOIN chat_message_join cmj ON cmj.message_id = m.ROWID WHERE m.ROWID = ?", (message_id,)
+        ).fetchone()
+        if not anchor:
+            raise LookupError(f"No message {message_id}.")
+        moment = apple_time(anchor["date"])
+        before = self.messages([anchor["chat_id"]], until=moment + timedelta(microseconds=1), limit=limit // 2 + 1)
+        after = self.messages([anchor["chat_id"]], since=moment + timedelta(microseconds=1), limit=max(limit - len(before), 0), earliest=True)
+        return before + after
+
+    def sender_handles(self, sender: str) -> set[str] | None:
+        """Handles for --from; None means the user ("me")."""
+        if sender.casefold() in {"me", "myself"}:
+            return None
+        named = self.contacts.handles_named(sender)
+        folded = sender.casefold()
+        key = phone_key(sender)
+        return {
+            handle for (handle,) in self.conn.execute("SELECT id FROM handle")
+            if folded in handle.casefold() or (key and phone_key(handle) == key) or handle.lower() in named or (phone_key(handle) or "") in named
+        }
+
+    def format_message(self, row: sqlite3.Row) -> dict:
+        attachments = []
+        if row["cache_has_attachments"]:
+            for attachment in self.conn.execute(  # pluginPayloadAttachment files are link previews, not things people sent.
+                """SELECT a.filename, a.mime_type, a.transfer_name FROM attachment a
+                   JOIN message_attachment_join maj ON maj.attachment_id = a.ROWID
+                   WHERE maj.message_id = ? AND COALESCE(a.transfer_name, '') NOT LIKE '%.pluginPayloadAttachment'""",
+                (row["message_id"],),
+            ):
+                path = os.path.expanduser(attachment["filename"]) if attachment["filename"] else None
+                attachments.append({"name": attachment["transfer_name"], "mime_type": attachment["mime_type"], "path": path})
+        return {
+            "message_id": row["message_id"],
+            "chat_id": row["chat_id"],
+            "chat": self.chat_name(row),
+            "is_group": row["style"] == GROUP_STYLE,
+            "sent_at": iso(apple_time(row["date"])),
+            "from_me": bool(row["is_from_me"]),
+            "sender": "me" if row["is_from_me"] else self.contacts.name(row["handle"]) or row["handle"],
+            "handle": None if row["is_from_me"] else row["handle"],
+            "text": clean_text(row["text"], row["balloon_bundle_id"]),
+            "unread": not row["is_from_me"] and not row["is_read"] and row["item_type"] == 0,
+            "edited": bool(row["date_edited"]),
+            "unsent": bool(row["date_retracted"]),
+            "reply_to_guid": row["reply_to_guid"],
+            "service": row["service"],
+            "attachments": attachments,
+        }
+
+    def activity(self, since: datetime, limit: int) -> list[dict]:
+        rows = self.conn.execute(
+            f"""
+            SELECT c.ROWID AS chat_id, c.chat_identifier, c.display_name, c.style,
+                   SUM(m.is_from_me = 0) AS received, SUM(m.is_from_me = 1) AS sent,
+                   SUM(m.is_from_me = 0 AND m.is_read = 0 AND m.item_type = 0) AS unread, MAX(m.date) AS last_date
+            FROM message m JOIN chat_message_join cmj ON cmj.message_id = m.ROWID JOIN chat c ON c.ROWID = cmj.chat_id
+            WHERE m.date >= ? AND m.associated_message_type NOT BETWEEN {REACTION_TYPES[0]} AND {REACTION_TYPES[1]}
+            GROUP BY c.ROWID ORDER BY last_date DESC LIMIT ?
+            """,
+            (to_apple_time(since), limit),
+        )
+        return [
+            {"chat_id": row["chat_id"], "chat": self.chat_name(row), "is_group": row["style"] == GROUP_STYLE,
+             "received": row["received"], "sent": row["sent"], "unread": row["unread"], "last_message_at": iso(apple_time(row["last_date"]))}
+            for row in rows
+        ]
+
+
+def clean_text(text: str | None, balloon: str | None) -> str | None:
+    """Drop attachment placeholders; name iMessage app messages (Find My, Apple Pay…), whose text is only a placeholder."""
+    text = (text or "").replace("\ufffc", "").replace("\ufffd", "").strip()
+    if balloon and "URLBalloonProvider" not in balloon:
+        app = balloon.rsplit(":", 1)[-1].rsplit(".", 1)[-1]
+        text = f"{text} [iMessage app: {app}]".strip()
+    return text or None
+
+
+def iso(moment: datetime | None) -> str | None:
+    return moment.isoformat(sep=" ", timespec="minutes") if moment else None
+
+
+def print_messages(messages: list[dict], show_chat: bool, max_chars: int, show_ids: bool = False) -> None:
+    if not messages:
+        print("No messages.")
+    for message in messages:
+        text = message["text"] or ""
+        if max_chars and len(text) > max_chars:
+            text = f"{text[:max_chars]}… [{len(text) - max_chars} more characters; add --full]"
+        text = text.replace("\n", "\n    ")
+        if message["unsent"]:
+            text = "[unsent]"
+        marks = "".join([" [edited]" if message["edited"] else "", " [unread]" if message["unread"] else ""])
+        chat = f"{message['chat']} #{message['chat_id']} | " if show_chat else ""
+        message_id = f" (message {message['message_id']})" if show_ids else ""
+        print(f"[{message['sent_at']}] {chat}{message['sender']}: {text}{marks}{message_id}")
+        for attachment in message["attachments"]:
+            print(f"    attachment: {attachment['name']} ({attachment['mime_type'] or 'unknown type'}) {attachment['path'] or ''}")
+
+
+def draft_url(recipient: str, text: str) -> str:
+    return f"sms:{quote(recipient, safe='+@.')}&body={quote(text, safe='')}"
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.command == "draft":
+        recipient = args.to.strip()
+        if not re.fullmatch(r"\+?[\d\s().-]{5,}|[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
+            print(f"Recipient must be one phone number or email address, not {recipient!r}. Look it up with: imessage chats --query <name>", file=sys.stderr)
+            return 1
+        url = draft_url(re.sub(r"[\s().-]", "", recipient) if "@" not in recipient else recipient, args.text)
+        print(f"To: {recipient}\nText:\n{args.text}\n")
+        if args.dry_run:
+            print(f"Dry run: would open {url}\nNothing was opened or sent.")
+            return 0
+        subprocess.run(["open", url], check=True)
+        print("Opened Messages with this draft. It has NOT been sent: the user presses Return in Messages to send it.")
+        return 0
+
+    try:
+        store = Messages()
+    except Unreadable as error:
+        print(f"{FULL_DISK_ACCESS_HELP}\nDetails: {error}", file=sys.stderr)
+        return 2
+
+    if args.command == "doctor":
+        count, last = store.conn.execute("SELECT COUNT(*), MAX(date) FROM message").fetchone()
+        print(f"Messages: {count} messages, newest {iso(apple_time(last))} ({MESSAGES_DB})")
+        print(f"Contacts: {len(store.contacts.names)} phone numbers and emails named"
+              + ("" if store.contacts.names else " (none readable: people show as numbers; Full Disk Access also covers Contacts)"))
+        return 0
+
+    try:
+        if args.command == "chats":
+            result = store.chats(args.limit, args.query)
+            if args.json:
+                return emit(result)
+            for chat in result:
+                kind = "group" if chat["is_group"] else chat["service"] or ""
+                handles = ", ".join(p["handle"] for p in chat["participants"])
+                print(f"#{chat['chat_id']} {chat['name']} [{kind}] last {chat['last_message_at']} | {handles}")
+            return 0
+        if args.command == "activity":
+            result = store.activity(args.since, args.limit)
+            if args.json:
+                return emit(result)
+            for row in result:
+                print(f"#{row['chat_id']} {row['chat']}: {row['received']} received, {row['sent']} sent, {row['unread']} unread, last {row['last_message_at']}")
+            return 0
+        if args.command == "read" and not args.chat and not args.around:
+            raise LookupError("Name a conversation, or pass --around <message_id> from search.")
+        chat_ids = store.resolve_chats(args.chat) if getattr(args, "chat", None) else None
+        if args.command == "read" and args.around:
+            result = store.around(args.around, args.limit)
+        elif args.command == "read":
+            result = store.messages(chat_ids, since=args.since, until=args.until, limit=args.limit)
+        elif args.command == "search":
+            result = store.messages(chat_ids, since=args.since, until=args.until, query=args.query, sender=args.sender, limit=args.limit, newest_first=True)
+        elif args.command == "recent":
+            result = store.messages(chat_ids, since=args.since, limit=args.limit)
+        else:  # unread
+            result = store.messages(chat_ids, since=args.since, unread=True, limit=args.limit)
+    except LookupError as error:
+        print(error, file=sys.stderr)
+        return 1
+    if args.json:
+        return emit(result)
+    print_messages(result, show_chat=args.command != "read" or bool(chat_ids and len(chat_ids) > 1),
+                   max_chars=0 if args.full else 600, show_ids=args.command == "search")
+    return 0
+
+
+def emit(value: object) -> int:
+    json.dump(value, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="imessage", description="Read and search Messages history on this Mac, and open unsent drafts. It never sends.")
+    commands = root.add_subparsers(dest="command", required=True)
+
+    def add(name: str, help_text: str, limit: int) -> argparse.ArgumentParser:
+        command = commands.add_parser(name, help=help_text, description=help_text)
+        command.add_argument("--limit", type=int, default=limit)
+        command.add_argument("--json", action="store_true", help="print JSON")
+        return command
+
+    commands.add_parser("doctor", help="check Full Disk Access and what can be read")
+    chats = add("chats", "list conversations, most recent first", 20)
+    chats.add_argument("--query", help="name, phone number, email or group name")
+    read = add("read", "messages in one conversation, oldest first", 50)
+    read.add_argument("chat", nargs="?", help="chat number from `chats`, a contact name, phone number, email or group name")
+    read.add_argument("--around", type=int, metavar="MESSAGE_ID", help="show the conversation around a message number from search")
+    search = add("search", "find messages containing text, newest first", 30)
+    search.add_argument("query")
+    search.add_argument("--chat", help="limit to one conversation")
+    search.add_argument("--from", dest="sender", help="only messages from this person (name, number, email) or 'me'")
+    recent = add("recent", "messages across conversations since a time", 100)
+    recent.add_argument("--chat")
+    unread = add("unread", "unread messages people sent you", 100)
+    unread.add_argument("--chat")
+    for command in (read, search, recent, unread):
+        command.add_argument("--full", action="store_true", help="print long messages in full (default cuts at 600 characters)")
+    for command in (read, search):
+        command.add_argument("--since", type=parse_since, help="24h, 7d, 2w or a date")
+        command.add_argument("--until", type=parse_since, help="date or 7d (exclusive)")
+    recent.add_argument("--since", type=parse_since, default=parse_since("24h"), help="24h (default), 7d, 2w or a date")
+    unread.add_argument("--since", type=parse_since, default=parse_since("30d"), help="30d (default), or a date")
+    activity = add("activity", "message counts per conversation since a time", 30)
+    activity.add_argument("--since", type=parse_since, default=parse_since("7d"), help="7d (default), 24h, or a date")
+    draft = commands.add_parser("draft", help="open Messages with an unsent draft for the user to send",
+                                description="Open Messages with the recipient and text filled in. Nothing is sent: the user presses Return.")
+    draft.add_argument("--to", required=True, help="one phone number or email address")
+    draft.add_argument("--text", required=True, help="the exact message text")
+    draft.add_argument("--dry-run", action="store_true", help="print what would open without opening Messages")
+    return root
+
+
+if __name__ == "__main__":
+    sys.exit(run(parser().parse_args()))

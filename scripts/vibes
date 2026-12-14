@@ -24,6 +24,8 @@
 #                  Explicit opt-in: neither Pi startup nor the home command runs it.
 #   vibes features [migrate [--apply] [--source <source>]]
 #                  List personal feature choices, or explicitly migrate exact wrapper opt-outs with backups.
+#   vibes mcp-broker on|off [server ...] | status | list
+#                  Opt local MCP servers in or out, or inspect the broker and its tools.
 #   vibes hotfix <what it fixes>
 #                  Maintainers: ship Vibes main to every laptop within the hour instead of at night. Tags
 #                  main (CI must have passed) as hotfix-<UTC time>, with the message as the tag's note.
@@ -82,6 +84,13 @@ step() {
 	shift
 	echo "--- $name"
 	if "$@"; then record "$name" ok ""; else record "$name" fail "exit $?"; fi
+}
+
+# Package failures must stop before handover, rolling npm or settings/runtime changes. Other
+# steps intentionally collect failures and continue, so keep step's existing return contract.
+package_step() {
+	step "$@"
+	[ "$(cut -f2 <<<"${RESULTS[${#RESULTS[@]} - 1]}")" = ok ]
 }
 
 # The formulae bundled defaults need: files-widget (/readfiles) warns on every start without them.
@@ -160,14 +169,13 @@ pi_bins() {
 # Only the packages Vibes installs (settings.template.json), in whatever form the user's settings
 # name them (for example with an @branch). Never the user's own packages.
 update_vibes_packages() {
-	local pi sources source failed=0
+	local pi sources source
 	pi=$(pi_bin) || { echo "Pi isn't installed"; return 1; }
 	sources=$(node "$VIBES/lib/vibes-sources.mjs" "$pi" "$VIBES/settings.template.json") || return 1
 	while IFS= read -r source; do
 		[ -n "$source" ] || continue
-		(cd "$HOME" && "$pi" update --extension "$source") || failed=1
+		node "$VIBES/lib/staged-package-update.mjs" git "$pi" "$source" || return 1
 	done <<<"$sources"
-	return $failed
 }
 
 # Refresh catalogs without updating Pi itself or the user's installed packages.
@@ -181,7 +189,7 @@ update_models() {
 # uses the checked-in lock snapshot. Refresh only the two owned rolling defaults explicitly.
 # --no-save keeps both manifests intact; leave the lock enabled for every other dependency.
 refresh_rolling_packages() {
-	(cd "$VIBES" && npm install --no-save --omit=dev codex-computer-use-mcp@latest @tmustier/pi-session-hud@latest)
+	node "$VIBES/lib/staged-package-update.mjs" rolling "$VIBES"
 }
 
 # Native updates stage daily and enforce Saturday 04:00 local, with durable offline catch-up.
@@ -430,6 +438,8 @@ cmd_hotfix_check() {
 		export VIBES_UPDATE_LOCKED=1
 		with_lock "$VIBES/scripts/vibes" hotfix-check
 	fi
+	# The caller's current directory may be a package we are about to replace.
+	cd "$HOME" || return 1
 	log_output
 	echo "=== $(date '+%Y-%m-%d %H:%M:%S') vibes hotfix $tag"
 	git -C "$VIBES" fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || { echo "could not fetch $tag"; return 1; }
@@ -452,8 +462,11 @@ cmd_hotfix_check() {
 	[ ! -f "$VIBES/models.template.json" ] || cp "$VIBES/models.template.json" "$previous/"
 	[ ! -f "$VIBES/pi-gippity-control.template.json" ] || cp "$VIBES/pi-gippity-control.template.json" "$previous/"
 	[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
-	step packages update_vibes_packages
-	step rolling-packages refresh_rolling_packages
+	if ! package_step packages update_vibes_packages || ! package_step rolling-packages refresh_rolling_packages; then
+		rm -rf "$previous"
+		write_status false
+		return 1
+	fi
 	step claude-code ensure_claude_code
 	step surf update_surf
 	step settings sync_settings "$previous"
@@ -1005,6 +1018,8 @@ cmd_update() {
 		export VIBES_UPDATE_LOCKED=1
 		with_lock "$VIBES/scripts/vibes" update
 	fi
+	# The caller's current directory may be a package we are about to replace.
+	cd "$HOME" || return 1
 	local previous hotfix row
 	if [ -z "${VIBES_UPDATE_CONTINUED:-}" ]; then
 		log_output
@@ -1033,8 +1048,13 @@ cmd_update() {
 		[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
 		# Hotfixes tag main, so updating to main now includes every hotfix tagged before it.
 		hotfix=$(latest_hotfix 2>/dev/null)
-		step packages update_vibes_packages
-		[ -z "$hotfix" ] || [ "$(cut -f2 <<<"${RESULTS[${#RESULTS[@]} - 1]}")" != ok ] || echo "$hotfix" >"$HOTFIX_FILE"
+		if ! package_step packages update_vibes_packages; then
+			rm -rf "$previous"
+			write_status false
+			python3 "$VIBES/scripts/refresh" record-update
+			return 1
+		fi
+		[ -z "$hotfix" ] || echo "$hotfix" >"$HOTFIX_FILE"
 		# The packages step may have just replaced this script. Carry on in the new one, so a change to
 		# the update itself takes effect the night it ships. Same process, so the lock and log carry over.
 		# Keep these three variables working: the previous night's script hands over with them.
@@ -1046,8 +1066,22 @@ cmd_update() {
 	previous=$VIBES_UPDATE_PREVIOUS
 	while IFS= read -r row; do [ -z "$row" ] || RESULTS+=("$row"); done <<<"$VIBES_UPDATE_RESULTS"
 	unset VIBES_UPDATE_RESULTS VIBES_UPDATE_PREVIOUS
+	# The previous night's script can still hand over after a failed packages step.
+	for row in "${RESULTS[@]}"; do
+		if [ "$(cut -f1,2 <<<"$row")" = $'packages\tfail' ]; then
+			rm -rf "$previous"
+			write_status false
+			python3 "$VIBES/scripts/refresh" record-update
+			return 1
+		fi
+	done
 	step claude-code ensure_claude_code
-	step rolling-packages refresh_rolling_packages
+	if ! package_step rolling-packages refresh_rolling_packages; then
+		rm -rf "$previous"
+		write_status false
+		python3 "$VIBES/scripts/refresh" record-update
+		return 1
+	fi
 	step surf update_surf
 	step settings sync_settings "$previous"
 	rm -rf "$previous"
@@ -1119,6 +1153,7 @@ main() {
 	status) cmd_status ;;
 	install-jobs) cmd_install_jobs ;;
 	features) shift; node "$VIBES/scripts/features.mjs" "$@" ;;
+	mcp-broker) shift; node "$VIBES/scripts/mcp-broker.mjs" "$@" ;;
 	check) cmd_check "${2:-}" ;;
 	surf-setup) shift; mkdir -p "$(dirname "$LOCK_FILE")" && with_lock node "$VIBES/scripts/surf-runtime.mjs" setup "$@" ;;
 	hotfix) cmd_hotfix "${2:-}" ;;
@@ -1130,7 +1165,7 @@ main() {
 		cmd_check >&2 && "$VIBES/scripts/inventory" show "$INVENTORY"
 	) ;;
 	*)
-		echo "usage: vibes update | vibes refresh | vibes chatgpt-update [--status] | vibes usage [collect|send] | vibes check [dir] | vibes surf-setup [extension-id] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
+		echo "usage: vibes update | vibes refresh | vibes chatgpt-update [--status] | vibes usage [collect|send] | vibes check [dir] | vibes surf-setup [extension-id] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes mcp-broker on|off [server ...] | vibes mcp-broker status|list | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
 		return 2
 		;;
 	esac

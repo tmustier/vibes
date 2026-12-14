@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     default = commands(agent, project)
     assert "cache" not in default and "pace" not in default
+    assert not {"goal", "create-goal", "codex-provider", "persistent"} & default
+    assert {"readfiles", "code", "paste", "usage"} <= default
+    config.write_text(json.dumps({"features": {"goal": True}}))
+    assert commands(agent, project) == default | {"goal", "create-goal"}
+    config.write_text(json.dumps({"features": {"goal": False, "codex-provider": True}}))
+    assert {"codex-provider", "persistent"} <= commands(agent, project)
+    config.unlink()
+    settings.write_text(json.dumps({"packages": [str(ROOT), str(ROOT / "node_modules/pi-codex-goal")]}))
+    assert commands(agent, project) == default | {"goal", "create-goal"}, "a separate Goal install still loads"
+    settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     assert ("skill:artifact-design" in default) == bool(shutil.which("claude")), "Claude artifact tools add nothing without Claude Code"
     config.write_text(json.dumps({"features": {"claude-artifacts": False}}))
     assert not {"skill:artifact-design", "skill:artifact-capabilities"} & commands(agent, project), "the feature opt-out also removes its skills"
@@ -70,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
         assert "Unknown Vibes feature 'typo'" in str(error)
     else:
         raise AssertionError("Pi accepted an unknown feature")
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "goal": True}}))
     native_config = agent / "pi-meantime.json"
     native_config.write_text(json.dumps({"enabled": True}))
     activated = commands(agent, project)
@@ -78,9 +88,10 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     native_config.write_text(json.dumps({"enabled": False}))
     assert "pace" not in commands(agent, project), "explicit extension opt-out remains authoritative"
     native_config.write_text(json.dumps({"enabled": True}))
-    settings.write_text(json.dumps({"packages": [{"source": str(ROOT), "extensions": ["!extensions/cachemire.ts", "-extensions/meantime.ts", "!extensions/claude-code.ts"]}]}))
+    settings.write_text(json.dumps({"packages": [{"source": str(ROOT), "extensions": ["!extensions/cachemire.ts", "-extensions/meantime.ts", "!extensions/claude-code.ts", "!extensions/goal.ts"]}]}))
     native = commands(agent, project)
     assert "cache" not in native and "pace" not in native, "native exclusions beat true"
+    assert not {"goal", "create-goal"} & native, "native Goal exclusion also disables the prompt"
     assert "claude-code-status" not in native, "native Claude Code exclusion remains supported"
 
     # Actual scratch personal migration, then Pi loads the same installed Vibes copy.

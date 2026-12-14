@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if [[ ${1:-} == --local ]]; then
+    name=Vibes-local.dmg
+else
+    : "${VIBES_SIGN_IDENTITY:?Set a Developer ID Application identity or use --local for testing}"
+    : "${VIBES_NOTARY_PROFILE:?Set the notarytool keychain profile name}"
+    name=Vibes.dmg
+fi
+out="$HOME/Downloads/$name"
+if [[ -e $out ]]; then echo "Move the existing $out first." >&2; exit 1; fi
+stage="$work/image"
+VIBES_UNIVERSAL=1 ./build "$stage"
+app="$stage/Vibes.app"
+ln -s /Applications "$stage/Applications"
+if [[ $name == Vibes.dmg ]]; then
+    codesign --force --timestamp --options runtime --sign "$VIBES_SIGN_IDENTITY" "$app"
+fi
+codesign --verify --strict --all-architectures "$app"
+dmg="$work/$name"
+hdiutil create -volname Vibes -srcfolder "$stage" -format UDZO "$dmg"
+if [[ $name == Vibes.dmg ]]; then
+    codesign --timestamp --sign "$VIBES_SIGN_IDENTITY" "$dmg"
+    xcrun notarytool submit "$dmg" --keychain-profile "$VIBES_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+    spctl --assess --type open --context context:primary-signature "$dmg"
+else
+    echo 'Local test only. Do not distribute this image.'
+fi
+hdiutil verify "$dmg"
+mv "$dmg" "$out"
+echo "$out"

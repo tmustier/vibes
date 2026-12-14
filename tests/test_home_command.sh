@@ -20,4 +20,9 @@ for command in refresh hotfix hotfix-check install-jobs; do
   grep -q 'This home setup does not run managed refresh or hotfix commands.' "$root/result"
   ! grep -q '^home:' "$root/result" || { echo "Forwarded $command to work updater"; exit 1; }
 done
-echo 'home command follows its symlink and excludes work jobs: ok'
+# The home wrapper and shared CLI forward broker commands without opting in during an update.
+cp "$(dirname "$0")/../scripts/vibes" "$root/repo/scripts/vibes"
+printf 'console.log(JSON.stringify(process.argv.slice(2)))\n' >"$root/repo/scripts/mcp-broker.mjs"
+actual=$("$root/bin/vibes" mcp-broker on first 'another server')
+[ "$actual" = '["on","first","another server"]' ] || { echo "Wrong broker arguments: $actual"; exit 1; }
+echo 'home command follows its symlink, forwards broker commands and excludes work jobs: ok'

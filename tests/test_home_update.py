@@ -63,6 +63,10 @@ nvm() {
             path = self.bin / name
             path.write_text(content)
             path.chmod(0o755)
+        (seed / "lib").mkdir()
+        shutil.copy2(ROOT / "lib/staged-package-update.mjs", seed / "lib/staged-package-update.mjs")
+        shutil.copy2(ROOT / "scripts/swap-package-directories.py", seed / "scripts/swap-package-directories.py")
+        (seed / ".gitignore").write_text("node_modules/\n")
         shutil.copy2(UPDATER, seed / "scripts/home-update")
         shutil.copy2(ROOT / "scripts/home-vibes", seed / "scripts/home-vibes")
         (seed / "scripts/vibes").write_text(
@@ -110,7 +114,8 @@ nvm() {
         return subprocess.check_output(["git", "-C", str(cwd), *args], text=True, stderr=subprocess.STDOUT)
 
     def update(self, **env):
-        return subprocess.run(["bash", str(self.repo / "scripts/home-vibes"), "update"],
+        # Updating from inside the checkout must still save status after the old tree is removed.
+        return subprocess.run(["bash", str(self.repo / "scripts/home-vibes"), "update"], cwd=self.repo,
                               env=self.env | env, capture_output=True, text=True, timeout=20)
 
     def status(self):
@@ -304,6 +309,46 @@ ln -sf "$pkg/cli.js" "$4/bin/pi"
         self.assertEqual(self.update().returncode, 0)
         self.assertTrue(self.status()["ok"])
         self.assertNotEqual(self.status()["finishedAt"], status["finishedAt"])
+
+    def test_package_staging_preserves_live_source_and_dependencies_until_both_installs_succeed(self):
+        before = self.git(self.repo, "rev-parse", "HEAD")
+        (self.seed / "revision").write_text("new")
+        self.git(self.seed, "add", "revision")
+        self.git(self.seed, "commit", "-qm", "New package revision")
+        self.git(self.seed, "push", "--quiet", str(self.root / "origin.git"), "main")
+        dependency = self.repo / "node_modules/fixture"
+        dependency.parent.mkdir()
+        dependency.write_text("old")
+        (self.bin / "npm").write_text('''#!/bin/bash
+set -eu
+[ "$PWD" != "$TEST_LIVE" ] && [ -f revision ] || exit 11
+[ ! -e "$TEST_LIVE/revision" ] && [ "$(cat "$TEST_LIVE/node_modules/fixture")" = old ] || exit 12
+if [ "$1" = ci ]; then rm -rf node_modules; mkdir node_modules; fi
+echo "$1" >node_modules/fixture
+if [ "${TEST_FAIL:-}" = "$1" ]; then exit 23; fi
+if [ "${TEST_FAIL:-}" = edit ]; then touch "$TEST_LIVE/local-work"; fi
+''')
+        for failure in ("ci", "install", "edit"):
+            with self.subTest(failure=failure):
+                result = self.update(TEST_LIVE=str(self.repo), TEST_FAIL=failure)
+                if failure == "edit":
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(self.status()["steps"][-1]["name"], "promote")
+                    (self.repo / "local-work").unlink()
+                else:
+                    self.assertEqual(result.returncode, 23)
+                    self.assertEqual(self.status()["steps"][-1]["name"], "packages")
+                self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), before)
+                self.assertFalse((self.repo / "revision").exists())
+                self.assertEqual(dependency.read_text(), "old")
+                self.assertFalse((self.agent / "sync-proof").exists())
+                self.assertFalse((self.agent / "claude-code-proof").exists())
+                self.assertEqual(list(self.root.glob(".vibes-package-stage-*")), [])
+        self.assertEqual(self.update(TEST_LIVE=str(self.repo)).returncode, 0)
+        self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), self.git(self.seed, "rev-parse", "HEAD"))
+        self.assertEqual((self.repo / "revision").read_text(), "new")
+        self.assertEqual(dependency.read_text(), "install\n")
+        self.assertEqual(list(self.root.glob(".vibes-package-stage-*")), [])
 
     def test_startup_failure_is_recorded(self):
         self.assertEqual(self.update(TEST_STARTUP_EXIT="7").returncode, 7)

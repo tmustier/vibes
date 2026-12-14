@@ -26,6 +26,14 @@ try {
 	assert.match(cli(), /pi-computer-use: off \(default\)/);
 	assert.match(cli(), /ui-harness: off \(default\)/);
 	assert.match(cli(), /codex-provider: off \(default\)/);
+	assert.match(cli(), /goal: off \(default\)/);
+	assert.match(cli(), /mcp-broker: off \(default\)/);
+	assert.match(cli(), /background-compaction: off \(default\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "background-compaction": true, "mcp-broker": true, goal: true } }));
+	assert.match(cli(), /background-compaction: on \(personal\)/);
+	assert.match(cli(), /mcp-broker: on \(personal\)/);
+	assert.match(cli(), /goal: on \(personal\)/);
+	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /composer-predictions: on \(default\)/);
 	assert.match(cli(), /agent-skills: off \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);

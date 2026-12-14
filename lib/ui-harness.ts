@@ -37,8 +37,15 @@ export function uiHarnessBuilt(platform: NodeJS.Platform = process.platform): bo
 	}
 }
 
-export function uiHarnessMcpConfig(platform: NodeJS.Platform = process.platform) {
-	const env = platform === "darwin" ? { BH_COMPUTER_USE_COMMAND: helperAppPath() } : undefined;
+export const helperExecutablePath = () => join(helperAppPath(), "Contents", "MacOS", "ui-harness-mac-tools");
+
+/**
+ * How ui-harness starts its macOS helper. When the app running Pi (the terminal) already has Accessibility and
+ * Screen Recording, the helper runs as Pi's child and uses those grants, so nothing else needs granting. Otherwise
+ * (no terminal, or a terminal without them) it runs as UI Harness Mac Tools.app with the app's own grants.
+ */
+export function uiHarnessMcpConfig(platform: NodeJS.Platform = process.platform, inheritPermissions = false) {
+	const env = platform === "darwin" ? { BH_COMPUTER_USE_COMMAND: inheritPermissions ? helperExecutablePath() : helperAppPath() } : undefined;
 	return {
 		command: binaryPath(),
 		args: ["mcp"],

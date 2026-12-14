@@ -1,18 +1,18 @@
 import SwiftUI
 
 extension Feature {
-    // Unknown names still appear as soon as the installed Vibes package adds them.
-    var description: (String, String) {
+    var description: (title: String, summary: String) {
         switch id {
         case "agent-skills": ("Shared skills", "On update, move personal skills to ~/.agents/skills and share skills with other agents. Also share enabled Computer Use with Claude Code.")
         case "amp-orbs": ("Amp orbs", "Send a task to a cloud agent with Amp. Follow its progress and steer it from Pi.")
         case "anthropic-gzip": ("Claude compression", "Compress large requests sent directly to Anthropic.")
+        case "background-compaction": ("Background compaction", "Prepare a summary while Pi keeps working. This can use extra quota if the session ends before Pi needs it.")
         case "browser": ("Browser", "Give Pi its own browser profile, separate from your signed-in Chrome tabs.")
         case "cachemire": ("Cachemire", "Inspect prompt caching with /cache.")
         case "claude-artifacts": ("Claude artifacts", "Turn a brief into a slide deck, interactive page or dashboard you can share on claude.ai.")
         case "claude-code": ("Claude Code", "Use your Claude subscription. Sign in with claude auth login.")
-        case "code-actions": ("Code actions", "Use /code to copy code from Pi’s latest reply.")
-        case "codex-provider": ("Pi Codex Provider", "Add persistent tasks, audio input and quota tracking to OpenAI Codex. Pi keeps its own tools.")
+        case "code-actions": ("Reuse code and paths", "Find a command, path or code block in recent replies. Copy it or put it back in the editor.")
+        case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /codex-provider usage.")
         case "composer-predictions": ("Composer predictions", "Suggest a follow-up with one extra model request. Press Tab to insert it.")
         case "computer-use": ("Computer Use", "Control Mac apps through ChatGPT for Work.")
         case "contextimate": ("Context usage", "See what fills the context window at startup.")
@@ -20,91 +20,120 @@ extension Feature {
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")
         case "fast-mode": ("Fast mode", "Control response speed with /fast. Usage costs can change.")
         case "files-widget": ("File browser", "Browse files and changes with /readfiles.")
-        case "goal": ("Goals", "Keep Pi working towards a goal you set.")
+        case "goal": ("Goals", "Set an objective with /goal. Pi keeps working across turns until it finishes or needs your help.")
         case "imagegen": ("Image generation", "Turn a description into an image, or edit an existing image with OpenAI.")
         case "inventory": ("Setup inventory", "Record loaded tools when a startup inventory is requested.")
+        case "mcp-broker": ("MCP broker", "Start local MCP servers on demand. After enabling, run vibes mcp-broker on to move servers, then /reload. Run vibes mcp-broker off to move them back.")
         case "meantime": ("Meantime", "Track pace with /pace. Also set enabled in pi-meantime.json.")
         case "non-interactive-bash": ("Noninteractive shell", "Prevent Git and pagers from waiting for input.")
         case "notify": ("Notifications", "Legacy preference. Vibes no longer bundles the completion popup.")
-        case "open": ("Open files", "Open a file in its Mac app with /open.")
+        case "open": ("Open a file or folder", "Open the last file Pi worked on, or give /open a file or folder path.")
         case "papercut": ("Papercuts", "Record small workflow problems locally by default.")
-        case "park": ("Park sessions", "Pause idle sessions with /park.")
+        case "park": ("Park sessions", "Free memory while keeping the transcript on screen. Use /park to pause and press any key to resume.")
         case "pi-computer-use": ("Pi Computer Use", "Try the native helper for background desktop control.")
         case "pi-computer-use-mcp": ("Pi Computer Use for Claude", "Experimental. Also turn on Pi Computer Use.")
-        case "queue-steer": ("Message queues", "Enter steers Pi. Option + Enter queues a follow-up. This adds two queues you can edit with Option + ↑.")
+        case "queue-steer": ("Message queues", "Edit queued messages in place. Queue /compact or /reload to run when Pi finishes.")
         case "radius-api": ("Radius", "Work with Radius tools and organisation settings.")
-        case "raw-paste": ("Editable paste", "Keep large pastes editable with /paste.")
-        case "read-agent-instructions": ("Project instructions", "Load local instructions when Pi reads files.")
+        case "raw-paste": ("Edit a large paste", "Keep the next paste visible and editable instead of collapsing it into a marker.")
+        case "read-agent-instructions": ("Project instructions", "When Pi reads a file, it also reads nearby project rules that apply to that file.")
         case "realtime-voice": ("Live Voice", "Have a real-time conversation with Pi. Speak, hear Pi answer and interrupt to change direction without pressing Send.")
         case "send-approval": ("Send approval", "Ask before sending through Superhuman and Front.")
         case "session-hud": ("Session HUD", "Put the model in the input border and condense the footer.")
-        case "subagents": ("Subagents", "Let Pi delegate work and ask for a second opinion.")
+        case "subagents": ("Subagents", "Let Pi give a task to a background worker or ask another model for a second opinion.")
         case "surf": ("Surf", "Work in Chrome through the Surf extension.")
         case "tips": ("Setup tips", "Show migration advice for older Pi setups.")
         case "tmux": ("tmux", "Teach Pi to run programs in terminal sessions it can revisit. This skill does not install or remove tmux.")
         case "traceline": ("Traceline", "Condense each tool call to a single line. Control + T expands it.")
         case "ui-harness": ("UI Harness", "Let Pi work in your signed-in Chrome tabs and control Mac apps. It can see what you see and act as you.")
         case "update-status": ("Update notices", "Show failed or stale updates when Pi starts.")
-        case "usage": ("Usage", "Check usage with /usage.")
+        case "usage": ("Compare model usage", "See how many tokens your sessions used and compare reported costs by model.")
         case "vibes-check": ("Startup checks", "Tell Vibes when Pi has finished starting. Needed for checks.")
         case "voice": ("Dictation", "Speak a message and get editable text in Pi. Check it before you press Return. Transcription runs on your Mac.")
-        case "wake": ("Scheduled wake-ups", "Let Pi resume work later or when a process finishes.")
+        case "wake": ("Scheduled wake-ups", "Let Pi resume work at a given time, when a process exits or when a file appears.")
         case "web-access": ("Web access", "Search the web by topic, open results and compare sources. You don’t need to supply a URL.")
         case "whimsical": ("Whimsical messages", "Show playful messages while Pi works.")
-        case "wut": ("Activity summary · /wut", "Ask what Pi is doing without interrupting it. Use /wut auto on or /wut auto off for stuck work.")
-        case "you-should-know": ("You should know", "Spot decisions you may want to change while Pi works. Open /ysk to see the evidence or ask Pi to reconsider.")
+        case "wut": ("Activity summary", "Use /wut to see what Pi is doing without interrupting it. The automatic check can also spot stuck work.")
+        case "you-should-know": ("You should know", "Extra model requests check for decisions you may want to revisit. Open /ysk to review a note and its evidence.")
         default: (id.replacingOccurrences(of: "-", with: " ").capitalized, id)
         }
     }
 }
 
-// The sidebar and the searchable index use the same destinations. A live preview
-// may also show behaviour settings that affect what appears in the terminal.
 extension Page {
-    var ids: [String] {
+    var ids: [String] { sections.flatMap(\.ids) }
+
+    var sections: [(title: String, ids: [String])] {
         switch self {
-        case .appearance: ["session-hud", "composer-predictions", "contextimate", "traceline", "whimsical", "meantime", "cachemire"]
-        case .capabilities, .skills: sections.flatMap { $0.1 }
-        case .shortcuts: ["continue-shortcut", "raw-paste", "files-widget", "code-actions", "open", "usage"]
-        case .behaviour: ["queue-steer", "you-should-know", "wut", "subagents", "goal", "wake", "park", "read-agent-instructions"]
-        case .models: ["claude-code", "fast-mode", "anthropic-gzip"]
-        case .system: ["notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"]
-        case .maintenance, .overview, .features: []
+        case .appearance: [("Terminal", ["session-hud", "composer-predictions", "contextimate", "traceline", "whimsical", "meantime", "cachemire"])]
+        case .models: [("Providers and speed", ["claude-code", "codex-provider", "fast-mode", "anthropic-gzip"])]
+        case .system: [(rawValue, ["park", "background-compaction", "mcp-broker", "notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"])]
+        case .capabilities: [
+            ("Browser and desktop", ["ui-harness", "browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"]),
+            ("Voice", ["voice", "realtime-voice"]),
+            ("Research and creation", ["web-access", "imagegen", "claude-artifacts"])
+        ]
+        case .mainAgent: [(rawValue, ["read-agent-instructions"])]
+        case .delegation: [(rawValue, ["subagents", "amp-orbs"])]
+        case .autonomy: [(rawValue, ["goal", "wake", "queue-steer", "wut", "you-should-know", "send-approval"])]
+        case .shortcuts: [("Pi commands", ["code-actions", "continue-shortcut", "files-widget", "raw-paste", "open", "usage"])]
+        case .skills: [
+            ("Bundled skills", ["radius-api", "tmux", "extending-pi"]),
+            ("Sharing", ["agent-skills"])
+        ]
+        default: []
         }
     }
 }
 
 extension Feature {
-    var group: Page {
-        Page.allCases.first { $0.ids.contains(id) } ?? .system
+    private static let groups = Dictionary(uniqueKeysWithValues: Page.allCases.flatMap { page in
+        page.ids.map { ($0, page) }
+    })
+    var group: Page { Self.groups[id] ?? .system }
+}
+
+struct FeatureChoices: View {
+    @Environment(Setup.self) var setup
+    let feature: Feature
+
+    var body: some View {
+        Group {
+            Button("Always on") { setup.set(feature, .on) }
+            Button("Always off") { setup.set(feature, .off) }
+            Divider()
+            Button("Restore default") { setup.set(feature, .default) }.disabled(!feature.personal)
+        }.disabled(setup.checking)
     }
 }
 
-struct FeatureName: View {
-    let id: String
+struct ResetButton: View {
+    let title: String
+    let defaultValue: String
+    var keyStop = false
+    let reset: () -> Void
 
     var body: some View {
-        Text(id).font(.caption.monospaced()).foregroundStyle(Color.muted)
-            .textSelection(.enabled).help("Use this feature name when asking Pi to change it.")
+        Button(action: reset) {
+            Image(systemName: "arrow.uturn.backward")
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(Color.muted)
+            .keyControl(enabled: keyStop, reset)
+            .help("Restore default (\(defaultValue))")
+            .accessibilityLabel("Restore \(title) to default (\(defaultValue))")
     }
 }
 
 struct FeatureSwitch: View {
-    @EnvironmentObject var setup: Setup
+    @Environment(Setup.self) var setup
     let feature: Feature
     var keyStop = false
 
     var body: some View {
-        let title = feature.description.0
+        let title = feature.description.title
         HStack(spacing: 6) {
             let state = feature.defaultEnabled ? "on" : "off"
             if feature.personal {
-                Button { setup.set(feature, .default) } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(Color.muted)
-                    .help("Restore default (\(state))")
-                    .accessibilityLabel("Restore \(title) to default (\(state))")
+                ResetButton(title: title, defaultValue: state) { setup.set(feature, .default) }
             }
             Toggle(title, isOn: Binding(
                 get: { feature.enabled },
@@ -113,152 +142,84 @@ struct FeatureSwitch: View {
             .labelsHidden().toggleStyle(.switch).controlSize(.small)
             .help(feature.personal ? "Personal choice. Default: \(state)" : "Following default (\(state))")
             .accessibilityLabel("\(title), \(feature.personal ? "personal choice" : "default")")
-            .modifier(SwitchKeys(enabled: keyStop) { setup.toggle(feature.id) })
+            .keyControl(enabled: keyStop) { setup.toggle(feature.id) }
         }.frame(width: 76, alignment: .trailing)
-        .disabled(setup.loading || setup.checking)
+        .disabled(setup.checking)
     }
 }
 
-private struct SwitchKeys: ViewModifier {
-    let enabled: Bool
-    let activate: () -> Void
-    @ViewBuilder func body(content: Self.Content) -> some View {
-        if enabled { content.keyControl(activate) } else { content }
+extension Feature {
+    var metadata: String {
+        let state = defaultEnabled ? "on" : "off"
+        let name = action == description.title ? "" : description.title + "  ·  "
+        return name + "\(id)  ·  Default: \(state)" + (personal ? "  ·  Override" : "")
     }
+
+    var hasGuide: Bool { group.isAgent || [Page.capabilities, .shortcuts, .skills].contains(group) }
 }
 
 extension Setup {
-    // Use the same section and row order for rendering and navigation.
-    func featureSections(on page: Page) -> [(page: Page, items: [Feature])] {
-        let matches = features.filter { feature in
-            if page != .features { return feature.group == page }
-            let (name, detail) = feature.description
-            return (!personalOnly || feature.personal) && (featureQuery.isEmpty ||
-                "\(feature.group.rawValue) \(feature.id) \(name) \(detail) \(feature.action)".localizedCaseInsensitiveContains(featureQuery))
-        }.sorted { $0.description.0 < $1.description.0 }
-        let sections = Dictionary(grouping: matches, by: \.group)
-        return Page.allCases.compactMap { group in sections[group].map { (group, $0) } }
+    func guide(for item: Feature) -> Capability? {
+        guard item.hasGuide else { return nil }
+        return tools?.details(item.id, piComputerEnabled: feature("pi-computer-use")?.enabled == true)
+    }
+
+    func browserSections(on page: Page, query: String) -> [BrowserSection] {
+        let groups: [(String, [Feature])]
+        if page == .features || page == .system {
+            let items = features.filter {
+                page == .features ? (!browser.personalOnly || $0.personal) : $0.group == page
+            }.sorted { $0.description.title < $1.description.title }
+            let grouped = Dictionary(grouping: items, by: \.group)
+            groups = Page.allCases.compactMap { group in grouped[group].map { (group.rawValue, $0) } }
+        } else {
+            var sections = page.sections
+            if page == .appearance {
+                let ids = page.ids
+                sections.append(("Also in Autonomy", Appearance.previewIDs.filter { !ids.contains($0) }))
+            }
+            groups = sections.map { ($0.title, $0.ids.compactMap(feature)) }
+        }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return groups.compactMap { title, items in
+            let rows = items.compactMap { item -> BrowserRow? in
+                let (name, summary) = item.description
+                let text = [title, item.id, name, summary, item.action].joined(separator: " ")
+                guard term.isEmpty || text.localizedCaseInsensitiveContains(term) else { return nil }
+                let needsSetup = item.enabled && guide(for: item)?.prerequisites.contains { !$0.found } == true
+                return BrowserRow(id: item.id, title: item.action, help: name + ": " + summary,
+                                  feature: item, symbol: needsSetup ? "arrow.down.circle" : nil)
+            }
+            return rows.isEmpty ? nil : BrowserSection(title: title, rows: rows)
+        }
     }
 }
 
 struct Features: View {
     let page: Page
-    @EnvironmentObject var setup: Setup
-    @FocusState private var listFocused: Bool
-    private var search: String { setup.featureQuery }
-    private var personalOnly: Bool { setup.personalOnly }
-    @FocusState private var searching: Bool
+    @Environment(Setup.self) private var setup
+    @FocusState private var list: Bool
+    @FocusState private var detail: Bool
+    @State private var search = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if page == .features {
-                Text("Every switch, grouped by its sidebar page. Search by task, command or feature name.")
-                    .foregroundStyle(Color.muted)
-                searchBar
+        @Bindable var browser = setup.browser
+        let index = page == .features
+        let query = index ? $browser.featureQuery : $search
+        let sections = setup.browserSections(on: page, query: query.wrappedValue)
+        let preferred = page == .capabilities ? sections.flatMap(\.rows).first {
+            $0.feature?.enabled == true && ["ui-harness", "pi-computer-use", "computer-use"].contains($0.id)
+        }?.id : nil
+        BrowserPage(page: page, sections: sections, query: query,
+                    list: $list, preferred: preferred,
+                    filter: index ? (browser.personalOnly ? "Overrides" : nil, { browser.personalOnly = false }) : nil,
+                    horizontal: index ? { _, back in browser.personalOnly = !back } : nil,
+                    activate: { _ in detail = true }) {
+            Toggle("Overrides only", isOn: $browser.personalOnly)
+        } detail: { row in
+            if let item = row.feature {
+                FeatureDetail(item: item, detailFocused: $detail).id(item.id)
             }
-            let sections = setup.featureSections(on: page)
-            let ids = sections.flatMap { $0.items.map(\.id) }
-            let current = setup.selections[page].flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
-            if let problem = setup.problem {
-                Text("Couldn’t load features").font(.headline)
-                Text(problem).textSelection(.enabled)
-                Button("Retry") { Task { await setup.refresh() } }.buttonStyle(KeyButton())
-                Spacer()
-            } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if sections.isEmpty {
-                            if setup.loading { ProgressView() }
-                            else { ContentUnavailableView("No matching features", systemImage: "magnifyingglass") }
-                        }
-                        if page == .models { ModelPreferences().padding(.bottom, 16) }
-                        VStack(spacing: 0) {
-                            ForEach(sections, id: \.page) { section in
-                                if page == .features {
-                                    Label(section.page.rawValue, systemImage: section.page.icon).font(.headline).foregroundStyle(Color.action)
-                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
-                                }
-                                ForEach(section.items) { feature in
-                                    row(feature)
-                                        .id(feature.id)
-                                        .keyOutline(listFocused && current == feature.id)
-                                        .simultaneousGesture(TapGesture().onEnded {
-                                            setup.selections[page] = feature.id
-                                            listFocused = true
-                                        })
-                                    Rule()
-                                }
-                            }
-                        }
-                        .rowKeys(focus: $listFocused, ids: ids, current: current,
-                                 select: { setup.selections[page] = $0 },
-                                 horizontal: page == .features ? { setup.personalOnly = !$0 } : nil,
-                                 activate: setup.toggle)
-                        .typeToFilter(page == .features ? $setup.featureQuery : nil, search: $searching)
-                    }.padding(.horizontal, 4)
-                }
-                .followControls()
-                .followSelection(listFocused ? current : nil)
-            }
-            HStack(spacing: 5) {
-                Text("Click \(Image(systemName: "arrow.uturn.backward")) beside a personal choice to restore the default.")
-                    .accessibilityLabel("Use the reset arrow beside a personal choice to restore the default.")
-                Spacer()
-                Text(setup.changed ? "Saved. Run /reload in Pi." : "Changes save automatically.")
-            }.font(.callout).foregroundStyle(Color.muted)
         }
-        .onKeyPress(.escape) {
-            if page == .features { setup.featureQuery = ""; setup.personalOnly = false }
-            listFocused = true
-            return .handled
-        }
-    }
-
-    private var searchBar: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
-            TextField("Search features", text: $setup.featureQuery, prompt: Text("Search features").foregroundColor(.muted))
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled().focused($searching)
-                .searchKeys(list: $listFocused)
-            if !search.isEmpty {
-                Button { setup.featureQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).accessibilityLabel("Clear search")
-            }
-            HStack(spacing: 2) {
-                filter("All", personal: false)
-                filter("Personal", personal: true)
-            }
-        }.padding(8).panel().keyOutline(searching)
-        .background { Button("") { searching = true }.keyboardShortcut("f").hidden() }
-    }
-
-    func filter(_ title: String, personal: Bool) -> some View {
-        Button { setup.personalOnly = personal; listFocused = true } label: {
-            Text(title).padding(.horizontal, 10).frame(height: 23)
-                .background(Color.ink.opacity(personalOnly == personal ? 0.12 : 0), in: Capsule())
-                .foregroundStyle(personalOnly == personal ? Color.ink : Color.muted)
-                .contentShape(Capsule())
-        }.buttonStyle(.plain).accessibilityAddTraits(personalOnly == personal ? .isSelected : [])
-    }
-
-    func row(_ feature: Feature) -> some View {
-        let (title, detail) = feature.description
-        return HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack { Text(title).fontWeight(.medium).foregroundStyle(Color.heading); FeatureName(id: feature.id) }
-                Text(detail).font(.callout).foregroundStyle(Color.bodyText).fixedSize(horizontal: false, vertical: true)
-                if feature.replaced { Text("Off by default while UI Harness is on").font(.caption).foregroundStyle(Color.action) }
-            }.help(feature.id)
-            Spacer()
-            FeatureSwitch(feature: feature)
-        }.padding(.vertical, 10).padding(.horizontal, 6).contentShape(Rectangle())
-            .contextMenu {
-                Button("Always on") { setup.set(feature, .on) }
-                Button("Always off") { setup.set(feature, .off) }
-                Divider()
-                Button("Restore default") { setup.set(feature, .default) }.disabled(!feature.personal)
-            }
-            .disabled(setup.loading || setup.checking)
     }
 }

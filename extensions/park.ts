@@ -122,6 +122,9 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		return;
 	}
 	const draftFile = `${parkFile}.draft`;
+	// Tells the launcher Pi got as far as its first session, so an exit with an error after
+	// this point does not need the launcher's "Press any key" pause to stay readable.
+	const startedFile = `${parkFile}.started`;
 
 	pi.registerFlag("park-after", {
 		description: `Park automatically after this many idle minutes (default ${DEFAULT_PARK_AFTER_MINUTES}, 0 disables)`,
@@ -212,6 +215,7 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		parking = false;
 		touch();
 		if (ctx.mode !== "tui") return;
+		writeFileSync(startedFile, "");
 		if (existsSync(draftFile)) {
 			ctx.ui.setEditorText(readFileSync(draftFile, "utf8"));
 			unlinkSync(draftFile);

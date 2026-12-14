@@ -102,6 +102,20 @@ collectors/senders. Do not copy this state to another laptop: each installation
 needs its own ID. Keep state across upgrades; deleting it loses the upload ledger
 and generates a new installation ID, which can duplicate historical totals.
 
+Collection reuses unchanged monthly aggregates. It reads child-session references
+from a local index, so discovering children does not decode every historical event.
+New or changed events rebuild their own months. Late tool results also rebuild the
+months containing their attempts, and repeated child receipts update earlier summary
+months. A change in scanned child-file presence rebuilds only the affected summary
+months, including changes in whether a derived child directory has one file or several.
+
+The first run builds the indexes from existing local accounting records. It keeps
+the installation ID and upload acknowledgements, and needs no transcript reparse.
+The first run can take longer than later runs. Database triggers record writes by
+older collectors after a rollback. The next current collector rebuilds the indexes
+before scanning. Index changes, monthly aggregates and file offsets share the
+collection transaction, so an interrupted run can retry without losing work.
+
 Discovery visits only `<agent>/sessions/` and the Vibes Pi migration roots
 `<agent>/vibes-pi-1-*/sessions/`, including their nested forks. It does not discover
 sessions inside installed `git`, `npm`, `extensions`, or `node_modules` trees.
@@ -148,6 +162,27 @@ attempted. Uploads replace a complete monthly snapshot rather than incrementing
 remote counters. A crash after upload but before acknowledgement can resend the
 same snapshot safely. Late tool results or newly discovered child sessions can
 correct old months. The inventory connector provides its existing network retries.
+
+### Side calls
+
+Composer predictions, Wut, You Should Know and Traceline summaries record
+their model calls in the session that started them. Pi counts each call once
+through a standard `usage` entry. Its `kind` identifies the extension and task.
+The provider reports input, output and cache tokens. The cost may be an
+estimate rather than a charge to your account.
+
+The next entry is a local `side-call` record. Its `parentId` links to the usage
+entry. Its data includes the latest message ID when the call started
+(`parentTurnId`), the model and provider, elapsed milliseconds, response text
+and stop reason. The session timestamps each entry. These records do not
+add messages to the main conversation. Usage telemetry counts the tokens
+and costs, not the response text or the prediction outcomes.
+
+A `side-call-outcome` entry links to the prediction by `sideCallId`. Tab means
+accepted as a draft, not sent. Escape means dismissed. Moving on without
+using a visible suggestion means ignored. A missing outcome does not mean
+the user ignored the suggestion: the model may have returned no suggestion
+or it may never have appeared.
 
 ## Cross-check against the bundled usage extension
 

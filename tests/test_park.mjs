@@ -201,7 +201,9 @@ test("/park writes the record, names the session, and shuts down", async () => {
 		assert.equal(readFileSync(`${parkFile}.draft`, "utf8"), "half-typed");
 
 		const restored = {};
+		assert.equal(existsSync(`${parkFile}.started`), false);
 		pi.events.get("session_start")({ reason: "startup" }, fakeCtx(restored));
+		assert.equal(existsSync(`${parkFile}.started`), true, "tells the launcher Pi has started");
 		assert.equal(restored.restored, "half-typed");
 		assert.equal(existsSync(`${parkFile}.draft`), false);
 		pi.events.get("session_shutdown")({}, fakeCtx());

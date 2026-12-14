@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isFeatureEnabled, isReplacedByUiHarness, UI_HARNESS_REPLACED_FEATURES } from "../lib/features.ts";
 import { helperBuilt, pinnedCommit, statePath as desktopStatePath } from "../lib/pi-computer-use.ts";
-import { binaryPath, helperAppPath, MCP_SERVER_NAME, PINNED_COMMIT, skillDir, statePath, uiHarnessBuilt } from "../lib/ui-harness.ts";
+import { inheritedPermissions } from "../lib/ui-harness-permissions.mjs";
+import { binaryPath, helperAppPath, helperExecutablePath, MCP_SERVER_NAME, PINNED_COMMIT, skillDir, statePath, uiHarnessBuilt, uiHarnessMcpConfig } from "../lib/ui-harness.ts";
 
 // Feature replacement semantics.
 for (const name of UI_HARNESS_REPLACED_FEATURES) {
@@ -103,8 +104,30 @@ try {
 	assert.equal(server.command, bin);
 	assert.deepEqual(server.args, ["mcp"]);
 	assert.equal(server.exposure, "codemode");
+	// The stub helper cannot report permissions, so the helper runs as its own app with the app's grants.
 	if (app) assert.deepEqual(server.env, { BH_COMPUTER_USE_COMMAND: app });
 	assert.equal(built.commands.has("ui-harness-setup"), true);
+
+	// A helper that reports both permissions as a child of this process runs as Pi's child, using the terminal's grants.
+	const fakeHelper = join(scratch, "fake-helper.mjs");
+	const answer = (granted) => `#!${process.execPath}
+import { createInterface } from "node:readline";
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+	const { id, method, params } = JSON.parse(line);
+	if (id === undefined) return;
+	if (method === "initialize") return send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } } });
+	if (method === "tools/call") return send({ id, result: { content: [], structuredContent: { accessibility: true, screen_recording: ${granted} } } });
+	send({ id, result: {} });
+});
+`;
+	writeFileSync(fakeHelper, answer(true), { mode: 0o755 });
+	assert.equal(await inheritedPermissions(fakeHelper), true);
+	writeFileSync(fakeHelper, answer(false), { mode: 0o755 });
+	assert.equal(await inheritedPermissions(fakeHelper), false, "both permissions are needed");
+	assert.equal(await inheritedPermissions(join(scratch, "missing")), false);
+	assert.deepEqual(uiHarnessMcpConfig("darwin", true).env, { BH_COMPUTER_USE_COMMAND: helperExecutablePath() });
+	assert.deepEqual(uiHarnessMcpConfig("darwin", false).env, { BH_COMPUTER_USE_COMMAND: helperAppPath() });
 	const discover = built.handlers.get("resources_discover") ?? [];
 	assert.equal(discover.length, 1);
 	assert.deepEqual(await discover[0](), { skillPaths: [skill] });

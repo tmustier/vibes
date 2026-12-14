@@ -36,13 +36,15 @@ const model = { provider: "openai-codex", id: "gpt-6-luna" };
 const fallback = { provider: "openai", id: "gpt-6-luna" };
 const custom = { provider: "openrouter", id: "anthropic/custom-model" };
 const attempts = [];
+// Side-call records written into the parent session (usage + non-context entry).
+const recorded = [];
 const branch = [];
 let aborts = 0;
 const ctx = {
 	mode: "rpc", hasUI: true, model: { provider: "anthropic", id: "test-session" }, isIdle: () => false,
 	abort: () => { aborts++; },
 	ui: { notify: (text) => notices.push(text) },
-	sessionManager: { getBranch: () => branch },
+	sessionManager: { getBranch: () => branch, getSessionId: () => "parent-session", getLeafId: () => "leaf" },
 	modelRegistry: {
 		find: (provider, id) => [model, fallback, custom].find((m) => m.provider === provider && m.id === id),
 		hasConfiguredAuth: () => true,
@@ -62,6 +64,12 @@ try {
 		assert.equal(options.triggerTurn, true, "a note that arrives once the agent is idle must still start a run");
 		sent.push([message.content, options]);
 	};
+	loaded.runtime.appendUsage = (record) => recorded.push(["usage", record]);
+	loaded.runtime.appendEntry = (customType, data) => {
+		assert.equal(customType, "side-call", "wut records responses only as non-context side-call entries");
+		recorded.push(["entry", data]);
+	};
+	const sideCalls = () => recorded.filter(([type]) => type === "entry").map(([, data]) => [data.kind, data.response]);
 	const command = extension.commands.get("wut").handler;
 	await handlers.get("input")({ source: "interactive" }, ctx);
 	branch.push(
@@ -83,6 +91,9 @@ try {
 	}
 	assert.match(prompt, /last message \(the goal\):\nFix the import/);
 	assert.equal(notices.at(-1), "A short update");
+	assert.equal(attempts.at(-1).options.cacheRetention, undefined, "manual /wut keeps normal prompt caching");
+	assert.deepEqual(sideCalls(), [["wut_manual", "A short update"]]);
+	assert.deepEqual(recorded.map(([type]) => type), ["usage", "entry"]);
 
 	ctx.modelRegistry.hasConfiguredAuth = () => false;
 	await command("", ctx);
@@ -96,9 +107,14 @@ try {
 			if (thrown) throw new Error("Authentication failed");
 			return response("Authentication failed", "error");
 		};
+		recorded.length = 0;
 		await command("", ctx);
 		assert.deepEqual(attempts.map((a) => a.selected), [model, fallback]);
 		assert.equal(notices.at(-1), "Fallback update");
+		// A failed attempt that returned a response still used tokens, so it is recorded too.
+		assert.deepEqual(sideCalls(), thrown
+			? [["wut_manual", "Fallback update"]]
+			: [["wut_manual", "Authentication failed"], ["wut_manual", "Fallback update"]]);
 		assert.deepEqual(attempts[0].request, attempts[1].request);
 		assert.equal(attempts[0].options.sessionId, attempts[1].options.sessionId);
 	}
@@ -186,8 +202,11 @@ try {
 	const observe = async (text) => {
 		complete = async () => response(text);
 		const before = attempts.length;
+		recorded.length = 0;
 		await tick();
 		assert.equal(attempts.length, before + 1, "watchdog did not consult the provider");
+		assert.equal(attempts.at(-1).options.cacheRetention, "none", "automatic checks must not write a prompt cache");
+		assert.deepEqual(sideCalls(), [["wut_watchdog", text]]);
 		return attempts.at(-1).request.messages[0].content[0].text;
 	};
 	await handlers.get("input")({ source: "interactive" }, ctx);

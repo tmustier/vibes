@@ -2,7 +2,8 @@
 # Opt-in wrapper for extensions/park.ts. Runs the real pi; when a session is parked, keeps the
 # terminal exactly as pi left it and waits for a keypress, a touch of "$PI_PARK_FILE.wake", or
 # one of the session's wake-ups (extensions/wake.ts writes them to "$PI_PARK_FILE.wakeon")
-# before relaunching pi on the parked session.
+# before relaunching pi on the parked session. On the first start it paints a placeholder of
+# Pi's editor while Pi loads (scripts/lib/pi-park-placeholder.zsh).
 #
 # Users opt in by aliasing pi to this file in ~/.zshrc (see the README). It finds the first pi
 # on PATH that is not itself, so it survives npm global upgrades.
@@ -37,9 +38,19 @@ export PI_PARK_WRAPPER_PID=$$
 wake_file="$PI_PARK_FILE.wake"
 draft_file="$PI_PARK_FILE.draft"
 wakeon_file="$PI_PARK_FILE.wakeon"
+started_file="$PI_PARK_FILE.started"
 typeset -a args record
 args=("$@")
 session_file=""
+
+source "${self:h}/lib/pi-park-placeholder.zsh"
+placeholder=0
+if pi_park_wants_placeholder "$@" && pi_park_paint_placeholder; then
+	placeholder=1
+	# A signal that ends the launcher before Pi starts must not strand the terminal there.
+	trap 'printf "\e[?1049l"; exit 129' HUP
+	trap 'printf "\e[?1049l"; exit 143' TERM
+fi
 
 # True when a wake-up the parked session scheduled is due: "at <epoch s>", "pid <n>" or
 # "path <file>" per line. The relaunched Pi decides which wake-up fired and tells the agent.
@@ -59,7 +70,7 @@ wake_due() {
 }
 
 cleanup() {
-	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file"
+	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file"
 	tput cnorm 2>/dev/null
 	printf '\n\e[2mParked session closed. To resume it: pi --session %s\e[0m\n' "${(q)session_file}"
 	exit 130
@@ -67,13 +78,18 @@ cleanup() {
 
 while true; do
 	source "${self:h}/lib/pi-park-run.zsh"
+	if (( placeholder )); then
+		trap - HUP TERM
+		pi_park_leave_placeholder "$status_code" "$started_file"
+		placeholder=0
+	fi
 	# Let the user's shell suspend/resume the launcher, then resume the same Pi.
 	while [[ ${(j: :)${(v)jobstates}} == *suspended:* ]]; do
 		kill -s STOP "$$"
 		source "${self:h}/lib/pi-park-run.zsh"
 	done
 	if [[ ! -s "$PI_PARK_FILE" ]]; then
-		rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file"
+		rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file"
 		exit $status_code
 	fi
 

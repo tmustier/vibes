@@ -191,6 +191,12 @@ The `claude-artifacts` feature replaces the old opt-in `optional-skills/claude-c
 
 Run `claude auth status` to check the Claude Code login, or `claude auth login` to sign in, then reload Pi. See [Claude artifact tools](claude-artifacts.md) for requirements, features and limitations.
 
+## Moving from the Messages MCP server
+
+If you use ChatGPT's `messages` MCP server, you can keep it or switch to the [iMessage skill](../optional-skills/imessage/SKILL.md). The skill reads your local history and opens drafts in Messages. Sending uses UI Harness rather than a direct API call.
+
+To switch, add your clone's absolute `optional-skills/imessage` path to `skills` in `~/.pi/agent/settings.json` and run `/reload`. Run the skill’s `doctor` command, then check a known conversation. Only after you confirm the new setup works, back up your MCP and Pi settings and remove the old server and its plugin skill if you no longer want them.
+
 ## Oracle fails with "Agent is already processing"
 
 A forked Oracle copies the parent's active goal, and the goal extension continues it during child startup, before the Oracle's task arrives. Vibes now starts Oracle fresh (`defaultContext: "fresh"` in `settings.template.json`) and gives it the parent session's JSONL path to read when it needs history.
@@ -312,6 +318,10 @@ The home command does not install update, refresh, hotfix or upload jobs. Inspec
 Generic refresh and hotfix utilities remain available for explicit opt-in use under `ai.vibes.*` launchd labels. They are separate from the home updater. Read their behavior before invoking or scheduling them: they may run broader package updates or configured telemetry sends. No automatic jobs are required for a home setup.
 
 Telemetry defaults to `null` (local-only). Choose a private destination explicitly before sending; see [telemetry destinations](telemetry-destinations.md). A connection failure does not establish that credentials are invalid. Inspect the actual error rather than reinstalling packages or removing accounts to hide it.
+
+### A dependency download fails during an update
+
+The home updater downloads the new checkout and installs its dependencies in a staging directory. A failed fetch, merge or package install leaves the current files in place. Check `vibes status`, resolve any local changes and retry `vibes update`. A direct `npm ci` in the live checkout does not provide this protection.
 
 ### ChatGPT native updates
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { feature } from "../lib/feature.ts";
+import { beginSideCall } from "../lib/side-call.ts";
 /**
  * /wut explains recent activity without interrupting the agent. /wut auto on|off toggles its watchdog,
  * which prods a looping agent and interrupts a tool call the agent is pointlessly blocked on.
@@ -244,7 +245,9 @@ const observerModels = (ctx: ExtensionContext) => {
 };
 
 const askObserver = async (
+	pi: ExtensionAPI,
 	ctx: ExtensionContext,
+	kind: "wut_watchdog" | "wut_manual",
 	messages: Message[],
 	sessionId: string,
 	signal?: AbortSignal,
@@ -255,11 +258,20 @@ const askObserver = async (
 	for (;;) {
 		signal?.throwIfAborted();
 		try {
+			// Record every attempt, fallbacks included, in the parent session without entering its context.
+			const call = beginSideCall(pi, ctx, kind);
 			const response = await ctx.modelRegistry.complete(
 				model,
 				{ systemPrompt: SYSTEM_PROMPT, messages },
-				{ reasoningEffort: "low", sessionId, signal },
+				{
+					reasoningEffort: "low",
+					sessionId,
+					signal,
+					// Each watchdog check sends a fresh transcript, so writing a prompt cache would only add cost.
+					...(kind === "wut_watchdog" ? { cacheRetention: "none" as const } : {}),
+				},
 			);
+			call.finish(response);
 			if (response.stopReason === "aborted") {
 				throw new DOMException(response.errorMessage || "aborted", "AbortError");
 			}
@@ -338,7 +350,9 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 			watchdogRequest = request;
 			try {
 				const response = await askObserver(
+					pi,
 					ctx,
+					"wut_watchdog",
 					[makeUserMessage(firstPrompt(buildTranscript(ctx, live, current.startedAt), WATCHDOG_QUESTION))],
 					uuidv7(),
 					request.signal,
@@ -452,7 +466,9 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 			const observerSessionId = uuidv7();
 			if (ctx.mode !== "tui") {
 				const response = await askObserver(
+					pi,
 					ctx,
+					"wut_manual",
 					[makeUserMessage(firstPrompt(buildTranscript(ctx, live, task?.startedAt), initialQuestion))],
 					observerSessionId,
 				);
@@ -495,7 +511,7 @@ export const createWut = (timing: WatchdogTiming = WATCHDOG_TIMING) => (pi: Exte
 						];
 						tui.requestRender();
 						try {
-							const response = await askObserver(ctx, messages, observerSessionId, controller.signal);
+							const response = await askObserver(pi, ctx, "wut_manual", messages, observerSessionId, controller.signal);
 							convo = [...messages, response];
 							exchanges.push({ question, answer: blockText(response.content) || "(no answer)" });
 							status = { kind: "ready" };

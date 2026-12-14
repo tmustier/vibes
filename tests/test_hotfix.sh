@@ -30,7 +30,7 @@ run() {
 		source scripts/vibes
 		VIBES=$scratch/vibes LOCK_FILE=$scratch/lock LOG_FILE=$scratch/log
 		export VIBES_UPDATE_LOCKED=1
-		update_vibes_packages() { echo packages >>"$scratch/calls"; git -C "$VIBES" pull -q origin main 2>/dev/null; }
+		update_vibes_packages() { echo packages >>"$scratch/calls"; [ ! -e "$scratch/packages-fail" ] && git -C "$VIBES" pull -q origin main 2>/dev/null; }
 		refresh_rolling_packages() { echo rolling-packages >>"$scratch/calls"; [ ! -e "$scratch/rolling-fails" ]; }
 		ensure_claude_code() { echo claude-code >>"$scratch/calls"; }
 		update_surf() { echo surf >>"$scratch/calls"; [ ! -e "$scratch/surf-fails" ]; }
@@ -93,8 +93,14 @@ check "failed hotfix: retried and installed" '[ "$(calls)" = "packages rolling-p
 # A failed rolling refresh is retried on the next actual hotfix run.
 rm -f "$scratch/calls"
 (cd "$scratch/work" && hotfix hotfix-20260104-000000 "Rolling refresh")
+touch "$scratch/packages-fail"
+run
+check "failed packages: stops before rolling or any other step" '[ "$(calls)" = "packages " ]'
+check "failed packages: not recorded and failure reported" '[ "$(applied)" = hotfix-20260103-000000 ] && node -e "const s=require(process.argv[1]);process.exit(s.ok || !s.steps.some(x=>x.name===\"packages\" && !x.ok) ? 1 : 0)" "$HOME/.pi/agent/vibes-update.json"'
+rm -f "$scratch/packages-fail" "$scratch/calls"
 touch "$scratch/rolling-fails"
 run
+check "failed rolling refresh: stops before settings and runtimes" '[ "$(calls)" = "packages rolling-packages " ]'
 check "failed rolling refresh: not recorded" '[ "$(applied)" = hotfix-20260103-000000 ]'
 check "failed rolling refresh: status reports failure" 'node -e "const s=require(process.argv[1]);process.exit(s.ok || !s.steps.some(x=>x.name===\"rolling-packages\" && !x.ok) ? 1 : 0)" "$HOME/.pi/agent/vibes-update.json"'
 rm -f "$scratch/rolling-fails" "$scratch/calls"

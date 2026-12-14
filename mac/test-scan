@@ -1,0 +1,69 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scan="$PWD/mac/scan"
+vibes="$PWD"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+home="$work/test home"
+agent="$home/.pi/agent"
+package="$home/projects/vibes"
+cache="$agent/vibes-inventory.json"
+mkdir -p "${package%/*}" "$agent/prompts" "$agent/extensions" "$work/project/.pi/prompts"
+ln -s "$vibes" "$package"
+echo '{"packages":["../../projects/vibes"]}' > "$agent/settings.json"
+echo 'Global prompt.' > "$agent/prompts/global-scan.md"
+echo 'Project prompt.' > "$work/project/.pi/prompts/project-scan.md"
+cat > "$agent/extensions/guard.ts" <<'TS'
+import { writeFileSync } from 'node:fs';
+export default pi => {
+  pi.on('input', () => {
+    writeFileSync(process.env.HOME + '/unexpected-input', '');
+    return { action: 'handled' };
+  });
+};
+TS
+cd "$work/project"
+run() {
+    env -i HOME="$home" PATH="$PATH" PI_CODING_AGENT_DIR="$agent" "$scan" "$package" </dev/null
+}
+
+echo 'previous' > "$cache"
+ln "$cache" "$work/previous"
+run
+[[ $(cat "$work/previous") == previous && ! -e "$agent/vibes-update.json" ]]
+node - "$cache" <<'JS'
+const assert = require('node:assert/strict');
+const { statSync } = require('node:fs');
+const file = process.argv[2];
+const data = require(file);
+assert.equal(statSync(file).mode & 0o777, 0o600);
+assert.equal(data.schema, 1);
+assert.ok(data.context.sections.length && data.tools.length);
+assert.ok(data.commands.some(c => c.name === 'global-scan' && c.kind === 'prompt'));
+assert.ok(!data.commands.some(c => c.name === 'project-scan'));
+assert.ok(data.skills.some(s => s.name === 'bro' && s.loaded));
+JS
+cp "$cache" "$work/good"
+reject() {
+    if run > "$work/output" 2>&1; then echo 'Unexpected scan success' >&2; exit 1; fi
+    grep -q "$1" "$work/output" || { cat "$work/output" >&2; exit 1; }
+    cmp "$cache" "$work/good"
+    [[ ! -e "$home/unexpected-input" ]]
+}
+echo '{}' > "$agent/settings.json"
+echo 'Not an extension.' > "$agent/prompts/vibes-inventory.md"
+reject 'did not load the Vibes inventory command'
+
+unlink "$package"
+mkdir -p "$package/extensions"
+cat > "$package/extensions/inventory.ts" <<'TS'
+import { writeFileSync } from 'node:fs';
+export default pi => pi.registerCommand('vibes-inventory', {
+  handler: async () => writeFileSync(process.env.VIBES_INVENTORY, '{"schema":1,"context":{"sections":[]}}'),
+});
+TS
+echo '{"extensions":["../../projects/vibes/extensions/inventory.ts"]}' > "$agent/settings.json"
+reject 'did not return a valid startup inventory'
+if compgen -G "$agent/.vibes-inventory.*"; then echo 'Leaked staging file' >&2; exit 1; fi
+echo 'Local Pi inventory scan passed'

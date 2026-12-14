@@ -122,6 +122,42 @@ class Collector:
         if self.meta("parserVersion") != "3":
             self.db.execute("UPDATE files SET stamp=NULL, prefix=''")
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('parserVersion', '3')")
+        # Derived indexes are backfilled once, without reparsing transcripts or changing identity.
+        if self.meta("aggregateVersion") != "1":
+            self.db.executescript("""
+                CREATE INDEX IF NOT EXISTS events_month ON events (substr(json_extract(payload, '$.day'), 1, 7));
+                CREATE TABLE IF NOT EXISTS event_links (
+                    event TEXT, kind TEXT, target TEXT, month TEXT,
+                    PRIMARY KEY(event, kind, target));
+                CREATE INDEX IF NOT EXISTS links_target ON event_links (kind, target);
+                CREATE INDEX IF NOT EXISTS links_month ON event_links (month, kind, target);
+                CREATE TABLE IF NOT EXISTS session_references (event TEXT, path TEXT, PRIMARY KEY(event, path));
+                CREATE TABLE IF NOT EXISTS dirty_months (month TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS unindexed_events (event TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS changed_sessions (path TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS summary_paths (
+                    event TEXT, summary TEXT, path TEXT, PRIMARY KEY(event, summary, path));
+                CREATE INDEX IF NOT EXISTS summary_path ON summary_paths (path, summary);
+                CREATE TRIGGER IF NOT EXISTS events_inserted AFTER INSERT ON events BEGIN
+                    INSERT OR IGNORE INTO unindexed_events VALUES (new.id);
+                END;
+                CREATE TRIGGER IF NOT EXISTS events_updated AFTER UPDATE ON events BEGIN
+                    INSERT OR IGNORE INTO unindexed_events VALUES (new.id);
+                END;
+                CREATE TRIGGER IF NOT EXISTS events_deleted AFTER DELETE ON events BEGIN
+                    INSERT OR IGNORE INTO unindexed_events VALUES (old.id);
+                END;
+                CREATE TRIGGER IF NOT EXISTS session_inserted BEFORE INSERT ON files
+                    WHEN (new.offset > 0) != coalesce((SELECT offset > 0 FROM files WHERE path=new.path), 0) BEGIN
+                    INSERT OR IGNORE INTO changed_sessions VALUES (new.path);
+                END;
+                CREATE TRIGGER IF NOT EXISTS session_presence_changed AFTER UPDATE ON files
+                    WHEN (old.offset > 0) != (new.offset > 0) BEGIN
+                    INSERT OR IGNORE INTO changed_sessions VALUES (new.path);
+                END;
+            """)
+            self.rebuild_indexes()
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('aggregateVersion', '1')")
         self.db.commit()
         self.installation = self.meta("installation")
         self.mapping = json.loads(self.meta("mapping") or '{}')
@@ -134,17 +170,73 @@ class Collector:
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return row[0] if row else None
 
+    def rebuild_indexes(self):
+        # Older collectors can still write this DB during a rollback. Triggers retain evidence
+        # of those writes until a current collector rebuilds its derived state under the lock.
+        self.db.execute("DELETE FROM event_links")
+        for kind, field in (("call", "calls"), ("result", "results"), ("summary", "summaries")):
+            self.db.execute("""INSERT OR IGNORE INTO event_links
+                SELECT events.id, ?, json_extract(item.value, '$.id'),
+                    substr(json_extract(payload, '$.day'), 1, 7)
+                FROM events, json_each(payload, ?) AS item""", (kind, '$.' + field))
+        self.db.execute("DELETE FROM summary_paths")
+        for field in ("refs", "directories"):
+            self.db.execute("""INSERT OR IGNORE INTO summary_paths
+                SELECT events.id, json_extract(summary.value, '$.id'), path.value
+                FROM events, json_each(payload, '$.summaries') AS summary,
+                    json_each(summary.value, ?) AS path""", ('$.' + field,))
+        self.db.execute("DELETE FROM session_references")
+        self.db.execute("""INSERT OR IGNORE INTO session_references
+            SELECT events.id, item.value FROM events, json_each(payload, '$.references') AS item""")
+        self.db.execute("INSERT OR IGNORE INTO dirty_months SELECT month FROM periods")
+        self.db.execute("""INSERT OR IGNORE INTO dirty_months
+            SELECT DISTINCT substr(json_extract(payload, '$.day'), 1, 7) FROM events""")
+        self.db.execute("DELETE FROM unindexed_events")
+
+    def invalidate_sessions(self):
+        # File presence changes only affect summaries that name that file or its directory.
+        # Keep the journal in SQLite so older collectors' file-only discoveries are caught too.
+        for path, in self.db.execute("SELECT path FROM changed_sessions").fetchall():
+            self.db.execute("""INSERT OR IGNORE INTO dirty_months
+                SELECT month FROM event_links WHERE kind='summary' AND target IN (
+                    SELECT summary FROM summary_paths WHERE path IN (?, ?))""", (path, str(Path(path).parent)))
+        self.db.execute("DELETE FROM changed_sessions")
+
     def put(self, key, payload):
         old = self.db.execute("SELECT payload FROM events WHERE id=?", (key,)).fetchone()
+        previous = json.loads(old[0]) if old else {}
         if old and payload.get("summaries"):
-            previous = json.loads(old[0])
             payload["references"] = sorted(set(payload["references"] + previous.get("references", [])))
             for current in payload["summaries"]:
                 for prior in previous.get("summaries", []):
                     if current["id"] == prior["id"]:
                         for field in ("refs", "directories"):
                             current[field] = sorted(set(current[field] + prior.get(field, [])))
-        self.db.execute("INSERT OR REPLACE INTO events VALUES (?, ?)", (key, packed(payload)))
+        encoded = packed(payload)
+        if old and old[0] == encoded:
+            return
+        # A late result changes the attempt's month; a new receipt can supersede an old summary.
+        for source in (previous, payload):
+            if source:
+                self.db.execute("INSERT OR IGNORE INTO dirty_months VALUES (?)", (source["day"][:7],))
+            for kind, field in (("call", "results"), ("summary", "summaries")):
+                for item in source.get(field, []):
+                    self.db.execute("""INSERT OR IGNORE INTO dirty_months
+                        SELECT month FROM event_links WHERE kind=? AND target=?""", (kind, item["id"]))
+        month = payload["day"][:7]
+        self.db.execute("INSERT OR REPLACE INTO events VALUES (?, ?)", (key, encoded))
+        self.db.execute("DELETE FROM event_links WHERE event=?", (key,))
+        self.db.executemany("INSERT OR IGNORE INTO event_links VALUES (?, ?, ?, ?)", (
+            (key, kind, item["id"], month) for kind, field in
+            (("call", "calls"), ("result", "results"), ("summary", "summaries")) for item in payload.get(field, [])))
+        self.db.execute("DELETE FROM summary_paths WHERE event=?", (key,))
+        self.db.executemany("INSERT OR IGNORE INTO summary_paths VALUES (?, ?, ?)", (
+            (key, item["id"], path) for item in payload.get("summaries", [])
+            for field in ("refs", "directories") for path in item.get(field, [])))
+        self.db.execute("DELETE FROM session_references WHERE event=?", (key,))
+        self.db.executemany("INSERT OR IGNORE INTO session_references VALUES (?, ?)",
+                            ((key, path) for path in payload.get("references", [])))
+        self.db.execute("DELETE FROM unindexed_events WHERE event=?", (key,))
 
     def resource_mapping(self, path):
         raw = load(path)
@@ -201,8 +293,7 @@ class Collector:
                 dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "git", "npm", "extensions")]
                 pending.extend(Path(root) / name for name in files if name.endswith(".jsonl"))
         # Revisit previously referenced child sessions even if their parent is unchanged.
-        for payload, in self.db.execute("SELECT payload FROM events"):
-            pending += [Path(p) for p in json.loads(payload).get("references", [])]
+        pending.extend(Path(path) for path, in self.db.execute("SELECT DISTINCT path FROM session_references"))
         visited = set()
         while pending:
             path = pending.pop().resolve()
@@ -348,7 +439,24 @@ class Collector:
         return payload if any(payload[k] for k in ("usage", "calls", "results", "summaries", "references")) else None
 
     def aggregate(self):
-        events = [json.loads(row[0]) for row in self.db.execute("SELECT payload FROM events ORDER BY id")]
+        # Only dirty months need their full accounting records. Indexed links bring in cross-month
+        # results and receipts, preserving the original global (day, time, event ID) precedence.
+        dirty = {month for month, in self.db.execute("SELECT month FROM dirty_months")}
+        if not dirty:
+            return self.periods()
+        # Unary + removes the column affinity: SQLite can then use the expression index
+        # without converting the indexed values for the TEXT-affinity subquery.
+        selected = dict(self.db.execute("""SELECT id,payload FROM events
+            WHERE substr(json_extract(payload, '$.day'), 1, 7) IN (SELECT +month FROM dirty_months)"""))
+        dependencies = self.db.execute("""SELECT id,payload FROM events WHERE id IN (
+            SELECT event FROM event_links WHERE kind='result' AND target IN (
+                SELECT target FROM event_links WHERE month IN (SELECT month FROM dirty_months) AND kind='call')
+            UNION
+            SELECT event FROM event_links WHERE kind='summary' AND target IN (
+                SELECT target FROM event_links WHERE month IN (SELECT month FROM dirty_months) AND kind='summary'))""")
+        combined = {**selected, **dict(dependencies)}
+        events = [json.loads(payload) for _, payload in sorted(combined.items())]
+        del selected, combined
         events.sort(key=lambda e: (e["day"], e.get("time", 0)))
         sessions = {row[0] for row in self.db.execute("SELECT path FROM files WHERE offset > 0")}
         directories = defaultdict(list)
@@ -378,6 +486,8 @@ class Collector:
                 target["cost"][field] += item["tokens"]["cost"][field]
 
         for event in events:
+            if event["day"][:7] not in dirty:
+                continue
             b = bucket(event["day"])
             for item in event.get("usage", []):
                 model(b, item)
@@ -412,17 +522,25 @@ class Collector:
                 "bucket": "daily-UTC", "days": {}})["days"][date] = b
         for month, body in months.items():
             self.db.execute("INSERT OR REPLACE INTO periods VALUES (?, ?)", (month, packed(body)))
-        return months
+        self.db.execute("DELETE FROM dirty_months")
+        return self.periods()
+
+    def periods(self):
+        return {month: json.loads(body) for month, body in self.db.execute("SELECT month,body FROM periods ORDER BY month")}
 
     def collect(self, inventory=None):
         # Serialize scanners and senders, including the upload/ack transition.
         self.db.execute("BEGIN IMMEDIATE")
         try:
+            if self.db.execute("SELECT 1 FROM unindexed_events LIMIT 1").fetchone():
+                self.rebuild_indexes()
+            self.invalidate_sessions()
             if inventory is None and (self.agent / "vibes-inventory.json").is_file():
                 inventory = self.agent / "vibes-inventory.json"
             if inventory:
                 self.resource_mapping(inventory)
             self.scan()
+            self.invalidate_sessions()
             result = self.aggregate()
             self.db.commit()
             return result

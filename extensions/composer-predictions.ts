@@ -2,11 +2,12 @@
 import { CustomEditor, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, renderFakeCursor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { feature } from "../lib/feature.ts";
+import { beginSideCall } from "../lib/side-call.ts";
 
 type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
 
 // # agent-default (not a user rule): 2026-12-12. Keep speculative requests short and independent of tool volume.
-const limits = { messages: 8, charsPerMessage: 2400, maxTokens: 512, timeoutMs: 15_000 };
+const limits = { messages: 8, charsPerMessage: 2400, timeoutMs: 15_000 };
 
 const preference = "composer-predictions-enabled";
 const emptyCursor = CURSOR_MARKER + renderFakeCursor(" ");
@@ -43,16 +44,27 @@ function parsePrediction(text: string): string | undefined {
 
 export default feature(import.meta.url, pi => {
 	let enabled = true; // # agent-default (not a user rule): 2026-12-12
-	let interactive = false;
+	// Whether the latest message to start or join the run came from the human.
+	let human = false;
 	let request: AbortController | undefined;
+	let branch = 0;
 	// The suggestion belongs to the reply. Editing or opening a menu only hides it.
 	let suggestion: string | undefined;
+	let call: ReturnType<typeof beginSideCall> | undefined;
+	let seen = false;
 	let redraw: (() => void) | undefined;
+
+	// Record one outcome per suggestion. A suggestion that was never on screen was not ignored.
+	function settle(outcome: "accepted" | "dismissed" | "ignored") {
+		if (outcome !== "ignored" || seen) call?.outcome(outcome);
+		call = undefined;
+	}
 
 	function clear() {
 		request?.abort();
 		request = undefined;
 		if (!suggestion) return;
+		settle("ignored");
 		suggestion = undefined;
 		redraw?.();
 	}
@@ -91,7 +103,7 @@ export default feature(import.meta.url, pi => {
 				const preview = ctx.ui.theme.fg("dim", truncateToWidth(suggestion, available, "…")) + ctx.ui.theme.fg("muted", hint);
 				const result = [...lines];
 				result[row] = line.slice(0, start) + preview + line.slice(start + visibleWidth(preview));
-				shown = true;
+				shown = seen = true;
 				return result;
 			};
 			editor.handleInput = data => {
@@ -99,9 +111,11 @@ export default feature(import.meta.url, pi => {
 				if (draft && keys.matches(data, "tui.input.tab")) {
 					if (editor.insertTextAtCursor) editor.insertTextAtCursor(draft);
 					else editor.setText(draft);
+					settle("accepted");
 					return;
 				}
 				if (draft && keys.matches(data, "app.interrupt")) {
+					settle("dismissed");
 					clear();
 					return;
 				}
@@ -114,30 +128,43 @@ export default feature(import.meta.url, pi => {
 	});
 
 	async function predict(ctx: ExtensionContext, signal: AbortSignal) {
+		// A message sent from agent_settled, such as pi-queue-steer's next queued row, starts after every
+		// handler returns. Its input event aborts this request before it reaches the model.
+		await new Promise(resolve => setImmediate(resolve));
 		const model = ctx.model;
-		if (!model || !ctx.isIdle() || ctx.hasPendingMessages() || ctx.ui.getEditorText()) return;
+		if (signal.aborted || !model || !ctx.isIdle() || ctx.hasPendingMessages() || ctx.ui.getEditorText()) return;
 		const messages = dialogue(ctx);
 		if (!messages) return;
-		// One independent completion. Do not share the main provider's conversation handle or start an agent turn.
+		const origin = branch;
+		const sideCall = beginSideCall(pi, ctx, "composer_prediction");
+		// Omit the session ID so this request cannot continue the main conversation.
 		const answer = await ctx.modelRegistry.streamSimple(model, {
 			messages: [{ role: "user", content: `${instructions}\n\nDialogue:\n${JSON.stringify(messages)}`, timestamp: Date.now() }],
-		}, { signal, disableContinuation: true, maxTokens: limits.maxTokens }).result();
-		// Lifecycle events invalidate the request, not getLeafId(): usage records can move the leaf while idle.
-		if (signal.aborted) return;
-		pi.appendUsage({ kind: "composer_prediction", provider: answer.provider, model: answer.model, usage: answer.usage });
-		if (answer.stopReason !== "stop" || !ctx.isIdle() || ctx.hasPendingMessages()) return;
+		}, { signal, cacheRetention: "none" }).result();
+		// A cancelled request can still report usage. Keep it on the originating branch, but never display it.
+		if (origin !== branch) return;
+		sideCall.finish(answer);
+		if (signal.aborted || answer.stopReason !== "stop" || !ctx.isIdle() || ctx.hasPendingMessages()) return;
 		suggestion = parsePrediction(answer.content.filter(part => part.type === "text").map(part => part.text).join(""));
-		if (suggestion) redraw?.();
+		if (!suggestion) return;
+		call = sideCall;
+		seen = false;
+		redraw?.();
 	}
 
 	pi.on("input", event => {
 		clear();
-		interactive = event.source === "interactive";
+		human = event.source === "interactive";
+	});
+	// Vibes loads Composer first. Queue Steer reports the row's original sender
+	// during the same input event, after Pi has labelled the replay as extension input.
+	pi.events.on("pi-queue-steer:delivery", data => {
+		human = !!data && typeof data === "object" && "source" in data && data.source === "interactive";
 	});
 	pi.on("agent_start", clear);
 	pi.on("agent_settled", (event, ctx) => {
-		const eligible = interactive && enabled && !event.aborted && ctx.mode === "tui";
-		interactive = false;
+		const eligible = human && enabled && !event.aborted && ctx.mode === "tui";
+		human = false;
 		if (!eligible) return;
 		const controller = new AbortController();
 		request = controller;
@@ -146,10 +173,10 @@ export default feature(import.meta.url, pi => {
 			// Missing or malformed suggestions must never interrupt normal editing.
 		}).finally(() => { if (request === controller) request = undefined; });
 	});
-	pi.on("session_before_tree", clear);
+	pi.on("session_before_tree", () => { branch++; clear(); });
 	pi.on("session_before_compact", clear);
 	pi.on("model_select", clear);
-	pi.on("session_shutdown", () => { redraw = undefined; clear(); });
+	pi.on("session_shutdown", () => { branch++; redraw = undefined; clear(); });
 	pi.registerCommand("predictions", {
 		description: "Turn next-message suggestions on or off for this session",
 		handler: async (args, ctx) => {

@@ -1,6 +1,5 @@
 import SwiftUI
 
-// Only report what can be checked locally. A binary on disk is not a working login or a privacy grant.
 struct Prerequisite: Identifiable {
     let id: String
     let found: Bool
@@ -10,65 +9,85 @@ struct Prerequisite: Identifiable {
     }
 }
 
+enum HelperState: Decodable, Equatable {
+    case unavailable, notBuilt, installed(path: String)
+
+    var app: URL? {
+        guard case .installed(let path) = self else { return nil }
+        return URL(filePath: path)
+    }
+}
+
+struct HelperChecks: Decodable, Equatable {
+    let uiHarness, piComputerUse: HelperState
+}
+
 struct Capability {
     let prompt: String
     let example: String
     let instructions: String
     var prerequisites: [Prerequisite] = []
     var permissions: [PrivacyPane] = []
-    var app: URL?
+    var helper: HelperState?
     var command: String?
+    var keys: [(String, String)] = []
 }
 
-struct LocalTools {
-    let path: [String]
-    let apps: [String: URL]
-    let checkedHelpers: Set<String>
+struct LocalTools: Equatable {
+    private let binaries: Set<String>
+    private let apps: Set<String>
+    private let helpers: HelperChecks
 
-    init(_ installation: Installation, helpers: [String: String]?) {
-        path = (installation.environment["PATH"] ?? "").components(separatedBy: ":")
-        var found = (helpers ?? [:]).compactMapValues { $0.isEmpty ? nil : URL(filePath: $0) }
+    init(_ installation: Installation, helpers: HelperChecks) {
+        self.helpers = helpers
+        let path = (installation.environment["PATH"] ?? "").components(separatedBy: ":")
+        binaries = Set(["go", "claude", "ffmpeg", "surf", "amp", "tmux"].filter { binary in
+            path.contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(binary)") }
+        })
+        var found = Set<String>()
         let folders = [URL(filePath: "/Applications"), FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications")]
         for folder in folders {
             for name in ["ChatGPT", "Codex", "Google Chrome"] {
                 let app = folder.appending(path: "\(name).app")
                 guard let bundle = Bundle(url: app) else { continue }
-                if bundle.bundleIdentifier == "com.openai.codex" && found["computer-use"] == nil { found["computer-use"] = app }
-                if name == "Google Chrome" { found["chrome"] = app }
+                if bundle.bundleIdentifier == "com.openai.codex" { found.insert("computer-use") }
+                if name == "Google Chrome" { found.insert("chrome") }
             }
         }
         apps = found
-        checkedHelpers = Set((helpers ?? [:]).keys)
     }
 
-    func installed(_ binary: String) -> Bool {
-        path.contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(binary)") }
-    }
+    func installed(_ binary: String) -> Bool { binaries.contains(binary) }
 
     func details(_ id: String, piComputerEnabled: Bool) -> Capability {
-        let chrome = Prerequisite("Google Chrome", apps["chrome"] != nil, "Chrome")
+        let chrome = Prerequisite("Google Chrome", apps.contains("chrome"), "Chrome")
         let screen: [PrivacyPane] = [.accessibility, .screen]
         switch id {
         case "ui-harness":
-            var needs = [chrome]
-            if apps[id] == nil && !installed("go") { needs.append(Prerequisite("Go for the first build", false, "Go")) }
-            needs.append(Prerequisite("UI Harness Mac Tools", apps[id] != nil, "Harness"))
+            let helper = helpers.uiHarness
+            var needs: [Prerequisite] = []
+            if helper != .unavailable {
+                needs.append(chrome)
+                if helper == .notBuilt && !installed("go") { needs.append(Prerequisite("Go for the first build", false, "Go")) }
+                needs.append(Prerequisite("UI Harness Mac Tools", helper.app != nil, "Harness"))
+            }
             return Capability(prompt: "Compare the bookings in my open Chrome tab with my calendar.",
                 example: "I’ll read the signed-in page, then check the dates in Calendar.",
                 instructions: "After both permissions are on, run /reload and /ui-harness-setup in Pi to finish connecting Chrome.",
-                prerequisites: needs, permissions: screen, app: apps[id], command: "/ui-harness-setup")
+                prerequisites: needs, permissions: screen, helper: helper, command: "/ui-harness-setup")
         case "pi-computer-use":
+            let helper = helpers.piComputerUse
             return Capability(prompt: "Arrange my notes beside the spreadsheet.", example: "Move the two Mac windows.",
-                instructions: "Build the helper, review both permissions, then run /reload and /computer-use in Pi.",
-                prerequisites: [Prerequisite("Pi Computer Use helper", apps[id] != nil, "PiDesktop")],
-                permissions: screen, app: apps[id], command: "/computer-use")
+                instructions: "Once the helper is installed, review both permissions, then run /reload and /computer-use in Pi.",
+                prerequisites: helper == .unavailable ? [] : [Prerequisite("Pi Computer Use helper", helper.app != nil, "PiDesktop")],
+                permissions: screen, helper: helper, command: "/computer-use")
         case "computer-use":
             return Capability(prompt: "Check this spreadsheet in Excel.", example: "Inspect the open workbook.",
                 instructions: "Open ChatGPT for Work and sign in. Run /computer-use-status in Pi and follow the permission prompts for the app macOS names.",
-                prerequisites: [Prerequisite("ChatGPT for Work", apps[id] != nil, "ChatGPT")], permissions: screen, command: "/computer-use-status")
+                prerequisites: [Prerequisite("ChatGPT for Work", apps.contains(id), "ChatGPT")], permissions: screen, command: "/computer-use-status")
         case "pi-computer-use-mcp":
             return Capability(prompt: "Use the Mac from Claude Code.", example: "Connect to Pi Computer Use.",
-                instructions: "Experimental. Finish Pi Computer Use setup and enable Share skills in Skills & Prompts. Run a Vibes update to share the tool with Claude Code.",
+                instructions: "Experimental. Finish Pi Computer Use setup and enable Shared skills in Skills & Prompts. Run a Vibes update to share the tool with Claude Code.",
                 prerequisites: [Prerequisite("Pi Computer Use switched on", piComputerEnabled), Prerequisite("Claude Code", installed("claude"), "Claude")])
         case "voice":
             return Capability(prompt: "Remind me to send the notes. Actually, make that tomorrow.",
@@ -86,10 +105,48 @@ struct LocalTools {
             return Capability(prompt: "Check this page at mobile width.", example: "Open a separate browser.", instructions: "Pi installs Chrome for Testing on first use. No personal Chrome profile is needed.")
         case "amp-orbs":
             return Capability(prompt: "Start an orb to review these changes.", example: "Run a remote Amp thread.", instructions: "Run amp login in Terminal, then /reload in Pi.", prerequisites: [Prerequisite("Amp CLI", installed("amp"), "Amp")], command: "amp login")
-        case "codex-provider":
-            return Capability(prompt: "Listen to this recording. Where did the customer hesitate?",
-                example: "On GPT-6.3 Astra, Pi can hear pauses and tone as well as words.",
-                instructions: "Sign in with OpenAI Codex. Select GPT-6.3 Astra for audio or /persistent. Persistent mode can use much more quota.", command: "/codex-provider usage")
+        case "queue-steer":
+            return Capability(prompt: "/compact   ⌥ Return", example: "Pi finishes the run, compacts the chat, then delivers the next follow-up.",
+                instructions: "Pi already lets you steer with Return and send a follow-up with Option + Return. This adds two editable lists. You can also queue prompts, skills, /compact and /reload. Other extension commands can block the queue.",
+                keys: [("⌥ ↑ / ↓", "Select a message and edit it"), ("⌥ T", "Move it between lists"), ("⌥ X", "Mark it for removal"), ("Return / Esc", "Save or cancel edits")])
+        case "you-should-know":
+            return Capability(prompt: "The two reports use different dates.", example: "Open the note to see the source lines. Ask Pi to check the dates or dismiss the note.",
+                instructions: "Use /ysk to open the first note. Pick Explain for more context or Ask agent to send the evidence to Pi. Run /ysk status to check how often it has looked.", command: "/ysk")
+        case "wut":
+            return Capability(prompt: "/wut", example: "Pi has compared both drafts and is checking which figures changed.",
+                instructions: "The automatic check nudges Pi if it repeats itself and can interrupt a tool that looks stuck after 10 minutes. Use /wut auto off to stop these checks without losing the summary.", command: "/wut")
+        case "subagents":
+            return Capability(prompt: "Ask the oracle to review this change while you run the tests.", example: "A second model reviews the change independently. Pi gets the result when it’s ready.",
+                instructions: "Ask for a worker to carry out a separate task using the main model, or the oracle for a second opinion. Both run in the background and use model quota. Ask Pi to show the current runs.", command: "/subagents")
+        case "read-agent-instructions":
+            return Capability(prompt: "Read the billing tests.", example: "Pi reads the tests and picks up the billing folder’s AGENTS.md in the same step.",
+                instructions: "Put rules that only apply to one folder in its AGENTS.md. Pi looks up the directory tree for instructions when it reads a file. It can also pick up CLAUDE.md if there’s no agent instruction file there.")
+        case "wake":
+            return Capability(prompt: "When the export finishes, check the row count.", example: "Pi waits for the process to exit, then resumes this session to check the file.",
+                instructions: "Keep Pi running. Ask for a delay, a time, a process or a file to watch. Use /wakes to see pending wake-ups and /wakes cancel followed by the ID to cancel one.", command: "/wakes")
+        case "goal":
+            return Capability(prompt: "/goal Fix the failing tests and verify the full suite passes.", example: "Pi checks the result against the objective before it marks the goal complete.",
+                instructions: "Set the objective with /goal followed by the task. Use /goal on its own to check progress, /goal pause to stop and /goal resume to continue after a pause or a blocker.", command: "/goal")
+        case "continue-shortcut":
+            return Capability(prompt: "Continue the current task.", example: "Pi receives “continue” as your next message.",
+                instructions: "Press Control + Shift + Return in Pi to send the message.", keys: [("⌃ ⇧ Return", "Send continue")])
+        case "files-widget":
+            return Capability(prompt: "/readfiles", example: "Browse files and changes without leaving Pi.",
+                instructions: "Add a folder path to choose where to start. Use j and k to navigate and Return to view a file.", command: "/readfiles")
+        case "code-actions":
+            return Capability(prompt: "/code", example: "Search the snippets Pi mentioned, then copy one or insert it into your draft.",
+                instructions: "Type to filter the list. Use /code blocks if you only want whole code blocks.", command: "/code",
+                keys: [("↑ / ↓", "Select a snippet"), ("Return", "Copy it"), ("→", "Insert it into the editor")])
+        case "raw-paste":
+            return Capability(prompt: "/paste", example: "Paste a long report, remove the lines you don’t need, then send it.",
+                instructions: "Run the command before pasting. It applies to one paste only. The next one uses Pi’s usual compact display.", command: "/paste")
+        case "open":
+            return Capability(prompt: "/open notes.md", example: "macOS opens notes.md in your usual app for Markdown.",
+                instructions: "Run /open on its own for the last path in this session. Add a path to choose another file or open a folder in Finder.", command: "/open")
+        case "usage":
+            return Capability(prompt: "/usage", example: "Compare recent sessions, then switch to the table for a breakdown by model.",
+                instructions: "The dashboard reads local Pi sessions. Costs are based on the usage recorded in those sessions, not your subscription bill.", command: "/usage",
+                keys: [("v", "Cycle through graphs, table and insights")])
         case "extending-pi":
             return Capability(prompt: "Add a shortcut for my daily report.", example: "Pi checks how to add a shortcut without changing Pi itself.",
                 instructions: "Ask Pi to customise its setup. This skill helps it choose between a setting, a skill and an extension.")
@@ -97,7 +154,7 @@ struct LocalTools {
             return Capability(prompt: "Use the same writing skill in Pi and Claude Code.", example: "Both agents can follow the same instructions.",
                 instructions: "This controls skill sharing, not an individual skill. Run a Vibes update to sync the folders.")
         case "claude-artifacts":
-            return Capability(prompt: "Turn these notes into five slides for our team.", example: "Pi builds a deck in Claude and returns a link you can share.", instructions: "Enable Claude Code in Models. Sign in with claude auth login in Terminal, then check /claude-code-status in Pi.", prerequisites: [Prerequisite("Claude Code", installed("claude"), "Claude")], command: "claude auth login")
+            return Capability(prompt: "Turn these notes into five slides for our team.", example: "Pi builds a deck in Claude and returns a link you can share.", instructions: "Enable Claude Code in Scoped models. Sign in with claude auth login in Terminal, then check /claude-code-status in Pi.", prerequisites: [Prerequisite("Claude Code", installed("claude"), "Claude")], command: "claude auth login")
         case "tmux":
             return Capability(prompt: "Start this build and check on it later.", example: "Pi can return to the same terminal to read the output.", instructions: "Vibes needs tmux for startup checks, even if you turn off this skill.", prerequisites: [Prerequisite("tmux", installed("tmux"), "Tmux")])
         case "imagegen":
@@ -110,25 +167,6 @@ struct LocalTools {
             return Capability(prompt: "What changed in the latest macOS release? Link the sources.", example: "Pi searches for release notes, reads the relevant pages and cites them.", instructions: "Ask a question that needs current information. Pi can turn on search when needed.")
         default:
             preconditionFailure("No capability for \(id)")
-        }
-    }
-}
-
-extension Page {
-    var sections: [(String, [String])] {
-        switch self {
-        case .capabilities: [
-            ("Browser and desktop", ["ui-harness", "browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"]),
-            ("Voice", ["voice", "realtime-voice"]),
-            ("Research and creation", ["web-access", "imagegen", "claude-artifacts"]),
-            ("Agents and automation", ["amp-orbs", "codex-provider"]),
-            ("Email", ["send-approval"])
-        ]
-        case .skills: [
-            ("Bundled skills", ["radius-api", "tmux", "extending-pi"]),
-            ("Sharing", ["agent-skills"])
-        ]
-        default: []
         }
     }
 }
@@ -148,186 +186,162 @@ extension Feature {
         case "imagegen": "Create and edit images"
         case "claude-artifacts": "Make slides and artifacts"
         case "amp-orbs": "Run cloud agents in Amp"
-        case "codex-provider": "Extend Codex"
+        case "files-widget": "/readfiles"
+        case "code-actions": "/code"
+        case "raw-paste": "/paste"
+        case "open": "/open"
+        case "usage": "/usage"
         case "send-approval": "Approve before sending"
-        default: description.0
+        default: description.title
         }
     }
 }
 
-struct Capabilities: View {
-    @EnvironmentObject var setup: Setup
-    @FocusState private var listFocused: Bool
-    @FocusState private var detailFocused: Bool
-    private var selected: String? {
-        get { setup.selections[.capabilities] }
-        nonmutating set { setup.selections[.capabilities] = newValue }
-    }
-    @State private var tools: LocalTools?
-    @State private var pending: Prerequisite?
-    @State private var copied: String?
-    @State private var launched: String?
-    @State private var revision = 0
-
-    private var current: Feature? {
-        if let selected, let feature = setup.feature(selected) { return feature }
-        let items = Page.capabilities.ids.compactMap { setup.feature($0) }
-        return items.first { $0.enabled && ["ui-harness", "pi-computer-use", "computer-use"].contains($0.id) } ?? items.first
-    }
-    private func details(_ feature: Feature, _ tools: LocalTools) -> Capability {
-        tools.details(feature.id, piComputerEnabled: setup.feature("pi-computer-use")?.enabled == true)
-    }
+struct FeatureDetail: View {
+    let item: Feature
+    let detailFocused: FocusState<Bool>.Binding
+    @Environment(Setup.self) private var setup
+    @State private var prerequisite = PrerequisiteState.idle
+    @State private var installClaude = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Page.capabilities.sections, id: \.0) { section in
-                        HStack {
-                            Text(section.0.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.1)
-                                .foregroundStyle(Color.action).fixedSize()
-                            Rule().frame(height: 1)
-                        }.padding(.leading, 9).padding(.top, 12).padding(.bottom, 4)
-                        ForEach(section.1, id: \.self) { id in
-                            if let item = setup.feature(id) {
-                                Button { selected = id; listFocused = true } label: {
-                                    HStack {
-                                        Text(item.action).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(current?.id == id ? Color.heading : Color.bodyText)
-                                        Spacer()
-                                        if let tools, item.enabled && details(item, tools).prerequisites.contains(where: { !$0.found }) {
-                                            Image(systemName: "arrow.down.circle").help("Review prerequisites")
-                                        }
-                                        Circle().fill(item.enabled ? Color.action : Color.muted.opacity(0.2)).frame(width: 6, height: 6)
-                                    }.padding(.horizontal, 10).frame(height: 30).contentShape(Rectangle())
-                                }.buttonStyle(NavigationStyle(selected: current?.id == id))
-                                    .accessibilityValue(item.enabled ? "On" : "Off")
-                                    .keyOutline(listFocused && current?.id == id).id(id)
+        DetailPane(title: item.action, feature: item, metadata: item.metadata,
+                   summary: item.description.summary, switchFocus: detailFocused) {
+            if let info = setup.guide(for: item) {
+                FeatureGuide(item: item, info: info, prerequisite: $prerequisite)
+            } else if item.hasGuide {
+                ProgressView()
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Preference").sectionTitle()
+                    ChoiceBar(choices: [Feature.Choice.default, .on, .off], selection: item.choice,
+                              title: { $0 == .default ? "Vibes default" : $0 == .on ? "Always on" : "Always off" }) {
+                        setup.set(item, $0)
+                    }.disabled(setup.checking)
+                    Text("Follow the Vibes default or keep your own choice when the default changes.")
+                        .foregroundStyle(Color.bodyText)
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).panel()
+                if setup.page != .models, item.group == .appearance || item.group == .models {
+                    Button { setup.browser.openFeature(item) } label: {
+                        Label("Open " + item.group.rawValue, systemImage: item.group.icon)
+                    }.buttonStyle(KeyButton())
+                } else if setup.page == .models, item.id == "codex-provider" {
+                    Text("Sign in with /login openai-codex. Persistent mode can use much more quota.")
+                        .foregroundStyle(Color.bodyText)
+                } else if setup.page == .models, item.id == "claude-code", item.enabled {
+                    if setup.tools?.installed("claude") == false {
+                        Button("Install Claude Code…") { installClaude = true }.buttonStyle(KeyButton())
+                            .alert("Install Claude Code in Terminal?", isPresented: $installClaude) {
+                                Button("Cancel", role: .cancel) {}
+                                Button("Install") { setup.open("Claude") }
                             }
-                        }
+                    } else {
+                        Text("Check your subscription with /claude-code-status.").foregroundStyle(Color.bodyText)
                     }
                 }
-            }.frame(width: 224)
-                .followSelection(current?.id)
-                .rowKeys(focus: $listFocused, ids: Page.capabilities.ids.filter { setup.feature($0) != nil },
-                         current: current?.id, select: { selected = $0 },
-                         activate: { _ in detailFocused = true }, toggle: setup.toggle)
-            Divider()
-            if let problem = setup.problem { Text(problem).textSelection(.enabled) }
-            else if let feature = current, let tools {
-                ScrollView { detail(feature, details(feature, tools), tools).padding(.trailing, 6) }.followControls().id(feature.id)
-            } else { ProgressView() }
+            }
         }
-        .onKeyPress(.escape) { listFocused = true; return .handled }
-        .onChange(of: current?.id, initial: true) { _, id in
-            if selected == nil { selected = id }
-        }
-        .task(id: revision) {
-            let url = Bundle.main.resourceURL!.appending(path: "requirements.mjs")
-            let install = setup.installation
-            let data = try? await install.run(["node", url.path, install.root.path])
-            let helpers = data.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
-            if !Task.isCancelled { tools = LocalTools(install, helpers: helpers) }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in revision += 1 }
-        .alert("Install in Terminal?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { item in
+        .alert("Install in Terminal?", isPresented: Binding(
+            get: { prerequisite.confirmation != nil },
+            set: { if !$0 { prerequisite.dismiss() } }
+        ), presenting: prerequisite.confirmation) { item in
             Button("Cancel", role: .cancel) {}
-            Button("Install") { if let command = item.installer { launched = item.id; setup.open(command) } }
+            Button("Install") { prerequisite.launch(item, open: setup.open) }
         } message: { item in
             Text(item.installer == "ChatGPT" ? "The Vibes updater may quit and replace the older ChatGPT app. Save your work first." : "Install \(item.id) on this Mac. Follow the prompts in Terminal, then return here to recheck.")
         }
     }
+}
 
-    private func example(_ item: Feature, _ info: Capability) -> some View {
+private struct FeatureGuide: View {
+    @Environment(Setup.self) private var setup
+    let item: Feature
+    let info: Capability
+    @Binding var prerequisite: PrerequisiteState
+
+    var body: some View {
+        if item.id == "ui-harness" {
+            Label("Use Browser for a separate profile. Your signed-in tabs may contain private information and session data.", systemImage: "person.crop.circle")
+                .foregroundStyle(Color.bodyText).font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
         let live = item.id == "realtime-voice"
         let dictation = item.id == "voice"
-        return VStack(alignment: .leading, spacing: 9) {
+        ExamplePanel {
             if live || dictation {
                 Label(live ? "⌃ ⌥ Space   Start a conversation" : "⌃ ⌥ Z   Start dictating", systemImage: live ? "waveform" : "mic")
                     .font(.callout.weight(.semibold)).foregroundStyle(Color.action)
             }
-            Label(info.prompt, systemImage: "person.fill").foregroundStyle(Color.heading)
+            if info.prompt.hasPrefix("/") {
+                Label(info.prompt, systemImage: "terminal").font(.body.monospaced()).foregroundStyle(Color.ink)
+            } else { Label(info.prompt, systemImage: "person.fill").foregroundStyle(Color.heading) }
             Label(info.example, systemImage: live ? "speaker.wave.2.fill" : dictation ? "text.cursor" : "arrow.turn.down.right")
                 .foregroundStyle(Color.bodyText)
             if live { Label("Wait, let’s practise the opening first.", systemImage: "person.fill").foregroundStyle(Color.heading) }
-        }.font(.callout).fixedSize(horizontal: false, vertical: true).padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading).background(Color.shell, in: .rect(cornerRadius: 9))
-            .panel()
-    }
-
-    private func detail(_ item: Feature, _ info: Capability, _ tools: LocalTools) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text(item.action).font(.title2).fontWeight(.semibold).foregroundStyle(Color.heading)
-                Spacer()
-                FeatureSwitch(feature: item, keyStop: true).focused($detailFocused)
-            }
-            HStack {
-                if item.action != item.description.0 { Text(item.description.0).fontWeight(.medium) }
-                FeatureName(id: item.id)
-            }
-            Text(item.description.1).foregroundStyle(Color.bodyText).fixedSize(horizontal: false, vertical: true)
-            if item.id == "ui-harness" {
-                Label("Use Browser for a separate profile. Your signed-in tabs may contain private information and session data.", systemImage: "person.crop.circle")
-                    .foregroundStyle(Color.bodyText).font(.callout).fixedSize(horizontal: false, vertical: true)
-            }
-            example(item, info)
-            if item.replaced { Text("Off by default while UI Harness is on.").foregroundStyle(Color.action) }
-            if !info.prerequisites.isEmpty {
-                HStack {
-                    Text("On this Mac").font(.headline).foregroundStyle(Color.heading)
-                    Spacer()
-                    Button("Recheck") { revision += 1 }.buttonStyle(KeyButton()).buttonStyle(.plain).foregroundStyle(Color.muted)
-                }
-                if ["ui-harness", "pi-computer-use"].contains(item.id) && !tools.checkedHelpers.contains(item.id) {
-                    Text("Could not verify the installed helper. Check your Vibes installation.")
-                } else {
-                    ForEach(info.prerequisites) { need in
-                        HStack {
-                            Image(systemName: need.found ? "checkmark.circle.fill" : "circle").foregroundStyle(need.found ? Color.ready : Color.action)
-                            Text(need.id)
-                            Spacer()
-                            if need.found { Text(need.installer == nil ? "On" : "Installed").foregroundStyle(Color.ready) }
-                            else if let installer = need.installer {
-                                let available = item.enabled && (installer != "Claude" || setup.feature("claude-code")?.enabled == true)
-                                Button("Install…") { pending = need }.buttonStyle(KeyButton()).disabled(!available)
-                                    .help(available ? "Install in Terminal" : "Enable the feature first")
-                            }
-                        }
-                        if launched == need.id && !need.found { Text("After Terminal finishes, click Recheck.").foregroundStyle(Color.muted) }
-                    }
-                }
-            }
-            if !info.permissions.isEmpty {
-                Rule()
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Required permissions", systemImage: "lock.shield.fill").font(.headline).foregroundStyle(Color.heading)
-                    let missing = ["ui-harness", "pi-computer-use"].contains(item.id) && info.app == nil
-                    Text(missing ? "Install the helper above, then recheck to open System Settings." : "Open each pane in System Settings to review access.")
-                        .foregroundStyle(Color.bodyText).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    ForEach(info.permissions, id: \.self) { permission in
-                        Button { PrivacyGuide.show(permission, app: info.app) } label: {
-                            HStack {
-                                Image(systemName: permission.symbol).frame(width: 18)
-                                Text(permission.title)
-                                Spacer()
-                                Image(systemName: "arrow.up.forward.square")
-                            }.foregroundStyle(missing ? Color.bodyText : Color.action).contentShape(Rectangle())
-                        }.buttonStyle(KeyButton()).buttonStyle(.plain).disabled(missing)
-                    }
-                }.padding(12).background(Color.action.opacity(0.085), in: .rect(cornerRadius: 10))
-            }
-            Rule()
-            Text("How to use it").font(.headline).foregroundStyle(Color.heading)
-            Text(info.instructions).foregroundStyle(Color.bodyText).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
-            if let command = info.command {
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                    copied = command
-                } label: { Label(command, systemImage: copied == command ? "checkmark" : "doc.on.doc") }.buttonStyle(KeyButton()).help("Copy command")
-            }
-            if !item.enabled { Text("Switch on to use this capability.").foregroundStyle(Color.muted) }
-            else if setup.changed { Text("Saved. Run /reload in Pi after setup.").foregroundStyle(Color.muted) }
         }
+        ForEach(info.keys, id: \.0) { key, action in
+            HStack(spacing: 12) {
+                Text(key).font(.callout.monospaced()).foregroundStyle(Color.ink)
+                    .padding(.horizontal, 8).padding(.vertical, 3).panel().frame(minWidth: 102, alignment: .leading)
+                Text(action).font(.callout).foregroundStyle(Color.bodyText)
+            }
+        }
+        if item.replaced { Text("Off by default while UI Harness is on.").foregroundStyle(Color.action) }
+        if info.helper == .unavailable || !info.prerequisites.isEmpty {
+            HStack {
+                Text("On this Mac").sectionTitle()
+                Spacer()
+                Button("Recheck") { setup.refreshes.recheck() }.buttonStyle(KeyButton())
+            }
+            if info.helper == .unavailable {
+                Text("Could not verify the installed helper. Check your Vibes installation.")
+            } else {
+                ForEach(info.prerequisites) { need in
+                    HStack {
+                        Image(systemName: need.found ? "checkmark.circle.fill" : "circle").foregroundStyle(need.found ? Color.ready : Color.action)
+                        Text(need.id)
+                        Spacer()
+                        if need.found { Text(need.installer == nil ? "On" : "Installed").foregroundStyle(Color.ready) }
+                        else if let installer = need.installer {
+                            let available = item.enabled && (installer != "Claude" || setup.feature("claude-code")?.enabled == true)
+                            Button("Install…") { prerequisite = .confirming(need) }.buttonStyle(KeyButton()).disabled(!available)
+                                .help(available ? "Install in Terminal" : "Enable the feature first")
+                        }
+                    }
+                    if case .awaitingRecheck(let id) = prerequisite, id == need.id, !need.found {
+                        Text("After Terminal finishes, click Recheck.").foregroundStyle(Color.muted)
+                    }
+                }
+            }
+        }
+        if !info.permissions.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Required permissions", systemImage: "lock.shield.fill").sectionTitle()
+                let blocked = info.helper == .notBuilt || info.helper == .unavailable
+                Group {
+                    switch info.helper {
+                    case .unavailable: Text("Recheck the helper before opening System Settings.")
+                    case .notBuilt: Text("Install the helper above, then recheck to open System Settings.")
+                    case .installed, nil: Text("Open each pane in System Settings to review access.")
+                    }
+                }.foregroundStyle(Color.bodyText).font(.callout).fixedSize(horizontal: false, vertical: true)
+                ForEach(info.permissions, id: \.self) { permission in
+                    Button { PrivacyGuide.show(permission, app: info.helper?.app) } label: {
+                        HStack {
+                            Image(systemName: permission.symbol).frame(width: 18)
+                            Text(permission.title)
+                            Spacer()
+                            Image(systemName: "arrow.up.forward.square")
+                        }.foregroundStyle(blocked ? Color.bodyText : Color.action).contentShape(Rectangle())
+                    }.buttonStyle(KeyButton()).buttonStyle(.plain).disabled(blocked)
+                }
+            }.padding(14).panel()
+        }
+        Rule()
+        Text("How to use it").sectionTitle()
+        Text(info.instructions).foregroundStyle(Color.bodyText).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+        if let command = info.command {
+            CommandRow(command: command)
+        }
+        if !item.enabled { Text("Switch on and run /reload in Pi to use this.").foregroundStyle(Color.muted) }
     }
 }

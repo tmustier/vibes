@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Keep model, cache warming, display, compaction, subagent and web-tool settings current on each `vibes update`.
+// Keep model, thinking level, cache warming, display, compaction, subagent and web-tool settings current on each `vibes update`.
 //
 //   sync-settings.mjs <previous-templates-dir> <vibes-dir> <agent-dir>
 //
@@ -22,7 +22,6 @@ const SETTINGS_KEYS = [
 	"defaultThinkingLevel",
 	"cacheWarming",
 	"tuiMode",
-	"subagents",
 ];
 
 const [previousDir, vibesDir, agentDir] = process.argv.slice(2);
@@ -132,12 +131,29 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 }
 
 sync("settings.template.json", join(agentDir, "settings.json"), SETTINGS_KEYS);
+// Sync each setting separately so a custom model does not block new tools or roles.
+{
+	const settings = read(join(agentDir, "settings.json"));
+	const roots = [
+		...onUserRoutes(read(join(previousDir, "settings.template.json")), settings),
+		onUserRoutes(read(join(vibesDir, "settings.template.json")), settings)[0],
+	].map((root) => root.subagents ?? {});
+	const keys = (path) => [...new Set(roots.flatMap((root) => Object.keys(path.reduce((value, key) => value?.[key], root) ?? {})))];
+	const syncSection = (path, only = keys(path)) => sync("settings.template.json", join(agentDir, "settings.json"), only, ["subagents", ...path]);
+	syncSection([], keys([]).filter((key) => !["agentOverrides", "agentOverridesByProvider"].includes(key)));
+	for (const agent of keys(["agentOverrides"])) syncSection(["agentOverrides", agent]);
+	for (const provider of keys(["agentOverridesByProvider"])) {
+		for (const agent of keys(["agentOverridesByProvider", provider])) syncSection(["agentOverridesByProvider", provider, agent]);
+	}
+}
 // Compaction syncs per setting and per model override, so a user's own extra override does not
 // hold back a model the template adds (such as the claude-code keys).
 const compactionKeys = (root) => Object.keys(root.compaction ?? {}).filter((key) => key !== "modelOverrides");
 const settingsTemplates = [read(join(previousDir, "settings.template.json")), read(join(vibesDir, "settings.template.json"))];
 sync("settings.template.json", join(agentDir, "settings.json"), [...new Set(settingsTemplates.flatMap(compactionKeys))], "compaction");
 sync("settings.template.json", join(agentDir, "settings.json"), null, ["compaction", "modelOverrides"]);
+// Thinking levels per model, so choosing Fable with /model starts at high, not the default level.
+sync("settings.template.json", join(agentDir, "settings.json"), null, "modelThinkingLevels");
 // Then model by model, for settings the user has made their own: newer versions replace old models
 // unless kept in vibes.json, and the template's new models join an edited list once (lib/model-sync.mjs).
 {

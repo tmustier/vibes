@@ -30,19 +30,30 @@ Your choices live in `~/.pi/agent/vibes.json`:
 
 Run `vibes features` to list feature names and defaults. The initial home profile is not an overwrite policy: later choices stay yours. Dependencies remain installed when their features are off.
 
+Goals are opt-in. Set `"goal": true` under `features` and run `/reload` to use `/goal` and `/create-goal`. Personal Vibes still includes Control + Shift + Return to send “continue” and `/readfiles` to browse changes.
+
+The optional [iMessage skill](optional-skills/imessage/SKILL.md) searches local Messages history and opens drafts. Add the absolute path of `optional-skills/imessage` in your clone to `skills` in `~/.pi/agent/settings.json` and run `/reload`. Reading needs Full Disk Access for your terminal. Sending through Messages uses UI Harness.
+
 An optional skill reviews an internal team meeting from its transcript: your own part, where the conversation got stuck and what was left without a decision or an owner. To use it, add the path of `optional-skills/internal-meeting-review` in your clone to `skills` in `~/.pi/agent/settings.json` and run `/reload`. It reads a transcript file or a Granola meeting.
 
 See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) and the package guides for [browser tools](packages/pi-browser/README.md) and [request compression](packages/pi-anthropic-gzip/README.md).
 
 ## Mac app
 
-On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app` to check setup, change features, preview Pi’s interface and browse skills and prompts. The app uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Rebuild the app after updating to pick up interface changes.
+On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app`. It uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Quit and rebuild the app after updating to pick up interface changes. See the [Mac guide](mac/README.md) for setup and build options.
+
+- In **Models**, add or reorder the models you cycle through with Control + P. Choose a provider, a default model and a thinking level for each model. Fable 5.2 starts at high unless you choose another level.
+- In **Main agent**, compare your instructions with the Vibes template, preview what Restore will change and save the sections you want. **Delegation** lets you edit agent roles. **Autonomy** controls goals, wake-ups and approval prompts.
+- In **Extensions** or **Skills & Prompts**, search with Command + F and filter by source. Choose **Refresh** to see what Pi loads globally. **Interface** previews the terminal and message queues.
+- Use Control + Tab to move down the sidebar and Control + Shift + Tab to move back. Run `/reload` in Pi to pick up feature changes.
 
 ## Working in Pi
 
-- Pi can suggest a follow-up in the composer. Tab inserts the suggestion without sending it. This uses an extra request to the current model. Use `/predictions off` for the session or set `"composer-predictions": false` in `features`.
+- Pi can suggest a follow-up once the message queue is empty. Tab inserts an editable draft. Escape dismisses the suggestion. This uses an extra model request. Pi saves the response and whether you used the suggestion [in the local session](docs/usage-telemetry.md#side-calls). Use `/predictions off` for the session or set `"composer-predictions": false` in `features`.
 - Ask Pi to wake up at a given time, when a file appears or when a process exits. Use `/wakes` to see pending requests.
 - The model list now includes GPT-6.3 Astra. To keep a particular version during updates, put `"keepModels": ["gpt-6-astra"]` alongside `features` in `vibes.json`. The optional [Codex provider](docs/codex-provider.md) adds audio input and persistent mode.
+- [Background compaction](docs/background-compaction.md) can prepare a summary while you work and keep later messages and tool results. Set `"background-compaction": true` to try it. Unused summaries still use quota.
+- The optional [MCP broker](docs/mcp-broker.md) starts local servers on demand instead of starting a copy in every Pi process. Read the guide before moving any servers.
 - [Skill sharing, UI Harness and Pi Computer Use](docs/other-agents.md) are optional. Review what sharing changes before enabling it.
 
 ## Claude artifacts
@@ -69,11 +80,13 @@ Parking is optional and needs the launcher as well as the extension. To enable i
 alias pi="$HOME/projects/vibes/scripts/pi-park"
 ```
 
-Open a new terminal and run `pi --help` to check for `--park-after`. `/park` parks a session, and a keypress resumes it. `/reload` cannot add the launcher to an existing session.
+Open a new terminal and run `pi --help` to check for `--park-after`. `/park` parks a session, and a keypress resumes it. `/reload` cannot add the launcher to an existing session. In fullscreen mode you can start typing into the editor while Pi loads. Set `PI_PARK_PLACEHOLDER=0` to turn off this preview.
 
 ## Updates
 
 `~/.local/bin/vibes` points to `scripts/home-vibes` in your clone. `vibes update` fast-forwards from this repository, installs dependencies, updates unchanged template settings, keeps Pi at the tested version, refreshes the model registry and runs `vibes check`. It does not merge another repository or push commits. A dirty or diverged checkout needs manual review.
+
+The updater prepares the new checkout and dependencies in a temporary directory before swapping them into place. If a download fails, the working installation stays in place. Settings sync now checks each subagent setting and each model's thinking level separately, so changing one does not stop the others from updating.
 
 The home updater writes `~/.pi/agent/vibes-update.json` with `updater: "home"`, a success or failure result and step details, plus a personal update log. `vibes status` shows the structured result and launchd state. The update-status extension warns about failed or stale updates and recommends `vibes update`, not managed refresh. Home repairs stay local, create no central report and do not ask you to synchronize an AGENTS template.
 

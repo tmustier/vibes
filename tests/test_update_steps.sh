@@ -90,6 +90,19 @@ check "handover: snapshots the web activation template" 'cmp -s "$scratch/handov
 check "handover: snapshots the voice delegation template" 'cmp -s "$scratch/handover/pi-gippity-control.template.json" "$(sed -n 3p "$scratch/handover/got")/pi-gippity-control.template.json"'
 check "handover: passes the steps so far" '[ "$(sed -n "4,\$p" "$scratch/handover/got" | cut -f1,2 | tr "\t\n" ": ")" = "homebrew:ok nvm:ok node:ok npm:ok packages:ok " ]'
 rm -rf "$(sed -n 3p "$scratch/handover/got")"
+# Failed packages must not hand over to the new script or continue into rolling/settings steps.
+node_command=$(command -v node)
+(
+	source scripts/vibes
+	VIBES=$scratch/handover STATUS_FILE=$scratch/package-status.json NOTES_FILE=$scratch/package-notes VIBES_UPDATE_LOCKED=1
+	for f in online log_output update_brew update_nvm update_node load_nvm npm latest_hotfix; do eval "$f() { :; }"; done
+	node() { "$node_command" "$@"; }
+	update_vibes_packages() { return 7; }
+	cmd_update
+) >"$scratch/package-output" 2>&1
+check "packages failure: command fails before handover" '[ $? -eq 1 ]'
+check "packages failure: recorded as failure without later steps" 'node -e "const s=require(process.argv[1]);process.exit(s.ok || s.steps.at(-1).name!==\"packages\" || s.steps.at(-1).ok ? 1 : 0)" "$scratch/package-status.json"'
+
 # The new script picks up from there and records every step.
 previous=$(mktemp -d)
 (
@@ -103,6 +116,22 @@ previous=$(mktemp -d)
 ) >/dev/null 2>&1
 check "continued: records the handed-over and new steps" '[ "$(node -e "const s=require(process.argv[1]);console.log(s.steps.map(x=>x.name+(x.ok?\"\":\"!\")).join(\" \"))" "$scratch/status.json")" = "homebrew npm! claude-code rolling-packages surf settings terminal-browser pi models update-job hotfix-job refresh-job chatgpt-job startup telemetry usage-telemetry" ]'
 rm -rf "$previous"
+
+for stage in handed-over-packages rolling; do
+	(
+		source scripts/vibes
+		VIBES=$scratch/handover STATUS_FILE=$scratch/stop-status.json NOTES_FILE=$scratch/stop-notes VIBES_UPDATE_LOCKED=1
+		for f in load_nvm ensure_claude_code; do eval "$f() { :; }"; done
+		refresh_rolling_packages() { echo rolling >>"$scratch/stop-calls"; return 8; }
+		update_surf() { echo surf >>"$scratch/stop-calls"; }
+		export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$(mktemp -d) VIBES_UPDATE_RESULTS=$'packages\tok\t'
+		[ "$stage" != handed-over-packages ] || VIBES_UPDATE_RESULTS=$'packages\tfail\texit 1'
+		cmd_update
+	) >"$scratch/stop-output" 2>&1
+	check "$stage failure: continuation fails" '[ $? -eq 1 ]'
+	check "$stage failure: stops before settings/runtimes" '! grep -q surf "$scratch/stop-calls" 2>/dev/null && node -e "const s=require(process.argv[1]);process.exit(s.ok || !s.steps.some(x=>!x.ok) ? 1 : 0)" "$scratch/stop-status.json"'
+done
+check "handed-over packages failure: never ran rolling" '[ "$(cat "$scratch/stop-calls")" = rolling ]'
 
 # The first update to the Pi 1.0 pin captures the MCP baseline before Pi moves and runs the migration
 # agent after the startup check. A verified laptop never repeats it.

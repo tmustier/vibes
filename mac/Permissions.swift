@@ -21,8 +21,6 @@ enum PrivacyPane: String {
     }
 }
 
-// No Accessibility permission is needed by Vibes. Position our own small, draggable
-// guide alongside Settings, without moving the user's windows or inspecting their contents.
 @MainActor enum PrivacyGuide {
     private static var guide: NSPanel?
 

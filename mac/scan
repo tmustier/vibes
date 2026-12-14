@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+[[ $# == 1 ]] || { echo 'usage: scan <checkout>' >&2; exit 1; }
+pi=$(command -v pi) || { echo 'Pi is not installed.' >&2; exit 1; }
+cd "$(dirname "$0")"
+
+work=$(mktemp -d)
+staged=
+trap 'rm -rf "$work"; rm -f "$staged"' EXIT
+staged=$(mktemp "${PI_CODING_AGENT_DIR:?}/.vibes-inventory.XXXXXX")
+export VIBES_INVENTORY="$staged" VIBES_CHECK_READY="$work/ready"
+node --input-type=module - "$pi" "$work" "$1" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync, realpathSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { dist, require } from './pi.mjs';
+
+const { RpcClient } = require(join(dist, 'modes/rpc/rpc-client.js'));
+const [cliPath, cwd, root] = process.argv.slice(2);
+const { PI_CODING_AGENT_DIR: agent, VIBES_INVENTORY: staged } = process.env;
+const pi = new RpcClient({ cliPath, cwd, args: ['--offline', '--no-session'] });
+let failed = false;
+pi.onEvent(event => { if (event.type === 'extension_error') failed = true; });
+let message = 'Pi could not start cleanly. Run vibes check for details.';
+try {
+  await pi.start();
+  const commands = await pi.getCommands();
+  assert(!failed);
+  // Pi treats an unknown slash command as model input. Verify the handler in
+  // this same session before invoking it, including when a prompt has its name.
+  message = 'Pi did not load the Vibes inventory command. Check your package settings.';
+  const command = commands.find(c => c.name === 'vibes-inventory');
+  const source = join(root, 'extensions/inventory.ts');
+  assert(command?.source === 'extension' && realpathSync(command.sourceInfo.path) === realpathSync(source));
+  message = 'Pi did not return a valid startup inventory. Run vibes check for details.';
+  assert.equal(await pi.prompt('/vibes-inventory'), 'handled');
+  assert(!failed);
+  const data = JSON.parse(readFileSync(staged, 'utf8'));
+  assert(data.schema === 1 && !('error' in data));
+  assert(typeof data.generatedAt === 'string' && Number.isFinite(Date.parse(data.generatedAt)));
+  assert(data.model === null || typeof data.model === 'string');
+  for (const list of [data.packages, data.extensions, data.skills, data.commands, data.tools, data.context.sections]) {
+    assert(Array.isArray(list) && list.every(item => item && typeof item === 'object' && !Array.isArray(item)));
+  }
+  assert(data.context.sections.every(s => typeof s.id === 'string' && typeof s.title === 'string' &&
+    Number.isFinite(s.chars) && Number.isFinite(s.tokens)));
+  message = 'Could not save vibes-inventory.json.';
+  renameSync(staged, join(agent, 'vibes-inventory.json'));
+} catch {
+  console.error(message);
+  process.exitCode = 1;
+} finally {
+  await pi.stop();
+}
+JS

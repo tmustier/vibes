@@ -8,6 +8,10 @@
   "defaultProvider": "claude-code",
   "defaultModel": "claude-opus-5-5",
   "defaultThinkingLevel": "medium",
+  "modelThinkingLevels": {
+    "anthropic/claude-fable-5-2": "high",
+    "claude-code/claude-fable-5-2": "high"
+  },
   "cacheWarming": "idle",
   "tuiMode": "fullscreen",
   "telemetryDestination": null,

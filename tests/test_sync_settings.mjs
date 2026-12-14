@@ -64,6 +64,45 @@ try {
 		subagents: oracle("claude-code/claude-fable-6"),
 	});
 	assert.deepEqual(read(join(agent, "extensions", "subagent", "config.json")), { forceTopLevelAsync: true });
+	// Per-model thinking levels follow the template model by model; a level the user set stays theirs.
+	write(join(previous, "settings.template.json"), {});
+	write(join(vibes, "settings.template.json"), { modelThinkingLevels: { "claude-code/claude-fable-5-2": "high", "anthropic/claude-fable-5-2": "high" } });
+	write(join(agent, "settings.json"), { modelThinkingLevels: { "anthropic/claude-fable-5-2": "xhigh", "openai-codex/gpt-6.1-sol": "low" } });
+	execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent]);
+	assert.deepEqual(read(join(agent, "settings.json")).modelThinkingLevels, {
+		"anthropic/claude-fable-5-2": "xhigh",
+		"openai-codex/gpt-6.1-sol": "low",
+		"claude-code/claude-fable-5-2": "high",
+	});
+	// Customising one agent must not prevent other agents from inheriting tools.
+	const team = {
+		agentOverrides: { worker: { model: "inherit", tools: "inherit" }, scout: { tools: "inherit" } },
+		agentOverridesByProvider: { "openai-codex": { oracle: { model: "claude-code/claude-fable-5-2", thinking: "high" } } },
+	};
+	write(join(previous, "settings.template.json"), { subagents: team });
+	write(join(vibes, "settings.template.json"), { subagents: { ...team, agentOverrides: { ...team.agentOverrides, oracle: { tools: "inherit" } } } });
+	write(join(agent, "settings.json"), { subagents: {
+		agentOverrides: { worker: { model: "inherit" }, scout: { tools: "read" }, "pr-reviewer": { model: "openai-codex/gpt-6.1-sol" } },
+		agentOverridesByProvider: {
+			"openai-codex": { oracle: { model: "anthropic/claude-fable-5-2", thinking: "high" } },
+			openai: { oracle: { model: "anthropic/claude-fable-5-2" } },
+		},
+	} });
+	execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent]);
+	assert.deepEqual(read(join(agent, "settings.json")).subagents, {
+		agentOverrides: {
+			worker: { model: "inherit", tools: "inherit" },
+			// A setting the user changed stays theirs; their own agent stays too.
+			scout: { tools: "read" },
+			"pr-reviewer": { model: "openai-codex/gpt-6.1-sol" },
+			oracle: { tools: "inherit" },
+		},
+		agentOverridesByProvider: {
+			// The template's model on the other Claude route follows the claude-code feature.
+			"openai-codex": { oracle: { model: "claude-code/claude-fable-5-2", thinking: "high" } },
+			openai: { oracle: { model: "anthropic/claude-fable-5-2" } },
+		},
+	});
 	// Destinations are personal routing, not a preference that follows template revisions.
 	write(join(previous, "settings.template.json"), { telemetryDestination: null });
 	write(join(vibes, "settings.template.json"), { telemetryDestination: { type: "github", repository: "example/team" } });

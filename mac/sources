@@ -1,0 +1,8 @@
+sources=(
+    Setup.swift Installation.swift Verification.swift FeatureStore.swift RefreshCoordinator.swift
+    AgentIntegration.swift Agents.swift AgentRoles.swift Instructions.swift
+    InstructionDiff.swift InstructionComparison.swift InstructionRestore.swift
+    BrowserState.swift ModelStore.swift PreviewPlayer.swift
+    Keyboard.swift Theme.swift Components.swift Window.swift Guide.swift Features.swift
+    Appearance.swift Extensions.swift Library.swift Capabilities.swift Permissions.swift Models.swift
+)

@@ -1,150 +1,135 @@
 import SwiftUI
 
-struct Guide: View {
-    @EnvironmentObject var setup: Setup
-    let step: Step
-    @State private var started = false
-    @State private var copied = ""
+private struct WelcomeSignal: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date()
+    let running: Bool
 
     var body: some View {
-        GeometryReader { size in
-            VStack(spacing: 0) {
-                if step == .welcome {
-                    Spacer()
-                    Signal().accessibilityHidden(true).frame(maxWidth: 600).frame(height: 148).padding(.bottom, 34)
-                    heading("Welcome to Personal Vibes", "Set up Pi on your Mac, connect your accounts and choose which tools Pi can use.")
-                        .padding(.bottom, 30)
-                    primary("Get started") { setup.step = setup.installed ? .connect : .install }
-                    if setup.installed {
-                        Button("Go to settings") { setup.step = nil }.buttonStyle(KeyButton()).buttonStyle(.plain)
-                            .foregroundStyle(Color.muted).padding(.top, 14)
+        TimelineView(.animation(paused: reduceMotion)) { time in
+            let phase = reduceMotion ? 0 : time.date.timeIntervalSince(start) * (running ? 2 : 0.55)
+            Canvas { context, size in
+                let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+                let pitch = 8.0
+                let columns = Int(middle.x / pitch)
+                for column in -columns...columns {
+                    let x = Double(column)
+                    let fade = exp(-x * x / 760)
+                    let level = (0.55 + 0.45 * cos(x * 0.39 - phase)) * fade
+                    let radius = 0.7 + 1.7 * fade
+                    for row in -9...9 {
+                        let edge = Double(abs(row))
+                        let lit = min(1, max(0, level * 8 + 1 - edge))
+                        let dot = radius * (0.52 + 0.48 * lit)
+                        let rect = CGRect(x: middle.x + x * pitch - dot, y: middle.y + Double(row) * pitch - dot,
+                                          width: dot * 2, height: dot * 2)
+                        let opacity = fade * (0.11 * (1 - edge / 9) + 0.89 * lit)
+                        context.fill(Path(ellipseIn: rect), with: .color(Color.action.opacity(opacity)))
                     }
-                    Spacer()
-                } else if step == .appearance, let link = setup.libraryLink {
-                    ResourceLibrary(link: link).padding(24).padding(.top, 18)
-                } else if step == .appearance || step == .capabilities {
-                    VStack(spacing: 16) {
-                        HStack {
-                            Button { setup.step = step.back } label: { Label("Back", systemImage: "chevron.left") }
-                                .buttonStyle(KeyButton())
-                            Spacer()
-                            Text(step == .appearance ? "Personalise your terminal" : "Choose your capabilities")
-                                .font(.headline)
-                            Spacer()
-                            Button(step == .appearance ? "Capabilities →" : "Check setup →") { setup.step = step.next }
-                                .buttonStyle(KeyButton()).buttonStyle(ActionButton(primary: true))
-                        }
-                        if step == .appearance { Appearance() } else { Capabilities() }
-                    }.padding(24).padding(.top, 18)
-                } else {
-                    HStack {
-                        Button { setup.step = step.back } label: {
-                            Label("Back", systemImage: "chevron.left")
-                        }.buttonStyle(KeyButton()).buttonStyle(.plain)
-                        Spacer()
-                        if setup.installed {
-                            Button("Go to settings") { setup.step = nil }.buttonStyle(KeyButton()).buttonStyle(.plain).foregroundStyle(Color.muted)
-                        }
-                    }.padding(.horizontal, 36).padding(.top, 48)
-                    Spacer()
-                    HStack(spacing: 6) {
-                        ForEach(1...Step.verify.rawValue, id: \.self) { index in
-                            Capsule().fill(index <= step.rawValue ? Color.action : Color.muted.opacity(0.2))
-                                .frame(width: 24, height: 3)
-                        }
-                    }.accessibilityElement().accessibilityLabel("Step \(step.rawValue) of \(Step.verify.rawValue)")
-                    VStack(spacing: 24) {
-                        switch step {
-                        case .install: install
-                        case .connect: connect
-                        case .verify: verify
-                        case .welcome, .appearance, .capabilities: EmptyView()
-                        }
-                    }.frame(width: 480).padding(.vertical, 26)
-                    Spacer()
-                    Spacer()
                 }
-            }.frame(width: size.size.width, height: size.size.height)
+            }
+        }.frame(height: 154).accessibilityHidden(true)
+    }
+}
+
+struct Installer: View {
+    @Environment(Setup.self) var setup
+    @State private var details = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WelcomeSignal(running: running).padding(.bottom, 28)
+            VStack(spacing: 14) {
+                switch setup.installationState {
+                case .running(let stage):
+                    heading("Installing \(stage)", "Keep Terminal open. Vibes will bring you back here when the installation finishes.")
+                    primary("Show Terminal") { NSWorkspace.shared.open(URL(filePath: "/System/Applications/Utilities/Terminal.app")) }
+                case .stopped(let stage):
+                    heading("Installation paused", "Setup stopped at \(stage). Check the last message in Terminal, then try again.")
+                    primary("Try again") { setup.open("Install") }
+                case .connect:
+                    heading("Sign in to Pi", "Use your ChatGPT account. Pi will run /onboard in Terminal to help set up your personal profile and connect Claude.")
+                    primary("Continue with ChatGPT") { setup.open("Connect") }
+                    Button("Not now") { setup.skipConnection() }.buttonStyle(.plain).foregroundStyle(Color.muted)
+                case .installed: EmptyView()
+                case .missing:
+                    heading("Welcome to Personal Vibes", "Set up Pi on this Mac. Install Git and use nvm to install the Node version in .node-version first.")
+                    primary("Set up this Mac") { setup.open("Install") }
+                    Button("What gets installed?") { details = true }
+                        .buttonStyle(.plain).foregroundStyle(Color.muted)
+                        .popover(isPresented: $details) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Terminal installs dependencies and the pinned Pi version using the checkout linked by ~/.local/bin/vibes or ~/projects/vibes. A missing checkout is cloned from GitHub. You’ll need tmux for startup checks. [Installation instructions](https://github.com/tmustier/vibes#install-on-a-mac)")
+                                InventoryNotice()
+                            }.frame(width: 320).fixedSize(horizontal: false, vertical: true).padding(18)
+                        }
+                }
+            }.frame(width: 440).frame(height: 228, alignment: .top)
+        }.multilineTextAlignment(.center)
+        // One-second refresh interval, agent-default (not a user rule): 2026-12-12
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if setup.installation.state != setup.installationState { Task { await setup.refresh() } }
         }
     }
 
-    func heading(_ title: String, _ text: String) -> some View {
+    private var running: Bool {
+        if case .running = setup.installationState { return true }
+        return false
+    }
+
+    private func heading(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 12) {
-            Text(title).font(.system(size: 25, weight: .semibold)).tracking(-0.8)
-            Text(text).font(.system(size: 14)).foregroundStyle(Color.muted).lineSpacing(3)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 430)
+            Text(title).font(.system(size: 32, weight: .semibold)).tracking(-1).foregroundStyle(Color.heading)
+            Text(detail).font(.system(size: 15)).lineSpacing(3).foregroundStyle(Color.bodyText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    func primary(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(title).fontWeight(.semibold).frame(minWidth: 136) }
-            .buttonStyle(KeyButton()).buttonStyle(ActionButton(primary: true)).keyboardShortcut(.defaultAction)
+    private func primary(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 15, weight: .semibold)).frame(width: 222, height: 44)
+                .foregroundStyle(Color.onAction).background(Color.action, in: Capsule())
+        }.buttonStyle(.plain).keyboardShortcut(.defaultAction).padding(.top, 14)
     }
+}
 
-    @ViewBuilder var install: some View {
-        heading("Prepare your Mac", "Terminal installs the Vibes dependencies and the pinned version of Pi. Keep this window open while you follow the prompts.")
-        VStack(spacing: 0) {
-            Item("terminal", "Before installing", "Install Git, then use nvm to install the Node version in .node-version. You’ll need tmux for the startup check.")
-            Rule()
-            Item("folder", "Personal checkout", "Use ~/projects/vibes or the checkout linked by ~/.local/bin/vibes. A missing checkout will be cloned from GitHub.")
-        }.panel()
-        Link("Installation instructions", destination: URL(string: "https://github.com/tmustier/vibes#install-on-a-mac")!)
-        if started {
-            Text("When Pi opens, return here to continue. Only retry if installation failed.").foregroundStyle(Color.muted)
-            HStack {
-                Button("Retry installation") { setup.open("Install") }.buttonStyle(KeyButton())
-                Button("Check again") { Task { await setup.refresh() } }.buttonStyle(KeyButton())
-            }
-        } else {
-            primary("Install in Terminal") { started = true; setup.open("Install") }
-        }
-    }
-
-    @ViewBuilder var connect: some View {
-        heading("Connect your accounts", "Run /onboard in Pi after signing in. It sets up your personal profile and helps you connect Claude.")
-        VStack(spacing: 0) {
-            command("ChatGPT", "/login openai-codex")
-            Rule()
-            command("Personal setup", "/onboard")
-            Rule()
-            if setup.feature("claude-code")?.enabled == false {
-                command("Claude", "/login anthropic")
-            } else {
-                command("Claude (Terminal)", "claude auth login")
-            }
-        }.panel()
+private struct InventoryNotice: View {
+    var body: some View {
         Text("Nightly updates are optional. Telemetry has no remote destination by default. [Privacy](https://github.com/tmustier/vibes#privacy)")
-            .multilineTextAlignment(.center).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 16) {
-            Button("Open Pi") { setup.open("Pi") }.buttonStyle(KeyButton()).controlSize(.large)
-            primary("Personalise Pi") { setup.step = step.next }
-        }
+            .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    func command(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title).fontWeight(.medium)
+struct Accounts: View {
+    @Environment(Setup.self) var setup
+    @State private var chatGPTReady: Bool?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 0) {
+                HStack {
+                    Item("person.crop.circle", "ChatGPT", "Use your ChatGPT subscription in Pi.")
+                    Group {
+                        switch chatGPTReady {
+                        case true: Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Color.ready)
+                        case false: Button("Sign in") { setup.open("Login") }.buttonStyle(KeyButton())
+                        case nil: ProgressView().controlSize(.small)
+                        }
+                    }.padding(.trailing)
+                }
+                Rule()
+                HStack {
+                    Item("link", "Personal setup", "Run /onboard to set up your profile and connect your accounts.")
+                    Button("Set up in Pi") { setup.open("Onboard") }.buttonStyle(KeyButton()).padding(.trailing)
+                }
+            }.panel()
+            InventoryNotice()
             Spacer()
-            Text(value).monospaced().textSelection(.enabled)
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(value, forType: .string)
-                copied = value
-            } label: {
-                Image(systemName: copied == value ? "checkmark" : "doc.on.doc").frame(width: 20)
-            }.buttonStyle(KeyButton()).buttonStyle(.borderless).help("Copy \(value)").accessibilityLabel("Copy \(value)")
-        }.padding(15)
-    }
-
-    @ViewBuilder var verify: some View {
-        heading(setup.checkTitle, setup.checkPassed == true
-                ? "Run /reload in any open Pi session to apply your choices."
-                : "Vibes starts Pi in the background to check for missing tools and conflicts.")
-        CheckResult()
-        if setup.checkPassed == true {
-            primary("Finish") { setup.page = .overview; setup.step = nil }
-        } else if !setup.checking {
-            primary(setup.checkPassed == false ? "Try again" : "Run check") { Task { await setup.check() } }
+        }
+        .task(id: setup.refreshes.toolsRevision) {
+            guard setup.page == .accounts else { return }
+            let result = try? await setup.installation.run(["pi", "auth", "check", "--provider", "openai-codex"])
+            if !Task.isCancelled { chatGPTReady = result != nil }
         }
     }
 }

@@ -239,6 +239,7 @@ for (const [entry, expectedSkills] of [
 // A plain local source can be one extension without a pi manifest or conventional directories.
 const localGoal = path.join(scratch, "local-goal");
 const fallback = await start(goal, { global: [localGoal] }, () => {
+	fs.writeFileSync(path.join(agentDir, "vibes.json"), JSON.stringify({ features: { goal: true } }));
 	fs.mkdirSync(localGoal, { recursive: true });
 	fs.writeFileSync(path.join(localGoal, "package.json"), JSON.stringify({ name: "pi-codex-goal" }));
 	fs.writeFileSync(path.join(localGoal, "index.ts"), "export default () => {};\n");

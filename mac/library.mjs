@@ -1,7 +1,5 @@
-// Both Startup and the library use Pi's recorded global command list. Never run
-// the resources. Only metadata goes to Swift, not the Markdown body.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join } from 'node:path';
 import { stripVTControlCharacters as plain } from 'node:util';
 import { dist, require } from './pi.mjs';
 
@@ -22,16 +20,16 @@ const github = real(join(agent, 'git/github.com')) + '/';
 const harness = real(join(agent, 'vibes-ui-harness/skill/SKILL.md'));
 const clean = value => typeof value === 'string' ? plain(value.trim()) : '';
 
-function readInventory() {
-  try {
-    const data = JSON.parse(readFileSync(join(agent, 'vibes-inventory.json'), 'utf8'));
-    if (data.schema === 1 && Array.isArray(data.context?.sections)) return data;
-  } catch { /* The home updater does not require a startup inventory. */ }
+export function readOptionalAgentJSON(file) {
+  try { return JSON.parse(readFileSync(join(agent, file), 'utf8')); }
+  catch { return undefined; }
 }
-export const inventory = readInventory();
+
+const data = readOptionalAgentJSON('vibes-inventory.json');
+export const inventory = data?.schema === 1 && Array.isArray(data.context?.sections) ? data : undefined;
 
 function origin(path, source) {
-  if (path.startsWith(vibes + '/') || path === harness || source === 'git:github.com/tmustier/vibes') return 'Vibes';
+  if (path.startsWith(vibes + '/') || path.startsWith(root + '/') || path === harness || source === 'git:github.com/tmustier/vibes') return 'Vibes';
   if (path.startsWith(github)) return path.slice(github.length).split('/').slice(0, 2).join('/');
   if (source?.startsWith('git:')) return source.replace(/^git:(github.com\/)?/, '');
   if (source?.startsWith('npm:')) return source;
@@ -43,63 +41,97 @@ function origin(path, source) {
   return 'Personal';
 }
 
-function describe(item, loaded, feature) {
-  const prompt = item.kind === 'prompt';
-  const name = (prompt ? '/' : '') + item.name;
+function describe(item, name, loaded, feature) {
   const path = typeof item.path === 'string' && isAbsolute(item.path) ? real(item.path) : '';
   const entry = { name, loaded, feature, source: origin(path, item.source), description: '', inContext: item.inContext };
   if (!path.endsWith('.md')) return entry;
+  let metadata;
   try {
     if (!statSync(path).isFile()) return entry;
     const raw = readFileSync(path, 'utf8');
     entry.path = path;
-    const { frontmatter, body } = parseFrontmatter(raw);
-    entry.description = clean(frontmatter.description);
-    entry.hint = clean(frontmatter['argument-hint']);
-    entry.example = clean(frontmatter.example);
-    if (!entry.description && prompt) {
-      const line = body.split('\n').find(line => line.trim()) ?? '';
-      entry.description = plain(line.slice(0, 60) + (line.length > 60 ? '...' : ''));
-    }
-  } catch { /* Keep the startup entry even if its file moved or the header changed. */ }
+    metadata = parseFrontmatter(raw);
+  } catch { return entry; }
+  const { frontmatter, body } = metadata;
+  entry.description = clean(frontmatter.description);
+  entry.hint = clean(frontmatter['argument-hint']) || undefined;
+  entry.example = clean(frontmatter.example) || undefined;
+  if (!entry.description && name.startsWith('/')) {
+    const line = body.split('\n').find(line => line.trim()) ?? '';
+    entry.description = plain(line.slice(0, 60) + (line.length > 60 ? '...' : ''));
+  }
   return entry;
 }
 
 export function library() {
+  const { packages = [], extensions = [], commands = [], tools = [], skills = [] } = inventory ?? {};
   const items = new Map();
-  const add = item => {
+  function add(item) {
     if (typeof item.name !== 'string' || !item.name) return;
-    const key = item.kind === 'prompt' ? '/' + item.name : item.name;
-    if (!items.has(key)) items.set(key, describe(item, true));
-  };
-  for (const skill of inventory?.skills ?? []) if (skill.loaded) add(skill);
-  for (const command of inventory?.commands ?? []) if (command.kind === 'prompt') add(command);
+    const name = item.kind === 'prompt' ? '/' + item.name : item.name;
+    if (!items.has(name)) items.set(name, describe(item, name, true));
+  }
+  for (const skill of skills) if (skill.loaded) add(skill);
 
-  // A personal skill can shadow a bundle. Only the actual bundled file gets
-  // its switch. Keep the switch reachable when that file wasn't loaded.
-  const extras = [];
+  const byEntryPoint = new Map();
+  const bySource = new Map(packages.map(pkg => [pkg.source, pkg]));
+  for (const item of extensions) {
+    if (!item.path || item.scope === 'project') continue;
+    const path = real(item.path);
+    const source = origin(path, item.source);
+    const pkg = bySource.get(item.source);
+    const stem = basename(path, extname(path));
+    let name = stem === 'index' ? basename(dirname(path)) : stem;
+    if (stem === 'index' && ['src', 'dist', 'extensions'].includes(name)) {
+      name = basename(pkg?.installedPath || dirname(dirname(path)));
+    }
+    byEntryPoint.set(path, {
+      path, name, source, enabled: item.enabled, replaced: !!item.bundles?.steppedAside,
+      packageName: item.bundles?.package, version: item.bundles?.version ?? pkg?.version,
+      feature: source === 'Vibes' && path.startsWith(join(vibes, 'extensions') + '/') ? name : undefined,
+      commands: [], tools: [],
+    });
+  }
+  for (const command of commands) {
+    if (command.kind === 'prompt') add(command);
+    else if (command.kind === 'extension' && command.path && command.name && command.name !== 'vibes-inventory') {
+      byEntryPoint.get(real(command.path))?.commands.push('/' + command.name);
+    }
+  }
+  for (const tool of tools) {
+    if (tool.path && tool.name && isAbsolute(tool.path)) byEntryPoint.get(real(tool.path))?.tools.push(tool.name);
+  }
+
+  const resources = [...items.values()];
   for (const [name, file] of Object.entries(bundled)) {
     const path = real(join(root, 'node_modules', file));
     const active = items.get(name);
     if (active?.path === path) active.feature = name;
-    else extras.push(describe({ name, path }, inventory ? false : undefined, name));
+    else resources.push(describe({ path }, name, inventory ? false : undefined, name));
   }
-  if (!inventory && existsSync(join(root, 'skills'))) {
-    for (const name of readdirSync(join(root, 'skills'))) {
-      const entry = describe({ name, path: join(root, 'skills', name, 'SKILL.md') });
-      if (entry.path) extras.push(entry);
+  const skillDir = join(root, 'skills');
+  if (!inventory && existsSync(skillDir)) {
+    for (const name of readdirSync(skillDir)) {
+      const entry = describe({ path: join(skillDir, name, 'SKILL.md') }, name);
+      if (entry.path) resources.push(entry);
     }
   }
-  if (!inventory && existsSync(join(root, 'prompts'))) {
-    for (const file of readdirSync(join(root, 'prompts')).filter(file => file.endsWith('.md'))) {
-      const entry = describe({ name: basename(file, '.md'), kind: 'prompt', path: join(root, 'prompts', file) });
-      if (entry.path) extras.push(entry);
+  const prompts = join(root, 'prompts');
+  if (!inventory && existsSync(prompts)) {
+    for (const file of readdirSync(prompts)) {
+      if (!file.endsWith('.md')) continue;
+      const entry = describe({ path: join(prompts, file) }, '/' + basename(file, '.md'));
+      if (entry.path) resources.push(entry);
     }
   }
   const group = item => Number(item.name.startsWith('/'));
   return {
+    context: inventory?.context.sections
+      .filter(row => typeof row?.title === 'string' && Number.isSafeInteger(row.tokens) && row.tokens >= 0)
+      .map(({ id, title, tokens }) => ({ id: clean(id), title: clean(title), tokens })),
+    extensions: [...byEntryPoint.values()].sort((a, b) => a.name.localeCompare(b.name)),
     snapshot: inventory && new Date(inventory.generatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-    items: [...items.values(), ...extras].sort((a, b) => group(a) - group(b) || a.name.localeCompare(b.name)),
+    items: resources.sort((a, b) => group(a) - group(b) || a.name.localeCompare(b.name)),
   };
 }
 

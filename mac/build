@@ -1,5 +1,4 @@
 #!/bin/bash
-# Build locally with Apple's Command Line Tools. No Xcode project or package dependencies.
 set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
@@ -9,9 +8,21 @@ app="$work/Vibes.app"
 res="$app/Contents/Resources"
 mkdir -p "$res" "$app/Contents/MacOS" "$work/Vibes.iconset" "$dest"
 cp Info.plist "$app/Contents/"
-cp features.mjs library.mjs preview.mjs requirements.mjs models.mjs pi.mjs "$res/"
+cp scan features.mjs library.mjs preview.mjs requirements.mjs models.mjs pi.mjs "$res/"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-swiftc -O -parse-as-library App.swift Keyboard.swift Setup.swift Theme.swift Window.swift Guide.swift Features.swift Appearance.swift Library.swift Capabilities.swift Permissions.swift Models.swift -o "$app/Contents/MacOS/Vibes"
+source ./sources
+compile() {
+    swiftc -O -parse-as-library App.swift "${sources[@]}" "$@"
+}
+binary="$app/Contents/MacOS/Vibes"
+if [[ ${VIBES_UNIVERSAL:-} == 1 ]]; then
+    for arch in arm64 x86_64; do
+        compile -target "$arch-apple-macos14.0" -o "$work/$arch"
+    done
+    lipo -create "$work/arm64" "$work/x86_64" -output "$binary"
+else
+    compile -o "$binary"
+fi
 swiftc -O Theme.swift Artwork.swift -o "$work/art"
 (cd "$res" && "$work/art")
 for size in 16 32 128 256 512; do
@@ -25,7 +36,7 @@ terminal_action() {
     {
         cat <<'SH'
 #!/bin/bash
-set -e
+set -eo pipefail
 cd "$HOME"
 export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
 export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
@@ -44,11 +55,20 @@ if [[ -s "$HOME/.nvm/nvm.sh" && -f "$repo/.node-version" ]]; then
     nvm use --silent "$(cat "$repo/.node-version")"
 fi
 SH
-        echo "exec $2"
+        if [[ $1 == Connect ]]; then
+            cat connect.sh
+        else
+            echo "exec $2"
+        fi
     } > "$res/$1.command"
 }
 terminal_action Install
-terminal_action Pi 'pi'
+terminal_action Connect
+terminal_action Pi 'pi "$@"'
+terminal_action Login 'pi auth login openai-codex'
+terminal_action Onboard 'pi /onboard'
+terminal_action AskPi 'pi "Help me customise my global Pi setup. First ask what I want to add or change, then help me install an existing extension or create one as appropriate. Verify the change and remind me to refresh Extensions in Vibes."'
+terminal_action Persistent 'pi --model openai-codex/gpt-6.3-astra "/persistent on"'
 terminal_action Update '"$scripts/home-vibes" update'
 terminal_action ChatGPT '"$scripts/home-vibes" chatgpt-update'
 terminal_action Harness 'node "$scripts/ui-harness-helper.mjs" install'
@@ -66,6 +86,20 @@ if [[ -e "$dest/Vibes.app" && "$(plutil -extract CFBundleIdentifier raw "$dest/V
     echo "Another app already exists at $dest/Vibes.app" >&2
     exit 1
 fi
+
+if [[ -d "$dest/Vibes.app" ]]; then
+    swift - "$dest/Vibes.app" <<'SWIFT'
+import AppKit
+let target = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.github.tmustier.vibes")
+if running.contains(where: { $0.bundleURL?.resolvingSymlinksInPath() == target }) {
+    FileHandle.standardError.write(Data("Quit Vibes before updating \(target.path), then run mac/build again.\n".utf8))
+    exit(1)
+}
+SWIFT
+fi
+# ditto merges bundles. Remove the retired illustration so upgrades verify too.
+rm -f "$dest/Vibes.app/Contents/Resources/"{Dawn.png,Instructions.command}
 ditto "$app" "$dest/Vibes.app"
 codesign --verify --strict "$dest/Vibes.app"
 echo "$dest/Vibes.app"

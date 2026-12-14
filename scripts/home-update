@@ -15,12 +15,14 @@ if [ -z "${VIBES_UPDATE_LOCKED:-}" ]; then
   with_lock "$repo/scripts/home-update"
 fi
 previous=""
+stage_dir=""
 current_step="logging"
 finish() {
   local result=$1
   trap - EXIT
   set +e
   [ -z "$previous" ] || rm -rf "$previous"
+  [ -z "$stage_dir" ] || rm -rf "$stage_dir"
   if [ "$result" -ne 0 ]; then record "${current_step:-update}" fail "exit $result"; fi
   python3 - "$STATUS_FILE" "$NOTES_FILE" "$LOG_FILE" "$result" ${RESULTS[@]+"${RESULTS[@]}"} <<'PY'
 from datetime import datetime, timezone
@@ -79,7 +81,22 @@ node_env() {
   nvm use --silent default >/dev/null
 }
 check_clean() {
-  [ -z "$(git -C "$repo" status --porcelain)" ] || { echo 'Local Vibes checkout is dirty; review required.'; return 1; }
+  local changes
+  changes=$(git -C "${1:-$repo}" status --porcelain)
+  [ -z "$changes" ] || { echo 'Local Vibes checkout is dirty; review required.'; return 1; }
+}
+stage_checkout() {
+  original_head=$(git -C "$repo" rev-parse HEAD)
+  stage_dir=$(mktemp -d "$(dirname "$repo")/.vibes-package-stage-XXXXXX")
+  staged="$stage_dir/$(basename "$repo")"
+  node "$repo/lib/staged-package-update.mjs" copy "$repo" "$staged"
+}
+promote_checkout() {
+  # A download can take a while. Don't replace local edits or commits made since staging.
+  check_clean "$staged"
+  check_clean "$repo"
+  [ "$(git -C "$repo" rev-parse HEAD)" = "$original_head" ] || { echo 'Vibes HEAD changed during update; retry.'; return 1; }
+  python3 "$repo/scripts/swap-package-directories.py" "$staged" "$repo"
 }
 save_templates() {
   previous="$(mktemp -d)"
@@ -88,7 +105,7 @@ save_templates() {
   [ ! -f "$repo/pi-live-voice.template.json" ] || cp "$repo/pi-live-voice.template.json" "$previous/"
 }
 packages() {
-  (cd "$repo" && npm ci --omit=dev --ignore-scripts && npm install --no-save --omit=dev codex-computer-use-mcp@latest @tmustier/pi-session-hud@latest)
+  (cd "$staged" && npm ci --omit=dev --ignore-scripts && npm install --no-save --omit=dev codex-computer-use-mcp@latest @tmustier/pi-session-hud@latest)
 }
 install_pi() {
   local pinned cutoff bin
@@ -117,13 +134,18 @@ startup_check() {
   fi
 }
 run_step logging setup_log
+# The caller may be inside the clone; the old directory disappears during cleanup.
+cd "$HOME"
 run_step node-env node_env
 run_step checkout check_clean
 run_step templates save_templates
-run_step fetch git -C "$repo" fetch --quiet origin main
-run_step merge git -C "$repo" merge --ff-only origin/main
-run_step node update_node
+# Prepare the new source and both dependency installs together, without touching the live clone.
+run_step stage stage_checkout
+run_step fetch git -C "$staged" fetch --quiet origin main
+run_step merge git -C "$staged" merge --ff-only origin/main
+VIBES="$staged" run_step node update_node
 run_step packages packages
+run_step promote promote_checkout
 run_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
 run_step amp node "$repo/scripts/ensure-amp.mjs"
 run_step surf node "$repo/scripts/surf-runtime.mjs" update

@@ -4,38 +4,17 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mac/build "$work"
-resources="$work/Vibes.app/Contents/Resources"
-cp "$resources/"*.mjs "$work/"
-# Run the packaged Terminal actions with stand-ins. Never install or update a real checkout.
-(
-    export HOME="$work/test home"
-    repo="$HOME/projects/vibes"
-    mkdir -p "$HOME/.nvm" "$HOME/.local/bin" "$repo/scripts"
-    cp package.json .node-version "$repo/"
-    printf '%s\n' 'nvm() { [[ $1 == use ]]; }' > "$HOME/.nvm/nvm.sh"
-    for cmd in "$HOME/.local/bin/"{npm,pi} "$repo/scripts/home-vibes"; do
-        printf '%s\n' '#!/bin/bash' 'echo "${0##*/} $*"' > "$cmd"
-        chmod +x "$cmd"
-    done
-    "$resources/Install.command" > "$work/install.log"
-    grep -Fxq 'npm ci --omit=dev --ignore-scripts' "$work/install.log"
-    grep -Fxq "pi install $repo" "$work/install.log"
-    [[ $("$resources/Update.command") == 'home-vibes update' ]]
-    mv "$repo" "$HOME/other checkout"
-    ln -s "$HOME/other checkout/scripts/home-vibes" "$HOME/.local/bin/vibes"
-    [[ $("$resources/Update.command") == 'home-vibes update' ]]
-    [[ $("$resources/Surf.command") == 'home-vibes surf-setup' ]]
-    [[ $("$resources/ChatGPT.command") == 'home-vibes chatgpt-update' ]]
-)
-swiftc -parse-as-library mac/{Tests,Keyboard,Setup,Theme,Window,Guide,Features,Appearance,Library,Capabilities,Permissions,Models}.swift -o "$work/tests"
+mac/test-install "$work/Vibes.app/Contents/Resources/Install.command"
+cp "$work/Vibes.app/Contents/Resources/"*.mjs "$work/"
+(cd mac && source ./sources && swiftc -parse-as-library *Tests.swift "${sources[@]}" -o "$work/tests")
 if ! command -v pi >/dev/null; then
     "$work/tests"
     echo "Skipping Pi integration tests: Pi is missing."
     exit 0
 fi
 "$work/tests" --pi
+mac/test-scan
 
-# Use the checkout so a pin bump tests the new renderers before it ships.
 vibes="$PWD"
 export PI_CODING_AGENT_DIR="$work/agent"
 mkdir "$PI_CODING_AGENT_DIR"

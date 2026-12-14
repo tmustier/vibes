@@ -1,0 +1,29 @@
+# agent-default (not a user rule): 2026-12-13
+only_rules:
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - custom_rules
+  - duplicate_conditions
+  - first_where
+  - force_cast
+  - force_try
+  - identical_operands
+  - last_where
+  - no_empty_block
+  - redundant_nil_coalescing
+  - redundant_type_annotation
+  - unneeded_override
+  - unneeded_synthesized_initializer
+  - unneeded_throws_rethrows
+  - unused_closure_parameter
+  - unused_enumerated
+
+no_empty_block:
+  disabled_block_types: [closure_blocks]
+
+custom_rules:
+  erased_view:
+    regex: '\bAnyView\b'
+    match_kinds: [identifier, typeidentifier]
+    message: "Use a concrete view, some View or @ViewBuilder."

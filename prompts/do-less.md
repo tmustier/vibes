@@ -14,9 +14,12 @@ Remove:
 - Checks for impossible states; replace complex error handling with plain asserts. You can selectively keep guards before irreversible actions.
 - Stale or redundant code
 
-Improve code style:
-- Make code clearer rather than adding comments
-- Reduce nesting by merging and inverting conditionals
+Reduce nesting by merging and inverting conditionals.
+
+Review comments in the requested files or diff. Default to no comment.
+- Delete narration, section banners, commented-out code and stale history. If our code needs an explanation, make the names, types or control flow clearer instead.
+- Trace workarounds, suppressions and “do not remove” warnings to the code they describe. Fix the cause in scope. If a constraint matters, express it in a type or a test that fails without it. If you can't, keep the warning and report what remains unresolved.
+- Keep legal notices, required annotations, public API contracts and non-obvious constraints imposed by a platform, dependency or protocol. Explain only what a reader cannot infer from the code.
 
 Tests:
 - Test through the public interface, not the implementation

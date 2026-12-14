@@ -1,4 +1,3 @@
-// Draw the Dock tile with the same signal and colours as the app.
 import SwiftUI
 
 @main struct Artwork {

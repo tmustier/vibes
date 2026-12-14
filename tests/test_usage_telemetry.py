@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/usage-telemetry"
@@ -79,6 +80,20 @@ class UsageTests(unittest.TestCase):
         self.assertEqual({r["kind"] for r in models}, {"assistant", "cache_warm", "compaction", "branch_summary"})
         self.assertIsNone(next(r for r in models if r["kind"] == "cache_warm")["cacheHitPercent"])
         self.assertTrue(any(r["kind"] == "assistant" and r["thinkingLevel"] == "unknown" for r in models))
+
+    def test_side_call_cost_is_counted_once_without_uploading_responses_or_outcomes(self):
+        self.session("sessions/example.jsonl", [
+            entry("u", "usage", kind="composer_prediction", provider="claude-code",
+                  model="claude-opus-5-5", usage=tokens()),
+            entry("s", "custom", parentId="u", customType="side-call",
+                  data=dict(kind="composer_prediction", response="LOCAL_REPLY", latencyMs=15)),
+            entry("o", "custom", parentId="s", customType="side-call-outcome",
+                  data=dict(sideCallId="s", outcome="dismissed"))])
+        bucket = self.bucket()
+        row, = bucket["models"]
+        self.assertEqual((row["kind"], row["records"], row["cost"]["total"]), ("composer_prediction", 1, .037))
+        self.assertNotIn("LOCAL_REPLY", json.dumps(bucket))
+        self.assertNotIn("dismissed", json.dumps(bucket))
 
     def test_all_branches_use_ancestral_metadata_not_active_branch(self):
         rows = [entry("m", "model_change", provider="anthropic", modelId="claude-sonnet-4-5"),
@@ -203,6 +218,146 @@ class UsageTests(unittest.TestCase):
         bucket = self.bucket()
         self.assertEqual((bucket["tools"][0]["results"], bucket["tools"][0]["unfinished"]), (1, 1))
         self.assertEqual(self.bucket("2026-10-14")["nestedCoverage"]["complete"], 1)
+
+    def test_unchanged_and_new_month_do_not_decode_historical_events(self):
+        receipt = entry("receipt", message=dict(role="toolResult", toolName="subagent", toolCallId="c",
+            details=dict(results=[dict(runId="missing", usage=tokens())])))
+        self.session("sessions/old.jsonl", [assistant("old"), receipt])
+        initial = self.collector.collect()
+        historical = {row[0] for row in self.collector.db.execute("SELECT payload FROM events")}
+        loads = json.loads
+        decoded = []
+
+        def track(value, *args, **kwargs):
+            if value in historical:
+                decoded.append(value)
+            return loads(value, *args, **kwargs)
+
+        self.restart()
+        with patch.object(usage.json, "loads", side_effect=track):
+            self.assertEqual(initial, self.collector.collect())
+            self.session("sessions/new.jsonl", [assistant("new", date="2026-02-01")])
+            incremental = self.collector.collect()
+        self.assertEqual(decoded, [], "unchanged historical accounting must not be decoded again")
+        self.assertEqual(incremental["2026-01"], initial["2026-01"])
+        self.collector.db.execute("INSERT INTO dirty_months SELECT month FROM periods")
+        self.collector.db.commit()
+        self.assertEqual(incremental, self.collector.collect())
+
+    def test_dirty_month_lookup_uses_expression_index(self):
+        self.session("sessions/old.jsonl", [assistant("old")])
+        self.collector.collect()
+        self.session("sessions/new.jsonl", [assistant("new", date="2026-02-01")])
+        statements = []
+        self.collector.db.set_trace_callback(statements.append)
+        self.collector.collect()
+        self.collector.db.set_trace_callback(None)
+        query = next(sql for sql in statements if sql.startswith("SELECT id,payload FROM events\n"))
+        plan = [row[3] for row in self.collector.db.execute("EXPLAIN QUERY PLAN " + query)]
+        self.assertTrue(any("USING INDEX events_month" in step for step in plan), plan)
+        self.assertFalse(any("SCAN events" in step for step in plan), plan)
+
+    def test_cross_month_summary_precedence_and_new_child_invalidate_old_months(self):
+        child = self.agent / "custom/child.jsonl"
+
+        def receipt(id, date, amount, linked=False):
+            result = dict(runId="shared", usage=dict(input=amount))
+            if linked:
+                result["sessionFile"] = str(child)
+            return entry(id, date=date, message=dict(role="toolResult", toolName="subagent", toolCallId=id,
+                details=dict(results=[result])))
+
+        path = self.session("sessions/parent.jsonl", [receipt("jan", "2026-01-01", 10)])
+        self.collector.collect()
+        with path.open("a") as f:
+            f.write(json.dumps(receipt("feb", "2026-02-01", 20, linked=True)) + "\n")
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-01"]["days"]["2026-01-01"]["models"], [])
+        self.assertEqual(periods["2026-02"]["days"]["2026-02-01"]["models"][0]["input"], 20)
+        # Rebuilding January alone must still see February's winning receipt.
+        self.session("sessions/january.jsonl", [assistant("extra")])
+        self.assertEqual(self.collector.collect()["2026-01"]["days"]["2026-01-01"]["models"][0]["kind"], "assistant")
+        self.restart()
+        self.session("custom/child.jsonl", [assistant("child", date="2026-03-01")])
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-01"]["days"]["2026-01-01"]["models"][0]["kind"], "assistant")
+        self.assertEqual(periods["2026-02"]["days"]["2026-02-01"]["models"], [])
+        self.assertEqual(periods["2026-03"]["days"]["2026-03-01"]["models"][0]["records"], 1)
+
+    def test_derived_directory_ambiguity_invalidates_summary_month(self):
+        self.session("sessions/parent.jsonl", [entry("r", message=dict(role="toolResult", toolName="subagent",
+            toolCallId="c", details=dict(results=[dict(runId="run", usage=tokens())])))])
+        self.session("sessions/parent/run/run-0/first.jsonl", [assistant("child", date="2026-02-01")])
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-01"]["days"]["2026-01-01"]["models"], [])
+        self.session("sessions/parent/run/run-0/second.jsonl", [])
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-01"]["days"]["2026-01-01"]["models"][0]["kind"], "subagent_summary")
+        self.session("sessions/parent/run/run-0/session.jsonl", [])
+        self.assertEqual(self.collector.collect()["2026-01"]["days"]["2026-01-01"]["models"], [])
+
+    def test_child_becoming_empty_restores_summary(self):
+        self.session("sessions/child.jsonl", [assistant("child")])
+        self.session("sessions/parent.jsonl", [entry("r", date="2026-02-01", message=dict(role="toolResult",
+            toolName="subagent", toolCallId="c", details=dict(results=[dict(
+                runId="run", sessionFile="child.jsonl", usage=tokens())])))])
+        self.collector.collect()
+        (self.agent / "sessions/child.jsonl").write_text("")
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-02"]["days"]["2026-02-01"]["models"][0]["kind"], "subagent_summary")
+
+    def test_legacy_state_backfills_indexes_without_history_or_identity_reset(self):
+        path = self.session("sessions/parent.jsonl", [assistant("a")])
+        initial = self.collector.collect()
+        installation = self.collector.installation
+        self.collector.db.execute("INSERT INTO sent VALUES ('receiver', '2026-01', 'ack')")
+        for table in ("event_links", "session_references", "dirty_months"):
+            self.collector.db.execute("DROP TABLE " + table)
+        self.collector.db.execute("DROP INDEX events_month")
+        self.collector.db.execute("DELETE FROM meta WHERE key='aggregateVersion'")
+        self.collector.db.commit()
+        path.unlink()
+        self.restart()
+        self.assertEqual(self.collector.installation, installation)
+        self.assertEqual(initial, self.collector.collect())
+        self.assertEqual(self.collector.db.execute("SELECT * FROM sent").fetchall(), [("receiver", "2026-01", "ack")])
+        self.assertEqual(self.collector.db.execute("SELECT count(*) FROM dirty_months").fetchone()[0], 0)
+
+    def test_legacy_writer_is_detected_before_scan_even_without_restarting(self):
+        self.collector.collect()
+        child = self.session("custom/child.jsonl", [assistant("child", date="2026-04-01")])
+        old_call = dict(day="2026-01-01", time=1, usage=[], results=[], summaries=[], references=[str(child)],
+            calls=[dict(id="shared", tool="read", extension="builtin", skill=None, nested=False, status=None)])
+        # An older collector writes the original events table but knows nothing about our indexes.
+        self.collector.db.execute("INSERT INTO events VALUES (?, ?)", ("old-call", usage.packed(old_call)))
+        self.collector.db.commit()
+        self.collector.put("late-result", dict(day="2026-03-01", time=2, usage=[], calls=[], summaries=[], references=[],
+            results=[dict(id="shared", error=False)]))
+        self.collector.db.commit()
+        periods = self.collector.collect()
+        tool = periods["2026-01"]["days"]["2026-01-01"]["tools"][0]
+        self.assertEqual((tool["results"], tool["unfinished"]), (1, 0))
+        self.assertEqual(periods["2026-04"]["days"]["2026-04-01"]["models"][0]["records"], 1)
+        self.assertEqual(self.collector.db.execute("SELECT * FROM unindexed_events").fetchall(), [])
+
+    def test_failed_aggregation_rolls_back_indexes_and_retries_new_events(self):
+        self.session("sessions/old.jsonl", [assistant("old")])
+        initial = self.collector.collect()
+        self.session("sessions/new.jsonl", [assistant("new", date="2026-02-01")])
+        aggregate = self.collector.aggregate
+
+        def interrupted():
+            aggregate()
+            raise RuntimeError("interrupted after aggregation")
+
+        with patch.object(self.collector, "aggregate", side_effect=interrupted):
+            with self.assertRaises(RuntimeError):
+                self.collector.collect()
+        self.assertEqual(self.collector.db.execute("SELECT count(*) FROM events").fetchone()[0], 1)
+        self.restart()
+        periods = self.collector.collect()
+        self.assertEqual(periods["2026-01"], initial["2026-01"])
+        self.assertEqual(periods["2026-02"]["days"]["2026-02-01"]["models"][0]["records"], 1)
 
     def test_cli_send_uses_github_login_and_payload(self):
         (self.agent / "settings.json").write_text(json.dumps({"telemetryDestination": {
