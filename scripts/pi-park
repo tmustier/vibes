@@ -100,9 +100,10 @@ while true; do
 	session_file="$record[3]"
 	args=("${(@)record[4,-1]}")
 
+	# zsh gives tput the foreground. Reclaim it before announcing that a key can wake Pi.
+	tput civis 2>/dev/null
 	printf '\e]0;⏸ %s\a' "$title"
 	printf '\e[2m⏸ parked · any key wakes it\e[0m'
-	tput civis 2>/dev/null
 	trap cleanup INT TERM HUP
 	if [[ -t 0 ]]; then
 		until read -s -k 1 -t 2; do

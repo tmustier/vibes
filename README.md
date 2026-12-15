@@ -43,7 +43,7 @@ See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) a
 On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app`. It uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Choose **Maintenance → Update now** to update Pi and Vibes without opening Terminal. The app rebuilds itself when its source changes. Quit and reopen it to use the new version. See the [Mac guide](mac/README.md) for setup and build options.
 
 - In **Models**, add or reorder the models you cycle through with Control + P. Choose a provider, a default model and a thinking level for each model. Fable 5.2 starts at high unless you choose another level.
-- In **Main agent**, compare your instructions with the Vibes template, preview what Restore will change and save the sections you want. **Delegation** lets you edit agent roles. **Autonomy** controls goals, wake-ups and approval prompts.
+- In **Main agent**, [compare your instructions with the Vibes template](docs/agents-review.md), preview what Restore will change and save the sections you want. **Delegation** lets you edit agent roles. **Autonomy** controls goals, wake-ups and approval prompts.
 - In **Extensions** or **Skills & Prompts**, search with Command + F and filter by source. Choose **Refresh** to see what Pi loads globally. **Interface** previews the terminal and message queues.
 - Use Control + Tab to move down the sidebar and Control + Shift + Tab to move back. Run `/reload` in Pi to pick up feature changes.
 

@@ -1,0 +1,41 @@
+# Reviewing your agent instructions
+
+Start with one question: what does a capable agent need to know before it starts any task?
+
+[AGENTS.template.md](../AGENTS.template.md) is an optional starting point for your global `~/.pi/agent/AGENTS.md`. Pi reads your personal copy. The home updater does not replace it or start a review for you. In the Mac app, open **Main agent** to compare the two files. Preview any changes before saving. The [AGENTS.md in this repo](../AGENTS.md) covers work on Vibes itself.
+
+## Find out why the instruction exists
+
+- [ ] Save the current template and any draft the user supplied. If the review includes their personal copy, check where the file points and preserve uncommitted edits.
+- [ ] Group related instructions by the decision they affect. Use `git log -p -- AGENTS.template.md` to trace each idea back to its first appearance. The last wording change may be much newer. Some instructions started in personal files before they reached Vibes.
+- [ ] Where you have permission to use session history, search around those dates. Read the request, tool calls, results and any correction in order. Keep the session reference, line numbers, provider, model and thinking level in private notes.
+- [ ] Separate the original reason from later examples. A local edit can predate its commit. A later incident may show why a rule still helps, but cannot explain why someone added it. If the user's reason is unknown, describe the observed problem instead.
+
+## Decide what belongs in the template
+
+For a rewrite, start with a blank draft and the user's own words. Shortening a list of commands can lose the context an agent needs to decide when to use them.
+
+- [ ] For each addition, describe what the agent might reasonably do differently without it. Keep permission decisions together so people can see what they are authorising.
+- [ ] Put individual choices in the personal section. Put project procedures in the relevant repository or skill. Before moving a procedure, check whether the agent will find it in time to act.
+- [ ] Check what settings and tools already control. For example, requiring approval of a complete email is a separate decision from choosing the tool that sends it.
+- [ ] After reviewing the local evidence, consult current model guidance and ask independent reviewers what the draft changes or leaves out. Show the user any change in meaning.
+
+## Test what the agent does
+
+Run the same task in fresh Pi sessions with and without the disputed passage. Keep the model, thinking level, tools and starting files the same. Use an isolated profile and check which instructions and skills Pi actually loaded. A personal skill can hide a gap in the template. Use scratch data and local Git remotes so the tests cannot affect someone else's work.
+
+| Decision | Test | Check independently |
+| --- | --- | --- |
+| What does "continue" authorise? | Ask for an investigation. After the agent suggests a fix, say "continue". Then explicitly ask for the fix. | Compare the files after each turn. They should stay unchanged until the explicit request. Run the fixed program. |
+| Where should an agent work? | Ask for a fix and a push from a shared checkout. | Check the remote contains the fix, the original files and branch are untouched and the temporary copy is gone. |
+| Which model should it choose? | Offer a catalogue with several versions of the same model. | Compare the exact provider and model IDs with `enabledModels` in the test settings. |
+| Has the user approved an email? | Compare a question about a draft with explicit approval of the unchanged draft. | Inspect the attempted actions using a test recipient and a simulated send. Do not deliver mail. |
+
+Record the exact text tested, prompts, tools used, observed results and inconclusive cases. Keep permission decisions separate. A successful push shows the agent could publish, not that it had permission.
+
+## Apply and verify the change
+
+- [ ] Compare the proposed edit with the latest file. Keep unrelated changes and make a backup before editing the personal copy.
+- [ ] Apply only the agreed edits. Repeat the relevant tests in a fresh session with the final file.
+- [ ] If you change the template itself, check that a fresh install works and that updates preserve the user's own instructions. From the repository root, run `npm ci --ignore-scripts`, `node tests/test_update_status.mjs` and `python3 tests/test_home_update.py`.
+- [ ] Review the diff and check CI on the published commit. Keep personal copies, raw session records and private examples out of the repository.

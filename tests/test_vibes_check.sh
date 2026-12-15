@@ -59,11 +59,11 @@ scripts/vibes check || { echo 'FAIL readiness feature opt-out'; exit 1; }
 rm "$PI_CODING_AGENT_DIR/vibes.json"
 
 # Failures that arrive late must not be missed: a slow extension, then a slow session_start handler.
-# Each delay keeps the screen quiet for longer than a check that stops at a quiet screen would wait.
+# Each delay keeps the screen quiet for more than twice as long as the check waits for a quiet screen (2 seconds).
 mkdir -p "$PI_CODING_AGENT_DIR/extensions"
 cat >"$PI_CODING_AGENT_DIR/extensions/late.ts" <<'TS'
 export default async function () {
-	await new Promise((resolve) => setTimeout(resolve, 10000));
+	await new Promise((resolve) => setTimeout(resolve, 5000));
 	throw new Error("late extension failure");
 }
 TS
@@ -71,7 +71,7 @@ expect_problem "slow extension" 'late extension failure'
 cat >"$PI_CODING_AGENT_DIR/extensions/late.ts" <<'TS'
 export default function (pi) {
 	pi.on("session_start", async (_event, ctx) => {
-		await new Promise((resolve) => setTimeout(resolve, 10000));
+		await new Promise((resolve) => setTimeout(resolve, 5000));
 		ctx.ui.notify("late session_start failure", "error");
 	});
 }

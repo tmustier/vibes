@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 // Live Voice exports no path to this module, so the test loads its file.
-import { CodexVoiceSessionMessages } from "../node_modules/@howaboua/pi-live-voice/src/providers/openai/session-messages.ts";
+import { CodexVoiceSessionMessages } from "../node_modules/@howaboua/pi-live-voice/src/providers/openai/session-messages.js";
 
 const agentDir = mkdtempSync(join(tmpdir(), "vibes-voice-transcript-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;

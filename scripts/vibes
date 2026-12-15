@@ -909,21 +909,23 @@ cmd_check() {
 		${PI_CODING_AGENT_DIR:+-e "PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR"} ${inv_file:+-e "VIBES_INVENTORY=$inv_file"} \
 		"pi ${pi_args[*]}; echo '[pi exited]'; sleep 600" || { rm -rf "$scratch"; return 1; }
 	# Pi has finished starting when extensions/vibes-check.ts writes the marker, or it has exited.
-	local waited=0 started=""
-	while [ $waited -lt "$CHECK_TIMEOUT_SECONDS" ]; do
-		sleep 2 && waited=$((waited + 2))
+	# Polls four times a second so a check takes as long as Pi's start, not the next 2-second tick.
+	local polls=0 started=""
+	while [ $polls -lt $((CHECK_TIMEOUT_SECONDS * 4)) ]; do
+		sleep 0.25 && polls=$((polls + 1))
 		screen=$("${tmux[@]}" capture-pane -p -J -S - -t 0 | sed 's/[[:space:]]*$//')
 		if [ -e "$scratch/ready" ] || grep -q '^\[pi exited\]' <<<"$screen"; then started=1 && break; fi
 		grep -q 'Trust project folder?' <<<"$screen" && break
 	done
-	# Then let notices from the last handlers render.
-	for _ in $(seq 1 10); do
+	# Then let notices from the last handlers render: the screen must stay unchanged for 2 seconds,
+	# for at most 20 seconds.
+	for _ in $(seq 1 40); do
 		[ -n "$started" ] || break
-		sleep 2
+		sleep 0.5
 		screen=$("${tmux[@]}" capture-pane -p -J -S - -t 0 | sed 's/[[:space:]]*$//')
 		if [ "$screen" = "$previous" ]; then stable=$((stable + 1)); else stable=0; fi
 		previous=$screen
-		[ $stable -ge 2 ] && break
+		[ $stable -ge 4 ] && break
 	done
 	# Commands run after startup and resource discovery have both finished.
 	if [ -n "$started" ] && [ -n "$inv_file" ] && ! grep -q '^\[pi exited\]' <<<"$screen"; then
