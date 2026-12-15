@@ -1,6 +1,7 @@
 import Foundation
 
 @MainActor func testWorkflows() async {
+    await testHomeUpdate()
     let startup = StartupCheck()
     await startup.run { Data("WARNING: A connector has no tools\nPi started cleanly.".utf8) }
     assert(startup.state == .warnings(["A connector has no tools"]))
@@ -48,4 +49,37 @@ import Foundation
     assert(refresh.library.value == scanned && reads == 2)
     await refresh.loadLibrary()
     assert(refresh.library.value == scanned && refresh.library.error == "Showing previous data. Unavailable")
+}
+
+@MainActor private func testHomeUpdate() async {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? fm.removeItem(at: home) }
+    let directory = home.appending(path: ".pi/agent")
+    let script = home.appending(path: "projects/vibes/scripts/home-vibes")
+    do {
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fm.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"packages":["~/projects/vibes"]}"#.utf8).write(to: directory.appending(path: "settings.json"))
+        let command = """
+        #!/bin/bash
+        [[ $1 == update && $VIBES_APP_PATH == "\(Bundle.main.bundleURL.path)" && $HOME/.pi/agent == "$PI_CODING_AGENT_DIR" ]] || exit 2
+        echo '{"updater":"home","finishedAt":"today","ok":true}' > "$PI_CODING_AGENT_DIR/vibes-update.json"
+        echo 'Updated Vibes.app.' >&2
+        """
+        try Data(command.utf8).write(to: script)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let setup = Setup(directory: directory)
+        await setup.startup.run {
+            await setup.updateNow()
+            assert(setup.installation.update == nil)
+            return Data()
+        }
+        await setup.updateNow()
+        assert(setup.update?.ok == true && !setup.updating && setup.verification == .invalidated)
+        assert(setup.updateMessage == "Updated Vibes.app.")
+        try Data("#!/bin/bash\necho 'Already running.' >&2; exit 75\n".utf8).write(to: script)
+        await setup.updateNow()
+        assert(setup.updateMessage == "Already running." && setup.canUpdate)
+    } catch { fatalError(error.localizedDescription) }
 }

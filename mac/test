@@ -4,6 +4,23 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mac/build "$work"
+app="$work/Vibes.app"
+[[ $(mac/build --update "$app") == 'Vibes.app is up to date.' ]]
+mkdir "$work/other.app"
+[[ $(mac/build --update "$work/other.app") == Skipped* ]]
+# Simulate a previous local build without the fingerprint.
+plutil -remove VibesBuild "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+before=$(stat -f '%i' "$app")
+printf '#!/bin/bash\nexit 23\n' > "$work/swiftc"
+chmod +x "$work/swiftc"
+if PATH="$work:$PATH" mac/build --update "$app"; then exit 1; else [[ $? == 23 ]]; fi
+[[ $(stat -f '%i' "$app") == "$before" ]]
+codesign --verify --strict "$app"
+[[ $(mac/build --update "$app") == Updated* ]]
+[[ $(stat -f '%i' "$app") != "$before" ]]
+[[ $(mac/build --update "$app") == 'Vibes.app is up to date.' ]]
+codesign --verify --strict "$app"
 mac/test-install "$work/Vibes.app/Contents/Resources/Install.command"
 cp "$work/Vibes.app/Contents/Resources/"*.mjs "$work/"
 (cd mac && source ./sources && swiftc -parse-as-library *Tests.swift "${sources[@]}" -o "$work/tests")

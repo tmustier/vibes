@@ -40,7 +40,7 @@ See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) a
 
 ## Mac app
 
-On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app`. It uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Quit and rebuild the app after updating to pick up interface changes. See the [Mac guide](mac/README.md) for setup and build options.
+On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/build` from the clone. Open `~/Applications/Vibes.app`. It uses the checkout linked to `~/.local/bin/vibes` or falls back to `~/projects/vibes`. Choose **Maintenance → Update now** to update Pi and Vibes without opening Terminal. The app rebuilds itself when its source changes. Quit and reopen it to use the new version. See the [Mac guide](mac/README.md) for setup and build options.
 
 - In **Models**, add or reorder the models you cycle through with Control + P. Choose a provider, a default model and a thinking level for each model. Fable 5.2 starts at high unless you choose another level.
 - In **Main agent**, compare your instructions with the Vibes template, preview what Restore will change and save the sections you want. **Delegation** lets you edit agent roles. **Autonomy** controls goals, wake-ups and approval prompts.
@@ -87,6 +87,10 @@ Open a new terminal and run `pi --help` to check for `--park-after`. `/park` par
 `~/.local/bin/vibes` points to `scripts/home-vibes` in your clone. `vibes update` fast-forwards from this repository, installs dependencies, updates unchanged template settings, keeps Pi at the tested version, refreshes the model registry and runs `vibes check`. It does not merge another repository or push commits. A dirty or diverged checkout needs manual review.
 
 The updater prepares the new checkout and dependencies in a temporary directory before swapping them into place. If a download fails, the working installation stays in place. Settings sync now checks each subagent setting and each model's thinking level separately, so changing one does not stop the others from updating.
+
+On Mac, `vibes update` also checks for a local build at `~/Applications/Vibes.app`. It does not install the app if you only use the command line. If you are upgrading from an older updater, run `vibes update` again after it downloads this change.
+
+Use a standalone clone for the installed copy. If an update stops because the checkout has linked worktrees, run `git worktree list` there. Save your work and use `git worktree remove <path>` only for finished worktrees. If you still need them, keep them in the development clone and install Vibes from a separate clone.
 
 The home updater writes `~/.pi/agent/vibes-update.json` with `updater: "home"`, a success or failure result and step details, plus a personal update log. `vibes status` shows the structured result and launchd state. The update-status extension warns about failed or stale updates and recommends `vibes update`, not managed refresh. Home repairs stay local, create no central report and do not ask you to synchronize an AGENTS template.
 

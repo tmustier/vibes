@@ -13,6 +13,32 @@ import Observation
     private(set) var installationState: InstallationState
     private(set) var update: Update?
     var launchError: String?
+    private(set) var updating = false
+    private(set) var updateMessage: String?
+
+    var canUpdate: Bool {
+        installed && !updating && !checking && !featureStore.hasUnsavedChanges &&
+            !modelStore.saving && refreshes.scan != .scanning
+    }
+
+    func updateNow() async {
+        guard canUpdate, drafts.mayLeave() else { return }
+        updating = true
+        defer { updating = false }
+        startup.invalidate()
+        do {
+            let result = try await installation.run([
+                "HOME=" + installation.home.path, "VIBES_APP_PATH=" + Bundle.main.bundleURL.path,
+                installation.script.path, "update"
+            ])
+            updateMessage = String(decoding: result, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            updateMessage = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        await refresh()
+        await modelStore.refresh()
+        refreshes.recheck()
+    }
 
     init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".pi/agent", directoryHint: .isDirectory)) {
         let installation = Installation(directory: directory)
@@ -28,7 +54,7 @@ import Observation
     var page: Page {
         get { browser.page }
         set {
-            guard newValue != page, drafts.mayLeave() else { return }
+            guard !updating, newValue != page, drafts.mayLeave() else { return }
             browser.navigate(to: newValue)
         }
     }
@@ -40,7 +66,7 @@ import Observation
     }
 
     func back() {
-        if drafts.mayLeave() { browser.back() }
+        if !updating, drafts.mayLeave() { browser.back() }
     }
     var installed: Bool { installationState == .installed || installationState == .connect }
     var onboarding: Bool { installationState != .installed }
@@ -69,13 +95,15 @@ import Observation
     }
 
     func check() async {
-        guard !featureStore.hasUnsavedChanges else { return }
+        guard !updating, !featureStore.hasUnsavedChanges else { return }
         await startup.run { try await installation.run([installation.script.path, "check"]) }
     }
 
     func refresh(retry: Bool = false) async {
         installationState = installation.state
-        update = installation.update
+        let latest = installation.update
+        if !updating && latest?.finishedAt != update?.finishedAt { updateMessage = nil }
+        update = latest
         guard installed else {
             startup.invalidate()
             page = .overview

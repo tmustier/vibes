@@ -12,18 +12,24 @@ export NVM_DIR="$HOME/.nvm"
 mkdir -p "$AGENT_DIR"
 if [ -z "${VIBES_UPDATE_LOCKED:-}" ]; then
   export VIBES_UPDATE_LOCKED=1
-  with_lock "$repo/scripts/home-update"
+  with_lock /bin/bash "$repo/scripts/home-update"
 fi
 previous=""
 stage_dir=""
 current_step="logging"
+failure_detail=""
+# Return a short result to the caller while the full output goes to the log.
+exec 3>&2
 finish() {
   local result=$1
   trap - EXIT
   set +e
   [ -z "$previous" ] || rm -rf "$previous"
   [ -z "$stage_dir" ] || rm -rf "$stage_dir"
-  if [ "$result" -ne 0 ]; then record "${current_step:-update}" fail "exit $result"; fi
+  if [ "$result" -ne 0 ]; then
+    record "${current_step:-update}" fail "${failure_detail:-exit $result}"
+    printf 'Vibes update failed at %s. %s\n' "${current_step:-update}" "${failure_detail:-See $LOG_FILE}" >&3
+  fi
   python3 - "$STATUS_FILE" "$NOTES_FILE" "$LOG_FILE" "$result" ${RESULTS[@]+"${RESULTS[@]}"} <<'PY'
 from datetime import datetime, timezone
 import json
@@ -89,7 +95,16 @@ stage_checkout() {
   original_head=$(git -C "$repo" rev-parse HEAD)
   stage_dir=$(mktemp -d "$(dirname "$repo")/.vibes-package-stage-XXXXXX")
   staged="$stage_dir/$(basename "$repo")"
-  node "$repo/lib/staged-package-update.mjs" copy "$repo" "$staged"
+  failure_detail=$(node "$repo/lib/staged-package-update.mjs" copy "$repo" "$staged" 2>&1) || {
+    printf '%s\n' "$failure_detail" >&2
+    return 1
+  }
+  failure_detail=""
+}
+update_app() {
+  step_detail=$("$repo/mac/build" --update "$app_path")
+  printf '%s\n' "$step_detail"
+  printf '%s\n' "$step_detail" >&3 || true
 }
 promote_checkout() {
   # A download can take a while. Don't replace local edits or commits made since staging.
@@ -159,6 +174,8 @@ run_step pi-computer-use node "$repo/scripts/pi-computer-use-helper.mjs" install
 run_step agent-skills node "$repo/scripts/agent-skills.mjs" sync
 run_step startup startup_check
 run_step checkout-clean check_clean
+app_path=${VIBES_APP_PATH:-"$HOME/Applications/Vibes.app"}
+if [[ -d "$app_path" ]]; then run_step mac-app update_app; fi
 printf '=== update succeeded: %s ===\n' "$(git -C "$repo" rev-parse --short HEAD)"
 }
 home_update_main "$@"

@@ -122,6 +122,7 @@ struct Dashboard: View {
                                 nav(page.rawValue, page.icon).padding(.leading, page.isAgent ? 10 : 0)
                             }
                             .buttonStyle(NavigationStyle(selected: setup.page == page))
+                            .disabled(setup.updating)
                             .help(shortcut.map { "\(page.rawValue) (⌘\($0))" } ?? page.rawValue)
                             .id(page)
                         }
@@ -138,7 +139,7 @@ struct Dashboard: View {
                     if let previous = setup.browser.history.last {
                         Button(action: setup.back) {
                             Label(previous.rawValue, systemImage: "chevron.left")
-                        }.buttonStyle(KeyButton()).keyboardShortcut("[")
+                        }.buttonStyle(KeyButton()).keyboardShortcut("[").disabled(setup.updating)
                     }
                     Label(setup.page.rawValue, systemImage: setup.page.icon)
                         .font(.title3.weight(.semibold)).foregroundStyle(Color.heading)
@@ -170,7 +171,7 @@ struct Dashboard: View {
                             .buttonStyle(KeyButton()).keyboardShortcut("r").disabled(setup.modelStore.saving)
                     case .maintenance:
                         Button("Refresh") { Task { await setup.refresh() } }
-                            .buttonStyle(KeyButton()).keyboardShortcut("r").help("Refresh status")
+                            .buttonStyle(KeyButton()).keyboardShortcut("r").disabled(setup.updating).help("Refresh status")
                     default: EmptyView()
                     }
                     Button { setup.open("Pi") } label: { Label("Open Pi", systemImage: "terminal") }.buttonStyle(KeyButton())
@@ -220,7 +221,7 @@ private struct StatusPage: View {
         if page == .overview {
             overview
         } else {
-            actions(setup.checking ? ["log"] : ["update", "check", "log"]) { maintenance }
+            actions(setup.checking || setup.updating ? ["log"] : ["update", "check", "log"]) { maintenance }
         }
     }
 
@@ -277,17 +278,27 @@ private struct StatusPage: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 0) {
                 HStack {
-                    Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are optional.")
-                    Button("Update now…") { confirmUpdate = true }.buttonStyle(KeyButton())
-                        .focused($action, equals: "update").disabled(setup.checking).padding(.trailing)
+                    if setup.updating {
+                        Item("arrow.triangle.2.circlepath", "Updating Personal Vibes…", "You can follow progress in the update log.")
+                        ProgressView().controlSize(.small).padding(.trailing)
+                    } else {
+                        Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are optional.")
+                        Button("Update now…") { confirmUpdate = true }.buttonStyle(KeyButton())
+                            .focused($action, equals: "update").disabled(!setup.canUpdate).padding(.trailing)
+                    }
                 }
                 Rule()
                 HStack {
                     Item("stethoscope", "Startup check", setup.verification.title)
                     Button("Run check") { Task { await setup.check() } }.buttonStyle(KeyButton())
-                        .focused($action, equals: "check").disabled(setup.checking || setup.featureStore.hasUnsavedChanges).padding(.trailing)
+                        .focused($action, equals: "check").disabled(setup.updating || setup.checking || setup.featureStore.hasUnsavedChanges).padding(.trailing)
                 }
             }.panel()
+            if !setup.updating, let message = setup.updateMessage, !message.isEmpty {
+                ScrollView {
+                    Text(message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 110) // agent-default (not a user rule): 2026-12-15
+            }
             CheckResult()
             if setup.featureStore.hasUnsavedChanges && setup.featureStore.problem != nil {
                 Button("Review unsaved changes in All features") { setup.follow(.features) }.buttonStyle(KeyButton())
@@ -302,9 +313,9 @@ private struct StatusPage: View {
             Spacer()
         }.alert("Update Personal Vibes now?", isPresented: $confirmUpdate) {
             Button("Cancel", role: .cancel) {}
-            Button("Update in Terminal") { setup.open("Update") }
+            Button("Update now") { Task { await setup.updateNow() } }
         } message: {
-            Text("This fast-forwards your Vibes checkout, updates dependencies, settings and Pi, then checks startup. Review any local changes first. Return here when Terminal finishes.")
+            Text("Vibes will update your checkout, dependencies, settings and Pi, check startup and rebuild this app if it changed. Review any local changes first.")
         }
     }
 }

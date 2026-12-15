@@ -29,6 +29,7 @@ class HomeUpdateTests(unittest.TestCase):
                     "TEST_BIN": str(self.bin), "TEST_NODE_BIN": str(Path(shutil.which("node")).parent),
                     "TEST_TRACE": str(self.root / "trace")}
         self.env.pop("VIBES_UPDATE_LOCKED", None)
+        self.env.pop("VIBES_APP_PATH", None)
         self.env.pop("VIBES_CHECK_READY", None)
         self.env.pop("INVENTORY", None)
         (self.home / ".nvm/nvm.sh").write_text(
@@ -360,6 +361,40 @@ if [ "${TEST_FAIL:-}" = edit ]; then touch "$TEST_LIVE/local-work"; fi
         self.assertNotEqual(self.update().returncode, 0)
         self.assertEqual(self.status()["steps"][-1]["name"], "node-env")
         self.assertFalse(self.status()["ok"])
+
+    def test_worktree_recovery_reaches_terminal_log_and_status(self):
+        linked = self.root / "other work"
+        self.git(self.repo, "worktree", "add", "--detach", str(linked))
+        for repo in (self.repo, linked):
+            result = subprocess.run([str(repo / "scripts/home-vibes"), "update"], env=self.env,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0)
+            status = self.status()
+            self.assertEqual(status["steps"][-1]["name"], "stage")
+            for output in (result.stderr, Path(status["log"]).read_text(), status["steps"][-1]["detail"]):
+                self.assertIn("git worktree list", output)
+                self.assertIn("standalone clone", output)
+                self.assertIn("vibes update", output)
+        self.assertTrue(linked.is_dir())
+        self.git(self.repo, "worktree", "remove", str(linked))
+        self.assertEqual(self.update().returncode, 0)
+
+    def test_app_step_uses_updated_build_and_retries_after_failure(self):
+        build = self.seed / "mac/build"
+        build.parent.mkdir()
+        build.write_text('#!/bin/bash\n[[ "$1" == --update ]] || exit 2\nexit "${TEST_BUILD_EXIT:-0}"\n')
+        build.chmod(0o755)
+        self.git(self.seed, "add", "mac/build")
+        self.git(self.seed, "commit", "-qm", "Add app builder")
+        self.git(self.seed, "push", "--quiet", str(self.root / "origin.git"), "main")
+        app = self.home / "Applications/Vibes.app"
+        app.mkdir(parents=True)
+        self.assertEqual(self.update(TEST_STARTUP_EXIT="7").returncode, 7)
+        self.assertNotIn("mac-app", [s["name"] for s in self.status()["steps"]])
+        self.assertEqual(self.update(TEST_BUILD_EXIT="9").returncode, 9)
+        self.assertEqual(self.status()["steps"][-1]["name"], "mac-app")
+        self.assertEqual(self.update().returncode, 0)
+        self.assertIn("mac-app", [s["name"] for s in self.status()["steps"] if s["ok"]])
 
     def test_dirty_checkout_is_not_changed(self):
         path = self.repo / "settings.template.json"

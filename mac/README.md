@@ -1,8 +1,16 @@
 # Personal Vibes for Mac
 
-On macOS 14 or later, run `mac/build` with Apple’s Command Line Tools installed. The app goes in `~/Applications` unless you supply a destination directory. Quit Vibes before rebuilding. Set `VIBES_UNIVERSAL=1` to build for both Apple silicon and Intel. `mac/dmg --local` builds a universal test image in `~/Downloads`; do not distribute the local image.
+On macOS 14 or later, run `mac/build` with Apple’s Command Line Tools installed. The app goes in `~/Applications` unless you supply a destination directory. Set `VIBES_UNIVERSAL=1` to build for both Apple silicon and Intel. `mac/dmg --local` builds a universal test image in `~/Downloads`; do not distribute the local image.
 
 The installer uses Git and the Node version in `.node-version` via nvm. It installs the pinned Pi and local package, then offers ChatGPT sign-in and `/onboard`. Nightly updates are optional. Refresh in Extensions, Skills & Prompts or Main agent runs Pi locally and saves a global startup inventory in `~/.pi/agent/vibes-inventory.json`.
+
+## Updates
+
+Choose **Maintenance → Update now** to run `vibes update` inside the app. The button updates the copy you opened, even if you built it in a custom folder. Terminal and nightly updates look in `~/Applications`. If you have an older app, run `vibes update` again after the first update downloads the new updater.
+
+After the startup check passes, Vibes compares the build inputs with the fingerprint in the installed app. It builds a replacement only when needed and verifies its signature before swapping the bundles. If compilation fails, the previous app stays in place. Choose **Show update log** for the error and retry after fixing it. Quit and reopen Vibes to use the new version.
+
+Automatic rebuilds apply to local builds only. They skip other apps named Vibes and copies signed with a Developer ID.
 
 ## App state
 

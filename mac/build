@@ -1,16 +1,47 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-work=$(mktemp -d)
+source ./sources
+resources=(scan features.mjs library.mjs preview.mjs requirements.mjs models.mjs pi.mjs)
+fingerprint=$(shasum -a 256 build sources Info.plist App.swift Artwork.swift "${sources[@]}" \
+    "${resources[@]}" install.sh connect.sh | shasum -a 256 | cut -d' ' -f1)
+
+if [[ ${1:-} == --update ]]; then target=$2; else target="${1:-$HOME/Applications}/Vibes.app"; fi
+original=$(stat -f '%d:%i' "$target" 2>/dev/null || true)
+if [[ ${1:-} == --update ]]; then
+    # Only refresh a local build. Never replace a different Vibes or downgrade a signed release.
+    if [[ -L "$target" || $(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null) != com.github.tmustier.vibes ]]; then
+        echo "Skipped $target: not a local Personal Vibes app."
+        exit 0
+    fi
+    signature=$(codesign -dv "$target" 2>&1)
+    if ! grep -qx 'Signature=adhoc' <<<"$signature"; then
+        echo "Skipped $target: use a signed release to update this copy."
+        exit 0
+    fi
+    if [[ $(plutil -extract VibesBuild raw "$target/Contents/Info.plist" 2>/dev/null) == "$fingerprint" ]]; then
+        echo "Vibes.app is up to date."
+        exit 0
+    fi
+    if lipo -verify_arch arm64 x86_64 "$target/Contents/MacOS/Vibes" 2>/dev/null; then VIBES_UNIVERSAL=1; fi
+else
+    if [[ -L "$target" || ( -e "$target" && $(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist") != com.github.tmustier.vibes ) ]]; then
+        echo "Another app already exists at $target" >&2
+        exit 1
+    fi
+fi
+dest=$(dirname "$target")
+mkdir -p "$dest"
+# Keep the new bundle on the same volume for an atomic exchange, even when Vibes is open.
+work=$(mktemp -d "$dest/.vibes-build-XXXXXX")
 trap 'rm -rf "$work"' EXIT
-dest=${1:-"$HOME/Applications"}
 app="$work/Vibes.app"
 res="$app/Contents/Resources"
-mkdir -p "$res" "$app/Contents/MacOS" "$work/Vibes.iconset" "$dest"
+mkdir -p "$res" "$app/Contents/MacOS" "$work/Vibes.iconset"
 cp Info.plist "$app/Contents/"
-cp scan features.mjs library.mjs preview.mjs requirements.mjs models.mjs pi.mjs "$res/"
+plutil -insert VibesBuild -string "$fingerprint" "$app/Contents/Info.plist"
+cp "${resources[@]}" "$res/"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-source ./sources
 compile() {
     swiftc -O -parse-as-library App.swift "${sources[@]}" "$@"
 }
@@ -82,24 +113,18 @@ terminal_action Tmux 'brew install tmux'
 terminal_action Chrome 'brew install --cask google-chrome'
 for file in "$res"/*.command; do bash -n "$file"; chmod +x "$file"; done
 codesign --force --sign - "$app"
-if [[ -e "$dest/Vibes.app" && "$(plutil -extract CFBundleIdentifier raw "$dest/Vibes.app/Contents/Info.plist")" != com.github.tmustier.vibes ]]; then
-    echo "Another app already exists at $dest/Vibes.app" >&2
+codesign --verify --strict --all-architectures "$app"
+if [[ $(stat -f '%d:%i' "$target" 2>/dev/null || true) != "$original" ]]; then
+    echo "Vibes.app changed during the build. Retry vibes update." >&2
     exit 1
 fi
-
-if [[ -d "$dest/Vibes.app" ]]; then
-    swift - "$dest/Vibes.app" <<'SWIFT'
-import AppKit
-let target = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
-let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.github.tmustier.vibes")
-if running.contains(where: { $0.bundleURL?.resolvingSymlinksInPath() == target }) {
-    FileHandle.standardError.write(Data("Quit Vibes before updating \(target.path), then run mac/build again.\n".utf8))
-    exit(1)
-}
-SWIFT
+if [[ -d "$target" && ! -L "$target" ]]; then
+    python3 ../scripts/swap-package-directories.py "$app" "$target"
+else
+    mv "$app" "$target"
 fi
-# ditto merges bundles. Remove the retired illustration so upgrades verify too.
-rm -f "$dest/Vibes.app/Contents/Resources/"{Dawn.png,Instructions.command}
-ditto "$app" "$dest/Vibes.app"
-codesign --verify --strict "$dest/Vibes.app"
-echo "$dest/Vibes.app"
+if [[ ${1:-} == --update ]]; then
+    echo "Updated Vibes.app. Quit and reopen Vibes to use the new app."
+else
+    echo "$target"
+fi
