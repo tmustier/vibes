@@ -127,12 +127,6 @@ struct LocalTools: Equatable {
         case "goal":
             return Capability(prompt: "/goal Fix the failing tests and verify the full suite passes.", example: "Pi checks the result against the objective before it marks the goal complete.",
                 instructions: "Set the objective with /goal followed by the task. Use /goal on its own to check progress, /goal pause to stop and /goal resume to continue after a pause or a blocker.", command: "/goal")
-        case "continue-shortcut":
-            return Capability(prompt: "Continue the current task.", example: "Pi receives “continue” as your next message.",
-                instructions: "Press Control + Shift + Return in Pi to send the message.", keys: [("⌃ ⇧ Return", "Send continue")])
-        case "files-widget":
-            return Capability(prompt: "/readfiles", example: "Browse files and changes without leaving Pi.",
-                instructions: "Add a folder path to choose where to start. Use j and k to navigate and Return to view a file.", command: "/readfiles")
         case "code-actions":
             return Capability(prompt: "/code", example: "Search the snippets Pi mentioned, then copy one or insert it into your draft.",
                 instructions: "Type to filter the list. Use /code blocks if you only want whole code blocks.", command: "/code",
@@ -186,7 +180,6 @@ extension Feature {
         case "imagegen": "Create and edit images"
         case "claude-artifacts": "Make slides and artifacts"
         case "amp-orbs": "Run cloud agents in Amp"
-        case "files-widget": "/readfiles"
         case "code-actions": "/code"
         case "raw-paste": "/paste"
         case "open": "/open"

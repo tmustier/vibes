@@ -1,6 +1,8 @@
-# Amp orb tools (opt-in)
+# Amp orb tools
 
-Enable `"amp-orbs": true` in the `features` map in `~/.pi/agent/vibes.json`, then run `vibes update` to install the CLI if needed. Sign in with `amp login` and run `/reload` in Pi. This loads Vibes' installed `extensions/amp-orbs.ts`, not a worktree. Requires an authenticated `amp` CLI on PATH. Existing subagent tools are unchanged.
+Amp orbs are on by default. Run `vibes update` to install the CLI if needed. Sign in with `amp login` and run `/reload` in Pi. The tools use the signed-in `amp` CLI on PATH. Existing subagent tools are unchanged.
+
+To opt out, set `"amp-orbs": false` under `features` in `~/.pi/agent/vibes.json` and run `/reload`.
 
 | Tool | Input | Behavior |
 |---|---|---|

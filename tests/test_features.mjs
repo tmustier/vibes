@@ -18,14 +18,15 @@ try {
 		{ source, extensions: ["!extensions/surf.ts", "-extensions/session-hud.ts", "!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] },
 		extras, observers, "git:github.com/me/fork",
 	] };
-	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true } };
+	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true, "continue-shortcut": true, "files-widget": false } };
 	fs.writeFileSync(settingsPath, JSON.stringify(settings));
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /cachemire: on \(personal\)/);
-	assert.match(cli(), /amp-orbs: off \(default\)/);
+	assert.match(cli(), /amp-orbs: on \(default\)/);
+	assert.doesNotMatch(cli(), /continue-shortcut:|files-widget:/);
 	assert.match(cli(), /pi-computer-use: off \(default\)/);
 	assert.match(cli(), /ui-harness: off \(default\)/);
-	assert.match(cli(), /codex-provider: off \(default\)/);
+	assert.match(cli(), /codex-provider: on \(default\)/);
 	assert.match(cli(), /goal: off \(default\)/);
 	assert.match(cli(), /mcp-broker: off \(default\)/);
 	assert.match(cli(), /background-compaction: off \(default\)/);
@@ -35,7 +36,7 @@ try {
 	assert.match(cli(), /goal: on \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /composer-predictions: on \(default\)/);
-	assert.match(cli(), /agent-skills: off \(default\)/);
+	assert.match(cli(), /agent-skills: on \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-artifacts": false } }));
 	assert.match(cli(), /claude-artifacts: off \(personal\)/);
@@ -57,14 +58,14 @@ try {
 	assert.match(cli(), /anthropic-gzip: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "anthropic-gzip": false } }));
 	assert.match(cli(), /anthropic-gzip: off \(personal\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": true } }));
-	assert.match(cli(), /amp-orbs: on \(personal\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": false, "codex-provider": false, "agent-skills": false } }));
+	for (const name of ["amp-orbs", "codex-provider", "agent-skills"]) assert.ok(cli().includes(`${name}: off (personal)`));
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli("migrate", "--source", source), /Preview only/);
 	assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath)), settings);
 	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), config);
 	assert.match(cli("migrate", "--source", source, "--apply"), /Applied\. Backups:/);
-	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { cachemire: true, surf: false, "session-hud": false } });
+	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { ...config.features, surf: false, "session-hud": false } });
 	const migrated = JSON.parse(fs.readFileSync(settingsPath));
 	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] });
 	assert.deepEqual(migrated.packages.slice(1), settings.packages.slice(1));
@@ -131,7 +132,7 @@ try {
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": false } }));
 	assert.equal(setupAmp().status, 0);
 	assert.equal(fs.existsSync(ampInstalled), false, "disabled users do not install Amp CLI");
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": true } }));
+	fs.writeFileSync(configPath, "{}");
 	assert.equal(setupAmp().status, 0);
 	assert.equal(fs.existsSync(ampInstalled), true, "enabled users without amp run the Amp CLI installer");
 	fs.rmSync(ampInstalled);

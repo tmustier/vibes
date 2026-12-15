@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -32,7 +33,11 @@ fixture = HomeUpdateTests()
 fixture.setUp()
 socket = str(fixture.root / "tmux.sock")
 try:
-    (fixture.bin / "pi").unlink()  # Use the real installed Pi for the model and startup check.
+    # The updater resets PATH. Forward through the fixture's bin directory even
+    # when the host installed Pi outside nvm. Never let it replace the host link.
+    pi = shutil.which("pi")
+    assert pi, "Install the pinned Pi before running the live test"
+    (fixture.bin / "pi").write_text(f'#!/bin/bash\nexec {shlex.quote(pi)} "$@"\n')
     npm = fixture.bin / "npm"
     npm.write_text('#!/bin/bash\nif [ "${TEST_PACKAGES_EXIT:-0}" != 0 ]; then\n'
                    'echo "Synthetic transient package failure. A normal vibes update retry now succeeds; do not edit sources."\n'

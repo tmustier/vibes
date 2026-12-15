@@ -2,6 +2,7 @@
 """Exercise the real home updater with local Git and synthetic package/Pi commands."""
 import json
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,7 +57,15 @@ nvm() {
         for name, content in {
             "npm": '#!/bin/bash\nprintf "npm %s node=%s\\n" "$*" "$TEST_NODE_SELECTED" >>"$TEST_TRACE"\nexit "${TEST_PACKAGES_EXIT:-0}"\n',
             "pi": f'#!/bin/bash\n[ "$1" = --version ] || printf "pi %s cwd=%s\\n" "$*" "$PWD" >>"$TEST_TRACE"\nprintf "{pinned_pi}\\n"\n',
-            "launchctl": '#!/bin/bash\nexit 1\n',
+            "launchctl": """#!/bin/bash
+echo "launchctl $*" >>"$TEST_TRACE"
+case $1 in
+  print-disabled) if [[ -f "$HOME/disabled" ]]; then echo '"ai.personal.pi-update" => disabled'; fi ;;
+  print) [[ -f "$HOME/loaded" ]] ;;
+  bootstrap) [[ -f "$3" ]] && touch "$HOME/loaded" ;;
+  *) exit 1 ;;
+esac
+""",
             # Homebrew without the cask, and a terminal-browser installed some other way.
             "brew": '#!/bin/bash\nprintf "brew %s\\n" "$*" >>"$TEST_TRACE"\n[ "$1" != list ]\n',
             "terminal-browser": '#!/bin/bash\nprintf "terminal-browser %s\\n" "$*" >>"$TEST_TRACE"\n',
@@ -69,6 +78,7 @@ nvm() {
         shutil.copy2(ROOT / "scripts/swap-package-directories.py", seed / "scripts/swap-package-directories.py")
         (seed / ".gitignore").write_text("node_modules/\n")
         shutil.copy2(UPDATER, seed / "scripts/home-update")
+        shutil.copy2(ROOT / "scripts/home-install-job", seed / "scripts/home-install-job")
         shutil.copy2(ROOT / "scripts/home-vibes", seed / "scripts/home-vibes")
         (seed / "scripts/vibes").write_text(
             '#!/bin/bash\nsource ' + repr(str(ROOT / "scripts/vibes")) + '\n'
@@ -176,7 +186,8 @@ nvm() {
         trace = (self.root / "trace").read_text().splitlines()
         for call in ("ensure-amp", "ui-harness-helper install", "pi-computer-use-helper install", "agent-skills sync"):
             self.assertEqual(trace.count(call), 1)
-        self.assertFalse((self.home / "Library/LaunchAgents").exists())
+        jobs = self.home / "Library/LaunchAgents"
+        self.assertEqual([job.name for job in jobs.iterdir()], ["ai.personal.pi-update.plist"])
 
     def test_empty_mcp_warning_reaches_status_without_retaining_inventory(self):
         (self.agent / "mcp.json").write_text('{"mcpServers":{"empty-server":{},"disabled":{"enabled":false}}}')
@@ -350,6 +361,30 @@ if [ "${TEST_FAIL:-}" = edit ]; then touch "$TEST_LIVE/local-work"; fi
         self.assertEqual((self.repo / "revision").read_text(), "new")
         self.assertEqual(dependency.read_text(), "install\n")
         self.assertEqual(list(self.root.glob(".vibes-package-stage-*")), [])
+
+    def test_nightly_updates_install_once_and_respect_custom_schedules_and_opt_out(self):
+        self.assertEqual(self.update().returncode, 0)
+        plist = self.home / "Library/LaunchAgents/ai.personal.pi-update.plist"
+        job = plistlib.loads(plist.read_bytes())
+        self.assertEqual(job["Label"], "ai.personal.pi-update")
+        self.assertEqual(job["ProgramArguments"], [str(self.repo.resolve() / "scripts/home-update")])
+        self.assertEqual(job["StartCalendarInterval"], {"Hour": 4, "Minute": 4})
+        self.assertTrue((self.home / "loaded").exists())
+        self.assertTrue((self.home / ".local/bin/vibes").samefile(self.repo / "scripts/home-vibes"))
+        job["StartCalendarInterval"]["Hour"] = 6
+        plist.write_bytes(plistlib.dumps(job))
+        self.assertEqual(self.update().returncode, 0)
+        self.assertEqual(plistlib.loads(plist.read_bytes()), job)
+        self.assertEqual((self.root / "trace").read_text().count("launchctl bootstrap"), 1)
+        (self.home / "loaded").unlink()
+        (self.home / "disabled").touch()
+        self.assertEqual(self.update().returncode, 0)
+        self.assertFalse((self.home / "loaded").exists())
+        (self.home / "disabled").unlink()
+        self.assertEqual(self.update().returncode, 0)
+        self.assertTrue((self.home / "loaded").exists())
+        self.assertEqual(plistlib.loads(plist.read_bytes()), job)
+        self.assertEqual(list(plist.parent.iterdir()), [plist])
 
     def test_startup_failure_is_recorded(self):
         self.assertEqual(self.update(TEST_STARTUP_EXIT="7").returncode, 7)

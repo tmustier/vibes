@@ -5,19 +5,17 @@ export const featureDefaults = {
 	// agent-default (not a user rule): 2026-10-16. Compress eligible Anthropic uploads.
 	"anthropic-gzip": true,
 	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
-	"agent-skills": false,
+	"agent-skills": true,
 	"background-compaction": false,
 	browser: true,
-	"claude-artifacts": true,
 	"claude-code": true,
 	"code-actions": true,
+	"codex-provider": true,
 	"composer-predictions": true,
 	"computer-use": true,
 	contextimate: true,
-	"continue-shortcut": true,
 	"extending-pi": true,
 	"fast-mode": true,
-	"files-widget": true,
 	goal: false,
 	imagegen: true,
 	inventory: true,
@@ -48,9 +46,10 @@ export const featureDefaults = {
 	"you-should-know": true,
 	whimsical: true,
 	wut: true,
-	"amp-orbs": false,
+	"amp-orbs": true,
+	"claude-artifacts": true,
 	cachemire: false,
-	// agent-default (not a user rule): 2026-12-14. Start local MCP servers on first use.
+	// agent-default (not a user rule): 2026-12-14. Trial: runs local MCP servers once, on first use, for every Pi process.
 	"mcp-broker": false,
 	meantime: false,
 	// agent-default (not a user rule): 2026-12-02. Trial alternative to Codex Computer Use; opt in.
@@ -58,9 +57,6 @@ export const featureDefaults = {
 	// Not a Pi extension: an experimental hack that gives Claude Code pi-computer-use's tools through
 	// scripts/pi-computer-use-mcp.mjs, in place of Codex Computer Use. Needs pi-computer-use on too.
 	"pi-computer-use-mcp": false,
-	// agent-default (not a user rule): 2026-12-12. Pi Codex Provider replaces Pi's openai-codex transport
-	// (persistent mode, Codex V2 compaction, audio input); opt in until it has run on more laptops.
-	"codex-provider": false,
 	// Opt-in browser + desktop MCP replacing browser, surf, computer-use, pi-computer-use, pi-computer-use-mcp.
 	"ui-harness": false,
 } as const;
@@ -78,8 +74,6 @@ export const INTERACTIVE_ONLY_FEATURES = [
 	"code-actions",
 	"composer-predictions",
 	"contextimate",
-	"continue-shortcut",
-	"files-widget",
 	"meantime",
 	"open",
 	"park",
@@ -143,9 +137,11 @@ export function readFeatureConfig(path: string): Partial<Record<FeatureName, boo
 		assert(features && typeof features === "object" && !Array.isArray(features), "features must be a boolean map");
 		const choices: Partial<Record<FeatureName, boolean>> = {};
 		for (const [name, enabled] of Object.entries(features)) {
-			assert(isFeature(name), `Unknown Vibes feature '${name}'; run vibes features to list names`);
+			// Retired wrappers must not break an installed config, even with an old opt-in.
+			const retired = name === "continue-shortcut" || name === "files-widget";
+			assert(isFeature(name) || retired, `Unknown Vibes feature '${name}'; run vibes features to list names`);
 			assert(typeof enabled === "boolean", `Vibes feature '${name}' must be true or false`);
-			choices[name] = enabled;
+			if (isFeature(name)) choices[name] = enabled;
 		}
 		return choices;
 	} catch (error) {

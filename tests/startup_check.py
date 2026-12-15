@@ -24,7 +24,7 @@ REQUIRED = {
     "skill:linkedin-lookup", "skill:unslop", "skill:visual-verify", "skill:tmux",
     "subagents", "wakes", "wut", "paste", "code", "usage", "ysk",
     "browser-import", "browser-status", "browser-reset",
-    "readfiles", "open", "voice-settings", "skill:chrome-cookies",
+    "persistent", "codex-provider", "skill:amp-orbs", "open", "voice-settings", "skill:chrome-cookies",
     "skill:radius-api", "skill:ask-granola", "skill:socratic-tutor", "skill:theory-of-mind", "claude-code-status",
 }
 
@@ -75,9 +75,9 @@ if "skill:nex-hr" in commands:
 missing = REQUIRED - commands
 if missing:
     sys.exit(f"Missing commands: {sorted(missing)}")
-unexpected = {"goal", "create-goal", "persistent", "codex-provider"} & commands
+unexpected = {"goal", "create-goal", "readfiles"} & commands
 if unexpected:
-    sys.exit(f"Opt-in commands loaded by default: {sorted(unexpected)}")
+    sys.exit(f"Retired or opt-in commands loaded by default: {sorted(unexpected)}")
 if mcp_source != "builtin:mcp":
     sys.exit(f"/mcp is not Pi's built-in MCP command: {mcp_source}")
 print(f"ok: {len(commands)} commands, no load errors")

@@ -2,7 +2,7 @@
 
 On macOS 14 or later, run `mac/build` with Apple’s Command Line Tools installed. The app goes in `~/Applications` unless you supply a destination directory. Set `VIBES_UNIVERSAL=1` to build for both Apple silicon and Intel. `mac/dmg --local` builds a universal test image in `~/Downloads`; do not distribute the local image.
 
-The installer uses Git and the Node version in `.node-version` via nvm. It installs the pinned Pi and local package, then offers ChatGPT sign-in and `/onboard`. Nightly updates are optional. Refresh in Extensions, Skills & Prompts or Main agent runs Pi locally and saves a global startup inventory in `~/.pi/agent/vibes-inventory.json`.
+The installer uses Git and the Node version in `.node-version` via nvm. It installs the pinned Pi and local package, then offers ChatGPT sign-in and `/onboard`. The installer schedules nightly updates at 04:04 local time by default. Refresh in Extensions, Skills & Prompts or Main agent runs Pi locally and saves a global startup inventory in `~/.pi/agent/vibes-inventory.json`.
 
 ## Updates
 

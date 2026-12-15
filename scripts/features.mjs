@@ -64,7 +64,9 @@ try {
 	else writeFileSync(join(backup, "vibes.json.absent"), "vibes.json did not exist before migration.\n");
 	// Write choices first so an interrupted migration cannot re-enable an excluded wrapper.
 	const config = existsSync(configPath) ? JSON.parse(readFileSync(configPath, "utf8")) : {};
-	for (const [path, value] of [[configPath, { ...config, features: choices }], [settingsPath, settings]]) {
+	// Preserve inert retired keys and other personal config such as keepModels.
+	config.features = { ...config.features, ...choices };
+	for (const [path, value] of [[configPath, config], [settingsPath, settings]]) {
 		writeFileSync(`${path}.vibes-tmp`, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
 		renameSync(`${path}.vibes-tmp`, path);
 	}

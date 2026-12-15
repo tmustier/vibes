@@ -161,6 +161,7 @@ run_step merge git -C "$staged" merge --ff-only origin/main
 VIBES="$staged" run_step node update_node
 run_step packages packages
 run_step promote promote_checkout
+if command -v launchctl >/dev/null; then run_step update-job "$repo/scripts/home-install-job"; fi
 run_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
 run_step amp node "$repo/scripts/ensure-amp.mjs"
 run_step surf node "$repo/scripts/surf-runtime.mjs" update

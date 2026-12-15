@@ -20,9 +20,11 @@ case ${0##*/} in
         [[ $# == 3 && $1 == clone && $2 == https://github.com/tmustier/vibes.git && $3 == "$HOME/projects/vibes" ]]
         mkdir -p "$3/scripts"
         cp package.json .node-version "$3/"
-        cp "$HOME/.local/bin/stub" "$3/scripts/home-vibes" ;;
+        cp "$HOME/.local/bin/stub" "$3/scripts/home-vibes"
+        cp "$HOME/.local/bin/stub" "$3/scripts/home-install-job" ;;
     npm) [[ -f ready ]] ;;
     open) [[ $* == '-b com.github.tmustier.vibes' ]]; touch returned ;;
+    home-install-job) touch scheduled ;;
     home-vibes) echo "home-vibes $*" ;;
     pi)
         case $* in
@@ -53,7 +55,7 @@ grep -Fxq '0:Pi and Vibes' "$state"
 [[ ! -e $home/launched ]]
 touch "$home/ready"
 install || { tail "$work/output"; exit 1; }
-[[ -f $home/returned && ! -f $home/launched ]]
+[[ -f $home/returned && -f $home/scheduled && ! -f $home/launched ]]
 [[ $(grep -c '^git clone ' "$home/calls") == 1 ]]
 grep -Fxq 'npm ci --omit=dev --ignore-scripts' "$home/calls"
 cutoff=$(node -p 'require("./package.json").piDependencyCutoff')

@@ -1,6 +1,6 @@
 # Personal Vibes
 
-A personal [Pi](https://pi.dev) setup with bundled extensions, skills and prompts. Features include browser tools, background subagents, voice, image generation, fast mode, context tools and Anthropic request compression. [Amp orbs](docs/amp-orbs.md) are optional.
+A personal [Pi](https://pi.dev) setup with bundled extensions, skills and prompts. Features include browser tools, background subagents, voice, image generation, fast mode, context tools and Anthropic request compression. [Amp orbs](docs/amp-orbs.md) are on by default. Sign in with `amp login` to use them.
 
 ## Install on a Mac
 
@@ -15,10 +15,11 @@ npm install -g --ignore-scripts \
   --before "$(node -p 'require("./package.json").piDependencyCutoff')" \
   "@earendil-works/pi-coding-agent@$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')"
 pi install "$HOME/projects/vibes"
+scripts/home-install-job
 pi
 ```
 
-Run `/onboard` in Pi. It preserves your settings and credentials, applies the initial profile in `profiles/home.vibes.json`, offers the nightly updater and checks startup and real tool use. The setup uses the `openai-codex` login and, for Claude models, Claude Code's own login (the `anthropic` login when the `claude-code` feature is off). Connect your own accounts and keep credentials and MCP configuration outside Git.
+Run `/onboard` in Pi. It preserves your settings and credentials, applies the initial profile in `profiles/home.vibes.json`, checks the nightly schedule and checks startup and real tool use. The setup uses the `openai-codex` login and, for Claude models, Claude Code's own login (the `anthropic` login when the `claude-code` feature is off). Connect your own accounts and keep credentials and MCP configuration outside Git.
 
 ## Choose features
 
@@ -30,7 +31,7 @@ Your choices live in `~/.pi/agent/vibes.json`:
 
 Run `vibes features` to list feature names and defaults. The initial home profile is not an overwrite policy: later choices stay yours. Dependencies remain installed when their features are off.
 
-Goals are opt-in. Set `"goal": true` under `features` and run `/reload` to use `/goal` and `/create-goal`. Personal Vibes still includes Control + Shift + Return to send “continue” and `/readfiles` to browse changes.
+Goals are opt-in. Set `"goal": true` under `features` and run `/reload` to use `/goal` and `/create-goal`.
 
 The optional [iMessage skill](optional-skills/imessage/SKILL.md) searches local Messages history and opens drafts. Add the absolute path of `optional-skills/imessage` in your clone to `skills` in `~/.pi/agent/settings.json` and run `/reload`. Reading needs Full Disk Access for your terminal. Sending through Messages uses UI Harness.
 
@@ -51,10 +52,10 @@ On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/
 
 - Pi can suggest a follow-up once the message queue is empty. Tab inserts an editable draft. Escape dismisses the suggestion. This uses an extra model request. Pi saves the response and whether you used the suggestion [in the local session](docs/usage-telemetry.md#side-calls). Use `/predictions off` for the session or set `"composer-predictions": false` in `features`.
 - Ask Pi to wake up at a given time, when a file appears or when a process exits. Use `/wakes` to see pending requests.
-- The model list now includes GPT-6.3 Astra. To keep a particular version during updates, put `"keepModels": ["gpt-6-astra"]` alongside `features` in `vibes.json`. The optional [Codex provider](docs/codex-provider.md) adds audio input and persistent mode.
+- The model list now includes GPT-6.3 Astra. To keep a particular version during updates, put `"keepModels": ["gpt-6-astra"]` alongside `features` in `vibes.json`. The [Codex provider](docs/codex-provider.md) is on by default. It adds audio input and the option to start persistent mode.
 - [Background compaction](docs/background-compaction.md) can prepare a summary while you work and keep later messages and tool results. Set `"background-compaction": true` to try it. Unused summaries still use quota.
 - The optional [MCP broker](docs/mcp-broker.md) starts local servers on demand instead of starting a copy in every Pi process. Read the guide before moving any servers.
-- [Skill sharing, UI Harness and Pi Computer Use](docs/other-agents.md) are optional. Review what sharing changes before enabling it.
+- [Skill sharing](docs/other-agents.md) is on by default. Updates move personal Pi skills to `~/.agents/skills`, leave links in Pi and share skills and enabled Computer Use with Claude Code. To keep Pi skills separate, set `"agent-skills": false` before the first update. UI Harness and Pi Computer Use remain optional.
 
 ## Claude artifacts
 
@@ -94,7 +95,11 @@ Use a standalone clone for the installed copy. If an update stops because the ch
 
 The home updater writes `~/.pi/agent/vibes-update.json` with `updater: "home"`, a success or failure result and step details, plus a personal update log. `vibes status` shows the structured result and launchd state. The update-status extension warns about failed or stale updates and recommends `vibes update`, not managed refresh. Home repairs stay local, create no central report and do not ask you to synchronize an AGENTS template.
 
-`scripts/home-install-job` installs the optional nightly macOS update job. The home command does not run managed refresh or hotfix jobs, update other workspaces or install upload jobs. `vibes chatgpt-update` is a separate opt-in command for the ChatGPT for Work app that Computer Use needs; see [existing setups](docs/existing-setups.md#chatgpt-native-updates) before running it.
+On macOS, installation and `vibes update` schedule `ai.personal.pi-update` for 04:04 local time by default. They keep existing schedules and respect `launchctl disable "gui/$(id -u)/ai.personal.pi-update"`. To stop a loaded job as well, run `launchctl bootout "gui/$(id -u)/ai.personal.pi-update"` between updates. To resume, run `launchctl enable "gui/$(id -u)/ai.personal.pi-update"` and `vibes update`.
+
+If you’re updating from a version without automatic scheduling, run `vibes update` again after it downloads the new script. Check the job with `vibes status`.
+
+The home command does not run managed refresh or hotfix jobs, update other workspaces or install upload jobs. `vibes chatgpt-update` is a separate opt-in command for the ChatGPT for Work app that Computer Use needs; see [existing setups](docs/existing-setups.md#chatgpt-native-updates) before running it.
 
 `vibes check` starts Pi in a hidden tmux session. Behaviour changes also need a real prompt and tool call. If Granola times out despite a valid login, see the [compatibility fix](docs/granola-mcp.md).
 

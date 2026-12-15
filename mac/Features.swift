@@ -16,10 +16,8 @@ extension Feature {
         case "composer-predictions": ("Composer predictions", "Suggest a follow-up with one extra model request. Press Tab to insert it.")
         case "computer-use": ("Computer Use", "Control Mac apps through ChatGPT for Work.")
         case "contextimate": ("Context usage", "See what fills the context window at startup.")
-        case "continue-shortcut": ("Continue shortcut", "Send “continue” with Control + Shift + Return.")
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")
         case "fast-mode": ("Fast mode", "Control response speed with /fast. Usage costs can change.")
-        case "files-widget": ("File browser", "Browse files and changes with /readfiles.")
         case "goal": ("Goals", "Set an objective with /goal. Pi keeps working across turns until it finishes or needs your help.")
         case "imagegen": ("Image generation", "Turn a description into an image, or edit an existing image with OpenAI.")
         case "inventory": ("Setup inventory", "Record loaded tools when a startup inventory is requested.")
@@ -75,7 +73,7 @@ extension Page {
         case .mainAgent: [(rawValue, ["read-agent-instructions"])]
         case .delegation: [(rawValue, ["subagents", "amp-orbs"])]
         case .autonomy: [(rawValue, ["goal", "wake", "queue-steer", "wut", "you-should-know", "send-approval"])]
-        case .shortcuts: [("Pi commands", ["code-actions", "continue-shortcut", "files-widget", "raw-paste", "open", "usage"])]
+        case .shortcuts: [("Pi commands", ["code-actions", "raw-paste", "open", "usage"])]
         case .skills: [
             ("Bundled skills", ["radius-api", "tmux", "extending-pi"]),
             ("Sharing", ["agent-skills"])

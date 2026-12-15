@@ -9,7 +9,7 @@ Orbs are Amp threads that run on Amp's machines, not this Mac. Prefer them to lo
 
 ## Pi tools (preferred)
 
-Enable the optional `amp-orbs` Vibes feature and reload. See [tool setup and protocol boundary](../../docs/amp-orbs.md). Use `create_thread` with the literal brief, absolute local `cwd`, explicit `mode`, and optional `project`, `title` and `features`. Its returned ID is tracked by this Pi session: questions, errors and settled work wake Pi without polling or a wait call. Use `get_thread_status` to read the live response, `send_thread_message` to steer or answer an ordinary question, and `wait_for_threads` to await all listed threads. No intermediary Amp model is called.
+Vibes enables `amp-orbs` by default. Sign in with `amp login` if needed. See [tool setup and protocol boundary](../../docs/amp-orbs.md). Use `create_thread` with the literal brief, absolute local `cwd`, explicit `mode`, and optional `project`, `title` and `features`. Its returned ID is tracked by this Pi session: questions, errors and settled work wake Pi without polling or a wait call. Use `get_thread_status` to read the live response, `send_thread_message` to steer or answer an ordinary question, and `wait_for_threads` to await all listed threads. No intermediary Amp model is called.
 
 For Claude Code, pass `mode: "external-agent:claude-code"` and `features: ["model:claude-opus-5-5", "effort:high"]`. Unknown feature/model strings may silently be ignored by Amp; verify the applied features and actual model.
 

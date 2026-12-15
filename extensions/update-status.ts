@@ -36,7 +36,7 @@ function installationFailed(status: UpdateStatus): boolean {
 }
 
 export function updateWarning(status: UpdateStatus | undefined, now: number): string | undefined {
-	if (!status) return "No Vibes update has been recorded on this Mac. Run `vibes update`; /onboard can set up optional nightly updates.";
+	if (!status) return "No Vibes update has been recorded on this Mac. Run `vibes update` to update now and check the nightly schedule.";
 	const finished = new Date(status.finishedAt);
 	const when = finished.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 	if (now - finished.getTime() > STALE_AFTER_MS) {

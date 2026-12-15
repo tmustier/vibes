@@ -16,7 +16,7 @@ evidence.mkdir(parents=True, exist_ok=True)
 prompt = (
     "Run this synthetic acceptance test using actual tools. First call papercut once with note "
     "'The synthetic fixture required a second lookup.' and context 'public-release-fixture'. "
-    "Then use bash to run exactly: printf PUBLIC_RELEASE_OK > proof.txt. "
+    "Then use bash to run exactly this line:\nprintf PUBLIC_RELEASE_OK > proof.txt\n"
     "Do not invoke any other tools or submit anything remotely. Report the local capture result."
 )
 with tempfile.TemporaryDirectory(prefix="vibes-public-acceptance-") as scratch:

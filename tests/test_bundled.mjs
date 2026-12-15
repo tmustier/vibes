@@ -443,7 +443,7 @@ fs.rmSync(path.join(project, ".pi", "npm", "node_modules", "mitsupi", "skills", 
 await sessionStart(predicted, true);
 assert.equal((await skills(predictedSkills)).length, 1, "discover sees the newly installed package, not the prediction");
 
-// The packaged shortcut must be discovered outside the Vibes checkout, not just in its .pi dir.
+// Resolve the installed bundle outside the Vibes checkout, not just in its .pi dir.
 const outside = fs.mkdtempSync(path.join(scratch, "outside-"));
 fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ packages: [root] }));
 const settingsManager = SettingsManager.create(outside, agentDir);
@@ -451,14 +451,9 @@ const resources = await new DefaultPackageManager({ cwd: outside, agentDir, sett
 // YSK must see requests after the other bundled hooks. Check Pi's resolved load order.
 const extensions = resources.extensions.filter(({ enabled }) => enabled).map(({ path: file }) => path.basename(file));
 assert.equal(extensions.at(-1), "you-should-know.ts", "YSK must load after the bundled request rewriters");
-const shortcuts = resources.extensions.filter(({ path: file, enabled }) => enabled && file.endsWith("/continue-shortcut.ts"));
-assert.equal(shortcuts.length, 1, "one packaged continue shortcut outside the checkout");
-const handlers = new Map();
-const messages = [];
-const shortcut = (await import(pathToFileURL(shortcuts[0].path))).default;
-await shortcut({ registerShortcut: (key, options) => handlers.set(key, options.handler), sendUserMessage: (text) => messages.push(text) });
-await handlers.get("ctrl+shift+enter")({});
-assert.deepEqual(messages, ["continue"]);
+for (const retired of ["continue-shortcut.ts", "files-widget.ts"]) {
+	assert.equal(extensions.includes(retired), false, `${retired} is no longer bundled`);
+}
 
 process.chdir(os.tmpdir());
 fs.rmSync(scratch, { recursive: true, force: true });

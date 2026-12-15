@@ -1,16 +1,16 @@
 # Vibes skills in other agents
 
-`agent-skills` is **off by default**. Turning it on shares skills with other agents on this computer, moves personal Pi skills into a shared folder, and can register a Computer Use server with Claude Code. Review your personal skills before sharing them.
+`agent-skills` is **on by default**. Each update shares skills with other agents on this computer, moves personal Pi skills into a shared folder, and can register a Computer Use server with Claude Code. To keep Pi skills separate, opt out before your first update.
 
 ## Turn sharing on or off
 
-Set `"agent-skills": true` under `features` in `~/.pi/agent/vibes.json`, keeping your other choices. From the Vibes checkout, run:
+Set `"agent-skills": false` under `features` in `~/.pi/agent/vibes.json` to opt out. Remove that entry to resume sharing. The next `vibes update` applies your choice. To sync immediately from the Vibes checkout, run:
 
 ```bash
 node scripts/agent-skills.mjs sync
 ```
 
-Run the same command after changing features or installing another agent. To stop sharing, set `"agent-skills": false` and sync again. Vibes removes its own bundled skill links, Claude Code links and Computer Use registration. **Personal skills stay shared**, including the links back to their original locations.
+When you opt out, Vibes removes its own bundled skill links, Claude Code links and Computer Use registration. **Personal skills stay shared**, including the links back to their original locations.
 
 ## What sync changes
 

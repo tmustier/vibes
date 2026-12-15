@@ -256,7 +256,7 @@ private struct StatusPage: View {
                     HStack(spacing: 0) {
                         link("switch.2", "All features", featureSummary) { setup.follow(.features) }
                         Divider().frame(height: 34)
-                        link("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are optional.") { setup.follow(.maintenance) }
+                        link("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are on by default.") { setup.follow(.maintenance) }
                     }.panel()
                 }
             }
@@ -282,7 +282,7 @@ private struct StatusPage: View {
                         Item("arrow.triangle.2.circlepath", "Updating Personal Vibes…", "You can follow progress in the update log.")
                         ProgressView().controlSize(.small).padding(.trailing)
                     } else {
-                        Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are optional.")
+                        Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are on by default.")
                         Button("Update now…") { confirmUpdate = true }.buttonStyle(KeyButton())
                             .focused($action, equals: "update").disabled(!setup.canUpdate).padding(.trailing)
                     }

@@ -19,7 +19,7 @@ Use `~/.pi/agent/vibes.json` for ordinary Vibes feature choices:
 { "features": { "surf": false, "cachemire": true, "meantime": true } }
 ```
 
-Names match `extensions/<name>.ts`; `vibes features` lists choices and defaults. Amp orbs, Cachemire and Meantime default off. Vibes controls loading, not extension-specific flags: Meantime also needs `"enabled": true` in `~/.pi/agent/pi-meantime.json` (project config can override it). Opt-ins use the installed Vibes copy.
+Names match `extensions/<name>.ts`; `vibes features` lists choices and defaults. Cachemire and Meantime default off. Amp orbs, Pi Codex Provider and [skill sharing](other-agents.md) default on. Vibes controls loading, not extension-specific flags: Meantime also needs `"enabled": true` in `~/.pi/agent/pi-meantime.json` (project config can override it). Opt-ins use the installed Vibes copy.
 
 For an existing personal setup:
 
@@ -135,7 +135,7 @@ Extension shortcut conflict: 'ctrl+shift+enter' registered by both A and B. Usin
 
 Two copies of an extension, often one global and one project-local (a repo's `.pi/extensions/`). It shows only inside that repo. Keep one copy.
 
-Vibes ships `Ctrl+Shift+Enter` (send “continue”) through `extensions/continue-shortcut.ts`, so it works in every folder. If an older global `~/.pi/agent/extensions/continue-shortcut.ts` duplicates it, compare the files and remove the redundant copy recoverably. If it is a symlink, remove only the link, not its target. The old repo-local `.pi/extensions/continue-shortcut.ts` is no longer needed.
+Vibes no longer ships the Continue shortcut or the file browser. Older `continue-shortcut` and `files-widget` preferences are ignored. Keep any separately installed copies the user chose.
 
 ## Separate entries for packages Vibes bundles
 
@@ -143,11 +143,11 @@ The bundled copy steps aside for matching resources a separately installed packa
 
 Back up settings and remove the redundant package entry, or exclude only its overlapping resources when the package also supplies unrelated ones; its source stays. Do not exclude Vibes to clear the warning. Then confirm in `vibes inventory` that the Vibes resource loads: a clean start alone does not show which copy won.
 
-Computer Use and Session HUD are rolling defaults inside Vibes: remove redundant separate entries after comparing them, then run `vibes update` to fetch their published npm `latest`. All other bundled versions and Pi remain pinned. The home updater refreshes these packages explicitly; it does not install a nightly or hotfix job.
+Computer Use and Session HUD are rolling defaults inside Vibes: remove redundant separate entries after comparing them, then run `vibes update` to fetch their published npm `latest`. All other bundled versions and Pi remain pinned. The home updater refreshes these packages during manual and nightly updates.
 
 ### Pinet declares the same npm name as pi-extensions
 
-`gugu91/pinet` currently names its root package `pi-extensions`, but a Slack-only installation loads `slack-bridge/dist/index.js`. That is not a personal copy of Vibes' `/code`, `/paste`, `/usage` or `/readfiles` modules: their wrappers match their explicit entry paths, not just the npm name. Keep the Slack package and its resource filters; do not remove it or exclude these Vibes wrappers merely because the names match. Verify the actual loaded resources with `vibes check` and the command list. A real personal copy loading the matching module still takes precedence.
+`gugu91/pinet` currently names its root package `pi-extensions`, but a Slack-only installation loads `slack-bridge/dist/index.js`. That is not a personal copy of Vibes' `/code`, `/paste` or `/usage` modules: their wrappers match their explicit entry paths, not just the npm name. Keep the Slack package and its resource filters; do not remove it or exclude these Vibes wrappers merely because the names match. Verify the actual loaded resources with `vibes check` and the command list. A real personal copy loading the matching module still takes precedence.
 
 ### Pinet update fails to build model-aware compaction
 
@@ -313,9 +313,9 @@ For an existing setup, update Vibes, run its settings sync and inspect any perso
 
 The home command routes `vibes update` to `scripts/home-update`. It fetches `origin/main` only, updates the local installation and verifies startup. It does not merge an upstream remote or push changes. Preserve personal settings, feature choices and existing `AGENTS.md`; `AGENTS.template.md` is optional reference material, not a managed replacement.
 
-The home command does not install update, refresh, hotfix or upload jobs. Inspect any existing launchd or cron jobs before changing them; remove obsolete jobs only with the user's approval. Do not replace them with an automatic schedule during onboarding.
+The Mac installer and `vibes update` set up the [nightly home update](../README.md#updates) by default. They preserve existing schedules and explicit opt-outs. Do not remove unrelated jobs or install refresh, hotfix or upload jobs.
 
-Generic refresh and hotfix utilities remain available for explicit opt-in use under `ai.vibes.*` launchd labels. They are separate from the home updater. Read their behavior before invoking or scheduling them: they may run broader package updates or configured telemetry sends. No automatic jobs are required for a home setup.
+Generic refresh and hotfix utilities remain available for explicit opt-in use under `ai.vibes.*` launchd labels. They are separate from the home updater. Read their behavior before invoking or scheduling them: they may run broader package updates or configured telemetry sends.
 
 Telemetry defaults to `null` (local-only). Choose a private destination explicitly before sending; see [telemetry destinations](telemetry-destinations.md). A connection failure does not establish that credentials are invalid. Inspect the actual error rather than reinstalling packages or removing accounts to hide it.
 

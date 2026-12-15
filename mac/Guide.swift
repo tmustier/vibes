@@ -95,7 +95,7 @@ struct Installer: View {
 
 private struct InventoryNotice: View {
     var body: some View {
-        Text("Nightly updates are optional. Telemetry has no remote destination by default. [Privacy](https://github.com/tmustier/vibes#privacy)")
+        Text("Updates run nightly by default. Telemetry stays local unless you choose a destination. [Privacy](https://github.com/tmustier/vibes#privacy)")
             .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
     }
 }

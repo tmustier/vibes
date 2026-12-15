@@ -1,4 +1,4 @@
-# Appended to the Terminal preamble by mac/build. Never replace a checkout or schedule updates here.
+# Appended to the Terminal preamble by mac/build. Never replace an existing checkout.
 mkdir -p "$PI_CODING_AGENT_DIR"
 state="$PI_CODING_AGENT_DIR/vibes-home-bootstrap"
 if [[ -f $state ]]; then
@@ -44,6 +44,8 @@ npm install -g --ignore-scripts \
     --before "$(node -p 'require("./package.json").piDependencyCutoff')" \
     "@earendil-works/pi-coding-agent@$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')"
 pi install "$repo"
+step "Nightly updates"
+"$repo/scripts/home-install-job"
 record connect
 trap - EXIT
 echo 'Pi is installed. Return to Vibes to sign in.'

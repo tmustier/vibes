@@ -48,28 +48,37 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     config = agent / "vibes.json"
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     default = commands(agent, project)
+    assert {"persistent", "codex-provider"} <= default, "Pi Codex Provider loads by default"
     assert "cache" not in default and "pace" not in default
-    assert not {"goal", "create-goal", "codex-provider", "persistent"} & default
-    assert {"readfiles", "code", "paste", "usage"} <= default
+    assert not {"goal", "create-goal", "readfiles"} & default
+    assert {"code", "paste", "usage"} <= default, "other pi-extensions modules remain bundled"
+    config.write_text(json.dumps({"features": {"continue-shortcut": True, "files-widget": True}}))
+    assert commands(agent, project) == default, "retired opt-ins are inert, not startup errors"
     config.write_text(json.dumps({"features": {"goal": True}}))
-    assert commands(agent, project) == default | {"goal", "create-goal"}
-    config.write_text(json.dumps({"features": {"goal": False, "codex-provider": True}}))
-    assert {"codex-provider", "persistent"} <= commands(agent, project)
+    assert commands(agent, project) == default | {"goal", "create-goal"}, "goal opt-in loads its extension and prompt"
+    config.write_text(json.dumps({"features": {"goal": False}}))
+    assert commands(agent, project) == default, "explicit goal opt-out remains supported"
     config.unlink()
     settings.write_text(json.dumps({"packages": [str(ROOT), str(ROOT / "node_modules/pi-codex-goal")]}))
-    assert commands(agent, project) == default | {"goal", "create-goal"}, "a separate Goal install still loads"
+    assert commands(agent, project) == default | {"goal", "create-goal"}, "separately installed goal still loads"
+    files_widget = {"source": str(ROOT / "node_modules/pi-extensions"),
+                    "extensions": ["files-widget/index.ts"], "skills": [], "prompts": []}
+    settings.write_text(json.dumps({"packages": [str(ROOT), files_widget]}))
+    config.write_text(json.dumps({"features": {"files-widget": False}}))
+    assert commands(agent, project) == default | {"readfiles"}, "retired settings do not disable a separately selected files-widget"
+    config.unlink()
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     assert ("skill:artifact-design" in default) == bool(shutil.which("claude")), "Claude artifact tools add nothing without Claude Code"
     config.write_text(json.dumps({"features": {"claude-artifacts": False}}))
     assert not {"skill:artifact-design", "skill:artifact-capabilities"} & commands(agent, project), "the feature opt-out also removes its skills"
     config.unlink()
-    assert {"predictions", "skill:surf", "open", "ysk", "claude-code-status"} <= default
+    assert {"predictions", "skill:amp-orbs", "skill:surf", "open", "ysk", "claude-code-status"} <= default
     settings.write_text(json.dumps({"packages": [str(ROOT), str(ROOT / "node_modules/pi-you-should-know")]}))
     assert "ysk" in commands(agent, project), "a separately installed copy must not register /ysk twice"
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False, "codex-provider": False}}))
     opted = commands(agent, project)
-    assert "predictions" not in opted
+    assert not {"persistent", "codex-provider", "predictions"} & opted
     assert "cache" in opted and "pace" not in opted and "skill:surf" not in opted, "Vibes must not bypass the Meantime experimental flag"
     assert "open" not in opted and "ysk" not in opted, "named opt-outs also disable Vibes-owned extensions"
     assert "claude-code-status" not in opted, "personal opt-out disables the Claude Code provider"

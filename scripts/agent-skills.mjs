@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Vibes skills for every agent, through the shared ~/.agents/skills folder (`agent-skills` feature).
 //
-//   agent-skills.mjs sync   opt in with "agent-skills": true in vibes.json features.
+//   agent-skills.mjs sync   opt out with "agent-skills": false in vibes.json features.
 //
 // Most agents read ~/.agents/skills: Pi, Codex, Amp, Antigravity, OpenCode, Droid and Cursor.
 // With the feature on, sync:
@@ -34,7 +34,7 @@ const COMPUTER_USE = "vibes-computer-use";
 // Vibes skills that work from any agent, and the Vibes feature that switches each one off.
 // extending-pi and unslop only work with Pi, so they stay Pi's.
 const SKILLS = {
-	"optional-skills/amp-orbs": "amp-orbs",
+	"skills/amp-orbs": "amp-orbs",
 	"skills/ask-granola": null,
 	"skills/bro": null,
 	"skills/chrome-cookies": null,

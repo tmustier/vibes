@@ -155,8 +155,9 @@ import SwiftUI
         setup.browser.openFeature(feature("codex-provider"))
         assert(setup.page == .models && setup.browser.modelQuery.isEmpty && setup.browser.selections[.models] == "codex-provider")
         assert(setup.browserSections(on: .models, query: " /persistent ").flatMap(\.rows).map(\.id) == ["codex-provider"])
-        assert(feature("continue-shortcut").group == .shortcuts && feature("files-widget").group == .shortcuts)
-        for id in ["codex-provider", "agent-skills", "amp-orbs", "mcp-broker"] { assert(!feature(id).enabled) }
+        assert(setup.feature("continue-shortcut") == nil && setup.feature("files-widget") == nil)
+        for id in ["codex-provider", "agent-skills", "amp-orbs"] { assert(feature(id).enabled) }
+        assert(!feature("mcp-broker").enabled)
         setup.browser.featureQuery = "/codex-provider usage"
         assert(index().flatMap(\.rows).map(\.id) == ["codex-provider"])
         setup.browser.featureQuery = ""
@@ -174,8 +175,7 @@ import SwiftUI
             assert(setup.feature(id) != nil)
             let capability = tools.details(id, piComputerEnabled: false)
             assert(!capability.instructions.isEmpty && !capability.example.isEmpty)
-            if id == "continue-shortcut" { assert(!capability.keys.isEmpty && capability.command == nil) }
-            else if Page.shortcuts.ids.contains(id) { assert(capability.command == feature(id).action) }
+            if Page.shortcuts.ids.contains(id) { assert(capability.command == feature(id).action) }
             if id == "queue-steer" { assert(capability.instructions.contains("/reload") && !capability.keys.isEmpty) }
             for need in capability.prerequisites {
                 if let installer = need.installer {

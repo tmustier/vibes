@@ -57,16 +57,18 @@ const sync = () => execFileSync(process.execPath, [join(root, "scripts/agent-ski
 const shared = (name) => join(home, ".agents/skills", name);
 const claude = (name) => join(home, ".claude/skills", name);
 try {
-	// Sharing is opt-in: no moves, state file, new links or Claude calls by default.
+	// A personal opt-out before the first sync must prevent all changes.
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": false } }));
 	sync();
 	assert.ok(!isLink(join(agent, "skills/mine")) && !existsSync(shared("mine")));
 	assert.ok(!existsSync(join(agent, "vibes-agent-skills.json")) && !existsSync(join(home, "claude-calls")));
 	assert.ok(!isLink(shared("pi")) && !isLink(claude("chrome-cookies")));
 
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false } }));
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { surf: false } }));
 	sync();
 	// Vibes skills are linked into the shared folder; Pi-only ones and switched-off ones are not.
-	assert.ok(!isLink(shared("amp-orbs")), "Amp is opt-in independently of sharing");
+	assert.equal(readlinkSync(shared("amp-orbs")), join(root, "skills/amp-orbs"));
+	assert.ok(existsSync(join(claude("amp-orbs"), "SKILL.md")));
 	assert.ok(!isLink(shared("google-workspace-stack")), "respects exclusions on the public package");
 	assert.equal(readlinkSync(shared("ask-granola")), join(root, "skills/ask-granola"));
 	assert.equal(readlinkSync(shared("theory-of-mind")), join(root, "skills/theory-of-mind"));
@@ -101,10 +103,9 @@ try {
 	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "Computer Use is added once");
 	assert.ok(!isLink(shared("mine")));
 
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false, "amp-orbs": true } }));
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { surf: false, "amp-orbs": false } }));
 	sync();
-	assert.equal(readlinkSync(shared("amp-orbs")), join(root, "optional-skills/amp-orbs"));
-	assert.ok(existsSync(join(claude("amp-orbs"), "SKILL.md")));
+	assert.ok(!isLink(shared("amp-orbs")) && !isLink(claude("amp-orbs")), "Amp opt-out removes shared links");
 
 	// The experimental pi-computer-use bridge replaces Codex Computer Use, run against the `pi` on PATH.
 	const piRoot = join(home, "pi-install/lib/node_modules/@earendil-works/pi-coding-agent");
@@ -128,7 +129,7 @@ try {
 	const uiHarnessBin = join(uiHarnessRoot, "bin/ui-harness");
 	const uiHarnessApp = process.platform === "darwin" ? join(uiHarnessRoot, "UI Harness Mac Tools.app") : null;
 	const uiHarnessSkill = join(uiHarnessRoot, "skill");
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, "ui-harness": true } }));
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "amp-orbs": false, "ui-harness": true } }));
 	sync();
 	assert.equal(server(), undefined, "unbuilt ui-harness removes old Computer Use server instead of falling back");
 	assert.ok(!isLink(shared("amp-orbs")) && !isLink(claude("amp-orbs")));
