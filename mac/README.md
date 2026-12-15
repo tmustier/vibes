@@ -8,7 +8,7 @@ The installer uses Git and the Node version in `.node-version` via nvm. It insta
 
 Choose **Maintenance → Update now** to run `vibes update` inside the app. The button updates the copy you opened, even if you built it in a custom folder. Terminal and nightly updates look in `~/Applications`. If you have an older app, run `vibes update` again after the first update downloads the new updater.
 
-After the startup check passes, Vibes compares the build inputs with the fingerprint in the installed app. It builds a replacement only when needed and verifies its signature before swapping the bundles. If compilation fails, the previous app stays in place. Choose **Show update log** for the error and retry after fixing it. Quit and reopen Vibes to use the new version.
+Once the Vibes packages and Pi install successfully and Pi passes its startup check, Vibes compares the build inputs with the fingerprint in the installed app. It builds a replacement only when needed and verifies its signature before swapping the bundles. If a separate task such as updating Amp fails, `vibes status` still reports the failure, but Vibes can rebuild the app. If compilation fails, the previous app stays in place. Choose **Show update log** for the error and retry after fixing it. Quit and reopen Vibes to use the new version.
 
 Automatic rebuilds apply to local builds only. They skip other apps named Vibes and copies signed with a Developer ID.
 

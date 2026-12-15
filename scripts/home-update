@@ -18,6 +18,7 @@ previous=""
 stage_dir=""
 current_step="logging"
 failure_detail=""
+maintenance_result=0
 # Return a short result to the caller while the full output goes to the log.
 exec 3>&2
 finish() {
@@ -29,6 +30,8 @@ finish() {
   if [ "$result" -ne 0 ]; then
     record "${current_step:-update}" fail "${failure_detail:-exit $result}"
     printf 'Vibes update failed at %s. %s\n' "${current_step:-update}" "${failure_detail:-See $LOG_FILE}" >&3
+  else
+    result=$maintenance_result
   fi
   python3 - "$STATUS_FILE" "$NOTES_FILE" "$LOG_FILE" "$result" ${RESULTS[@]+"${RESULTS[@]}"} <<'PY'
 from datetime import datetime, timezone
@@ -75,6 +78,20 @@ run_step() {
   "$@"
   record "$current_step" ok "$step_detail"
   current_step=""
+}
+# Independent commands report their own failures but do not block the app.
+# Keep run_step unconditional so Bash still stops inside multi-step installs.
+maintenance_step() {
+  local name=$1 rc
+  shift
+  if "$@"; then
+    record "$name" ok ""
+  else
+    rc=$?
+    record "$name" fail "exit $rc"
+    printf 'Vibes update failed at %s. See %s\n' "$name" "$LOG_FILE" >&3
+    if [ "$maintenance_result" -eq 0 ]; then maintenance_result=$rc; fi
+  fi
 }
 setup_log() {
   mkdir -p "$(dirname "$LOG_FILE")"
@@ -161,22 +178,31 @@ run_step merge git -C "$staged" merge --ff-only origin/main
 VIBES="$staged" run_step node update_node
 run_step packages packages
 run_step promote promote_checkout
-if command -v launchctl >/dev/null; then run_step update-job "$repo/scripts/home-install-job"; fi
-run_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
-run_step amp node "$repo/scripts/ensure-amp.mjs"
-run_step surf node "$repo/scripts/surf-runtime.mjs" update
-run_step settings node "$repo/scripts/sync-settings.mjs" "$previous" "$repo" "$AGENT_DIR"
+if command -v launchctl >/dev/null; then
+  # A scheduler failure can wait, but don't change another installation's Pi settings.
+  if [ "$HOME/.local/bin/vibes" -ef "$repo/scripts/home-vibes" ]; then
+    maintenance_step update-job "$repo/scripts/home-install-job"
+  else
+    run_step update-job "$repo/scripts/home-install-job"
+  fi
+fi
+maintenance_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
+maintenance_step amp node "$repo/scripts/ensure-amp.mjs"
+maintenance_step surf node "$repo/scripts/surf-runtime.mjs" update
+maintenance_step settings node "$repo/scripts/sync-settings.mjs" "$previous" "$repo" "$AGENT_DIR"
 run_step pi install_pi
-run_step models refresh_models
-run_step terminal-browser update_terminal_browser
+maintenance_step models refresh_models
+maintenance_step terminal-browser update_terminal_browser
 # Each helper reads the user's feature choices. Sync also retires its own links on opt-out.
-run_step ui-harness node "$repo/scripts/ui-harness-helper.mjs" install
-run_step pi-computer-use node "$repo/scripts/pi-computer-use-helper.mjs" install
-run_step agent-skills node "$repo/scripts/agent-skills.mjs" sync
+maintenance_step ui-harness node "$repo/scripts/ui-harness-helper.mjs" install
+maintenance_step pi-computer-use node "$repo/scripts/pi-computer-use-helper.mjs" install
+maintenance_step agent-skills node "$repo/scripts/agent-skills.mjs" sync
 run_step startup startup_check
 run_step checkout-clean check_clean
 app_path=${VIBES_APP_PATH:-"$HOME/Applications/Vibes.app"}
 if [[ -d "$app_path" ]]; then run_step mac-app update_app; fi
-printf '=== update succeeded: %s ===\n' "$(git -C "$repo" rev-parse --short HEAD)"
+if [ "$maintenance_result" -eq 0 ]; then
+  printf '=== update succeeded: %s ===\n' "$(git -C "$repo" rev-parse --short HEAD)"
+fi
 }
 home_update_main "$@"

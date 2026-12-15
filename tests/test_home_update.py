@@ -362,6 +362,15 @@ if [ "${TEST_FAIL:-}" = edit ]; then touch "$TEST_LIVE/local-work"; fi
         self.assertEqual(dependency.read_text(), "install\n")
         self.assertEqual(list(self.root.glob(".vibes-package-stage-*")), [])
 
+    def test_a_foreign_command_still_stops_before_settings_sync(self):
+        command = self.home / ".local/bin/vibes"
+        command.parent.mkdir(parents=True)
+        command.write_text("another installation")
+        self.assertNotEqual(self.update().returncode, 0)
+        self.assertEqual(self.status()["steps"][-1]["name"], "update-job")
+        self.assertEqual(command.read_text(), "another installation")
+        self.assertFalse((self.agent / "sync-proof").exists())
+
     def test_nightly_updates_install_once_and_respect_custom_schedules_and_opt_out(self):
         self.assertEqual(self.update().returncode, 0)
         plist = self.home / "Library/LaunchAgents/ai.personal.pi-update.plist"
@@ -419,12 +428,23 @@ if [ "${TEST_FAIL:-}" = edit ]; then touch "$TEST_LIVE/local-work"; fi
         build.parent.mkdir()
         build.write_text('#!/bin/bash\n[[ "$1" == --update ]] || exit 2\nexit "${TEST_BUILD_EXIT:-0}"\n')
         build.chmod(0o755)
-        self.git(self.seed, "add", "mac/build")
+        amp = self.seed / "scripts/ensure-amp.mjs"
+        amp.write_text('process.exit(Number(process.env.TEST_AMP_EXIT || 0));\n')
+        self.git(self.seed, "add", "mac/build", "scripts/ensure-amp.mjs")
         self.git(self.seed, "commit", "-qm", "Add app builder")
         self.git(self.seed, "push", "--quiet", str(self.root / "origin.git"), "main")
         app = self.home / "Applications/Vibes.app"
         app.mkdir(parents=True)
-        self.assertEqual(self.update(TEST_STARTUP_EXIT="7").returncode, 7)
+        result = self.update(TEST_AMP_EXIT="12")
+        self.assertEqual(result.returncode, 12)
+        self.assertIn("failed at amp", result.stderr)
+        status = self.status()
+        self.assertFalse(status["ok"])
+        self.assertEqual([s["name"] for s in status["steps"] if not s["ok"]], ["amp"])
+        self.assertEqual(status["steps"][-1]["name"], "mac-app")
+        self.assertNotIn("update succeeded", Path(status["log"]).read_text())
+        self.assertEqual(self.update(TEST_AMP_EXIT="12", TEST_STARTUP_EXIT="7").returncode, 7)
+        self.assertEqual([s["name"] for s in self.status()["steps"] if not s["ok"]], ["amp", "startup"])
         self.assertNotIn("mac-app", [s["name"] for s in self.status()["steps"]])
         self.assertEqual(self.update(TEST_BUILD_EXIT="9").returncode, 9)
         self.assertEqual(self.status()["steps"][-1]["name"], "mac-app")
