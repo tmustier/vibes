@@ -51,7 +51,8 @@ tty.setcbreak(0, termios.TCSANOW)
 # Like Pi's TUI, restore input mode when the parent shell resumes us.
 def continued(*_):
     tty.setcbreak(0, termios.TCSANOW)
-    print("PI-CONTINUED", flush=True)
+    # Unbuffered: print() here raises "reentrant call" if SIGCONT lands mid-print.
+    os.write(1, b"PI-CONTINUED\\n")
 signal.signal(signal.SIGCONT, continued)
 # Like the park extension on session_start: tells the launcher Pi has started.
 Path(os.environ["PI_PARK_FILE"] + ".started").write_text("")
