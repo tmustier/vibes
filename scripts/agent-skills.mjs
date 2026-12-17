@@ -90,15 +90,14 @@ function shareVibesSkills(enabled) {
 	const wanted = {};
 	if (enabled) {
 		for (const [source, feature] of Object.entries(SKILLS)) {
+			const dir = join(VIBES, source);
+			if ((feature && !on(feature)) || !existsSync(join(dir, "SKILL.md"))) continue;
 			const name = basename(source);
-			if (feature && !on(feature)) continue;
-			// A link to a folder without its skill would load nothing.
-			if (!existsSync(join(VIBES, source, "SKILL.md"))) continue;
 			if (theirs(name)) {
 				report.push(`kept your own ${name}`);
 				continue;
 			}
-			wanted[name] = join(VIBES, source);
+			wanted[name] = dir;
 		}
 		if (on("ui-harness") && uiHarnessBuilt()) {
 			if (theirs("ui-harness")) report.push("kept your own ui-harness");

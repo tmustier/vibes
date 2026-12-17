@@ -1,8 +1,3 @@
 #!/bin/bash
-# Retired with the home updater: the old ai.personal.pi-update job runs this until it is gone. Move
-# the install to the shared updater (once), then run it.
-dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
-# This is the old job: the shared update must not unload it halfway (scripts/migrate-home-install).
 export VIBES_HOME_JOB=1
-"$dir/migrate-home-install" || exit
-exec "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/git/github.com/tmustier/vibes/scripts/vibes" update
+exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/home-vibes" update

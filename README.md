@@ -184,11 +184,13 @@ Vibes started as one company's setup for all its Macs, and keeps the parts that 
 - **Hotfixes**: maintainers of the fork run `vibes hotfix "<what it fixes>"` once CI has passed on `main`; every Mac installed from it picks the hotfix up within the hour. It tags the installed checkout's own `origin`.
 - **Nightly pin updates**: [the nightly brief](docs/nightly-update.md) and [sign-in runbook](docs/pi-sign-in.md) describe the agent that moves the pins each night and proves them on a clean Mac.
 
-A person's own settings in `~/.pi/agent/settings.json` override the template for each of these.
+Personal `telemetryDestination`, `papercutRepo` and `workspaceRepo` settings in `~/.pi/agent/settings.json` override the template. Set one to `null` to turn it off.
 
 ## Moving from a `~/projects/vibes` clone
 
-Before 17 December 2026 this repository installed from a clone at `~/projects/vibes`, with `scripts/home-update` run every night by the `ai.personal.pi-update` launchd job. That updater is retired. Its next run moves the install to the one described above, once: Pi's own checkout at `~/.pi/agent/git/github.com/tmustier/vibes`, loaded as `git:github.com/tmustier/vibes` with the same filters, `~/.local/bin/vibes` pointing at it, Vibes lines in `~/.zshrc` pointing at it, the `ai.vibes.pi-update`, `ai.vibes.pi-hotfix` and `ai.vibes.pi-refresh` jobs installed, and the old job removed. It backs up `settings.json` and `~/.zshrc` first. The clone stays as it was; Pi no longer loads it. To move straight away, run `~/projects/vibes/scripts/migrate-home-install` after pulling this version, then `vibes update`.
+The retired `ai.personal.pi-update` job migrates your install on its next run. To migrate now, pull this version, run `~/projects/vibes/scripts/migrate-home-install`, then `vibes update`.
+
+A clean standalone clone moves to `~/.pi/agent/git/github.com/tmustier/vibes`, leaving a link at the old path. Otherwise Pi installs a separate checkout. Migration backs up `settings.json` and `~/.zshrc` before updating them, keeps your package filters, points the Vibes command at Pi’s checkout and replaces the old job with the update, hotfix and refresh jobs.
 
 ## Granola
 

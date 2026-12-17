@@ -1,6 +1,4 @@
 #!/bin/bash
-# Retired with the home updater: an older Vibes.app or link may still call this. Move the install to
-# the shared updater (once), then run the shared command.
 dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 "$dir/migrate-home-install" >&2 || exit
 exec "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/git/github.com/tmustier/vibes/scripts/vibes" "$@"

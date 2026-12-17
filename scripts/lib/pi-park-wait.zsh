@@ -19,15 +19,13 @@ source "${0:A:h}/pi-park-resume.zsh"
 # "path <file>" per line. The relaunched Pi decides which wake-up fired and tells the agent.
 wake_due() {
 	[[ -s "$wakeon_file" ]] || return 1
-	local kind value
+	local kind value error
 	while IFS=' ' read -r kind value; do
-		case $kind in
-			# Arithmetic evaluates command substitutions in array subscripts: integers only.
-			at) [[ $value == <-> ]] && (( EPOCHSECONDS >= value )) && return 0 ;;
-			pid)
-				[[ $value == <-> ]] || continue
-				kill -0 "$value" 2>/dev/null || [[ $(kill -0 "$value" 2>&1) == *"not permitted"* ]] || return 0 ;;
-			path) [[ -e "$value" ]] && return 0 ;;
+		# zsh arithmetic can execute command substitutions in array subscripts.
+		case "${kind}:$value" in
+			at:<->) (( EPOCHSECONDS >= value )) && return 0 ;;
+			pid:<->) error=$(kill -0 "$value" 2>&1) || [[ $error == *"not permitted"* ]] || return 0 ;;
+			path:*) [[ -e "$value" ]] && return 0 ;;
 		esac
 	done < "$wakeon_file"
 	return 1

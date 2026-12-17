@@ -54,8 +54,6 @@ HOTFIX_INTERVAL_SECONDS=3600 # agent-default (not a user rule): 2026-09-29
 REFRESH_LABEL=ai.vibes.pi-refresh
 REFRESH_INTERVAL_SECONDS=3600 # agent-default (not a user rule): 2026-10-14
 LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
-# The GitHub repository this Vibes was installed from: `vibes hotfix` tags its main.
-VIBES_REPO=$(git -C "$VIBES" remote get-url origin 2>/dev/null | sed -E 's#^(https://|ssh://git@|git@)github\.com[:/]##; s#\.git$##')
 AGENT_TIMEOUT_SECONDS=1800 # agent-default (not a user rule): 2026-09-28
 CHECK_TIMEOUT_SECONDS=120 # agent-default (not a user rule): 2026-09-28
 AGENT_MODEL="openai-codex/gpt-6.1-sol:medium" # default; preserve the selected route below
@@ -405,8 +403,14 @@ pi_running() { pgrep -x pi >/dev/null; }
 # missing and load it when it isn't loaded, but never rewrite an existing plist, which may carry
 # the user's own settings (such as EnvironmentVariables).
 install_update_job() {
+	local marker="$AGENT_DIR/vibes-home-job-retiring" job="gui/$(id -u)/ai.personal.pi-update"
+	if [ -f "$marker" ] && [ -z "${VIBES_HOME_JOB:-}" ]; then
+		if launchctl print "$job" 2>/dev/null | grep -q '/scripts/home-update$'; then
+			launchctl bootout "$job" || return 1
+		fi
+		rm -f "$marker"
+	fi
 	local plist="$LAUNCH_AGENTS/$UPDATE_LABEL.plist"
-	retire_home_job
 	if [ ! -f "$plist" ]; then
 		mkdir -p "$LAUNCH_AGENTS" && python3 - "$HOME/.local/bin/vibes" "$LOG_FILE" "$UPDATE_LABEL" >"$plist" <<'PY' || return 1
 import plistlib, sys
@@ -419,17 +423,6 @@ PY
 	# A disabled job can't be loaded until it is enabled again, and launchd remembers that across restarts.
 	launchctl print "gui/$(id -u)/$UPDATE_LABEL" >/dev/null 2>&1 ||
 		{ launchctl enable "gui/$(id -u)/$UPDATE_LABEL" && launchctl bootstrap "gui/$(id -u)" "$plist"; }
-}
-
-# Installs from before 17 December 2026 had the home updater's job, ai.personal.pi-update.
-# scripts/migrate-home-install removes its plist, but cannot unload the job while that job is
-# what runs it; it leaves a marker, and the first update outside that job unloads it.
-# agent-default (not a user rule): 2026-12-17. Remove once no install runs scripts/home-update.
-retire_home_job() {
-	local marker="$AGENT_DIR/vibes-home-job-retiring"
-	[ -f "$marker" ] && [ -z "${VIBES_HOME_JOB:-}" ] || return 0
-	launchctl bootout "gui/$(id -u)/ai.personal.pi-update" >/dev/null 2>&1
-	rm -f "$marker"
 }
 
 # What Pi runs at startup when the nightly job is missing: the `vibes` command the jobs call, and
@@ -583,6 +576,10 @@ cmd_hotfix() {
 	local message=$1 sha subject checks tag object answer
 	case $message in -h|--help) echo 'usage: vibes hotfix "<what it fixes>"'; return 0 ;; esac
 	[ -n "$message" ] || { echo 'usage: vibes hotfix "<what it fixes>"'; return 2; }
+	local origin VIBES_REPO
+	origin=$(git -C "$VIBES" remote get-url origin) || return 1
+	[[ $origin =~ ^(https://|ssh://git@|git@)github\.com[:/]([^/]+/[^/]+)$ ]] || return 1
+	VIBES_REPO=${BASH_REMATCH[2]%.git}
 	sha=$(gh api "repos/$VIBES_REPO/commits/main" --jq .sha) && subject=$(gh api "repos/$VIBES_REPO/commits/$sha" --jq '.commit.message | split("\n")[0]') || return 1
 	checks=$(gh api "repos/$VIBES_REPO/commits/$sha/check-runs" --jq '[.check_runs[] | "\(.name): \(.conclusion // .status)"] | join(", ")') || return 1
 	if [ -z "$checks" ] || grep -qv ': success$' <<<"${checks//, /$'\n'}"; then
@@ -599,20 +596,9 @@ cmd_hotfix() {
 	echo "Shipped $tag (main at ${sha:0:12}). Macs install it within the hour; one that moves Pi waits until Pi is closed."
 }
 
-# The workspace repository `vibes update` keeps current: "workspaceRepo" ({"repository": "owner/name",
-# "path": "~/projects/name"}) in settings.json, else in settings.template.json. Unset or null: none.
-workspace_repo() {
-	node -e '
-		const read = (file) => { try { return JSON.parse(require("node:fs").readFileSync(file, "utf8")); } catch { return {}; } };
-		const [personal, template] = process.argv.slice(1).map(read);
-		const value = "workspaceRepo" in personal ? personal.workspaceRepo : template.workspaceRepo;
-		if (value?.path) console.log(value.path.replace(/^~(?=\/|$)/, require("node:os").homedir()));
-	' "$AGENT_DIR/settings.json" "$VIBES/settings.template.json"
-}
-
 update_workspace() {
 	local dir
-	dir=$(workspace_repo) || return 1
+	dir=$(node -p 'require(process.argv[1]).workspacePath' "$VIBES/lib/fleet-settings.ts") || return 1
 	[ -z "$dir" ] || update_repo "$dir"
 }
 
@@ -1261,6 +1247,10 @@ cmd_status() {
 }
 
 main() {
+	# The packages step replaces the Vibes checkout. Started from inside it, later steps ran in a
+	# deleted folder: `pi --version` failed there, so the Pi step deleted the working Pi and could not
+	# reinstall it. These commands need no working folder.
+	case "${1:-}" in update | refresh | hotfix-check) cd "$HOME" || return 1 ;; esac
 	case "${1:-}" in
 	update) cmd_update ;;
 	refresh) cmd_refresh ;;

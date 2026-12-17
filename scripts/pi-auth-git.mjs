@@ -147,20 +147,15 @@ async function finishLogin(store) {
   throw new Error('Device code expired; hold tonight. The next night requests another.');
 }
 
-// The Git repository that holds the encrypted nightly login on its state branch.
-function stateRepository() {
-  const url = process.env.VIBES_NIGHTLY_AUTH_REPO;
-  if (!url) throw new Error('Set VIBES_NIGHTLY_AUTH_REPO to the Git URL of the repository that holds the nightly login.');
-  return url;
-}
-
 async function main(command) {
   rmSync(LOAN, { force: true });
   const key = Buffer.from(process.env.VIBES_NIGHTLY_AUTH_KEY ?? '', 'base64');
   if (key.length !== 32) throw new Error('VIBES_NIGHTLY_AUTH_KEY must be a base64-encoded 32-byte key.');
   const branch = process.env.VIBES_NIGHTLY_AUTH_BRANCH || 'vibes-nightly-state';
   if (!/^vibes-nightly-(state|test-[a-zA-Z0-9-]+)$/.test(branch)) throw new Error('Invalid nightly state branch.');
-  const store = new GitStore(stateRepository(), branch, key);
+  const url = process.env.VIBES_NIGHTLY_AUTH_REPO;
+  if (!url) throw new Error('Set VIBES_NIGHTLY_AUTH_REPO to the Git URL that holds the nightly login.');
+  const store = new GitStore(url, branch, key);
   try {
     let result;
     if (command === 'seed') {

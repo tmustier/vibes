@@ -1,4 +1,4 @@
 #!/bin/bash
-# Retired with the home updater. The old updater (scripts/home-update before 17 December 2026) runs
-# this from the clone it just fast-forwarded: move the install to the shared updater.
+# The previous home-update calls this from the checkout it just installed.
+export VIBES_HOME_JOB=1
 exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/migrate-home-install"

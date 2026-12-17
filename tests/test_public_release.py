@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """The public tree: nothing names the company it is exported from, and fleet uploads are off."""
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
@@ -17,11 +20,14 @@ LEAK = re.compile("|".join([
 
 class PublicReleaseTests(unittest.TestCase):
     def test_no_company_references(self):
-        paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        paths = subprocess.check_output(["git", "ls-files", "-coz", "--exclude-standard"], cwd=ROOT).decode().split("\0")
         matches = []
         for name in sorted(filter(None, paths)):
             path = ROOT / name
-            text = path.read_bytes().decode("utf-8", errors="replace") if path.is_file() else ""
+            if path.is_symlink():
+                text = os.readlink(path)
+            else:
+                text = path.read_bytes().decode(errors="replace") if path.is_file() else ""
             if LEAK.search(name) or LEAK.search(text):
                 matches.append(name)
         self.assertEqual(matches, [])
@@ -33,6 +39,24 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertIsNone(settings["workspaceRepo"])
         sources = [entry if isinstance(entry, str) else entry["source"] for entry in settings["packages"]]
         self.assertIn("git:github.com/tmustier/vibes", sources)
+
+    def test_personal_fleet_overrides(self):
+        with tempfile.TemporaryDirectory() as home:
+            root = Path(home)
+            (root / "lib").mkdir()
+            shutil.copy(ROOT / "lib/fleet-settings.ts", root / "lib")
+            (root / "settings.template.json").write_text(json.dumps({
+                "papercutRepo": "owner/inbox", "workspaceRepo": {"path": "~/shared"},
+            }))
+            for settings, expected in [
+                ({"papercutRepo": None}, {"workspacePath": f"{home}/shared"}),
+                ({"workspaceRepo": None}, {"workspacePath": "", "papercutRepo": "owner/inbox"}),
+                ({"workspaceRepo": {"path": "~/mine"}}, {"workspacePath": f"{home}/mine", "papercutRepo": "owner/inbox"}),
+            ]:
+                (root / "settings.json").write_text(json.dumps(settings))
+                result = subprocess.check_output(["node", "-p", "JSON.stringify(require('./lib/fleet-settings.ts'))"],
+                    cwd=root, env={**os.environ, "HOME": home, "PI_CODING_AGENT_DIR": home})
+                self.assertEqual(json.loads(result), expected)
 
     def test_mit_license_and_third_party_notices(self):
         license_text = (ROOT / "LICENSE").read_text()

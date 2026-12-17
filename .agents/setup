@@ -10,6 +10,19 @@ cd "$(dirname "$0")/.."
 major=$(tr -d '[:space:]v' <.node-version)
 [ "$(node -p 'process.versions.node.split(".")[0]')" = "$major" ] || echo "Warning: node is $(node -v); Vibes pins Node $major (.node-version)." >&2
 
+# The lockfile fetches the private tmustier/pi-claude-code over SSH, and setup gets no GitHub
+# credentials (they arrive only after activation, docs: ampcode.com/docs/orbs/customizing). The
+# Amp project lists it as an additional repository, which Amp clones with credentials into
+# ../repos/ before setup, so point Git at that clone (checked on an orb on 17 December 2026).
+clone="$(cd .. && pwd)/repos/pi-claude-code"
+if [ -d "$clone/.git" ]; then
+  export GIT_CONFIG_COUNT=2 \
+    GIT_CONFIG_KEY_0="url.$clone.insteadOf" GIT_CONFIG_VALUE_0=ssh://git@github.com/tmustier/pi-claude-code.git \
+    GIT_CONFIG_KEY_1="url.$clone.insteadOf" GIT_CONFIG_VALUE_1=https://github.com/tmustier/pi-claude-code.git
+else
+  echo "No clone at $clone; add github.com/tmustier/pi-claude-code to the Amp project's additional repositories." >&2
+fi
+
 start=$(date +%s)
 npm ci --force --no-audit --no-fund --loglevel=error
 echo "npm ci --force: $(($(date +%s) - start))s"

@@ -367,4 +367,12 @@ mkdir -p "$brewtest"
 check "update_brew: installs current prerequisites without installing or uninstalling retired ones" 'diff -u <(printf "%s\n" "update" "upgrade --formula" "install --formula --quiet zsh-autosuggestions imagemagick poppler") "$brewtest/calls"'
 (unset -f brew; PATH=/usr/bin:/bin; update_brew)
 check "update_brew: succeeds quietly when brew is absent" '[ $? -eq 0 ]'
+# Started inside the Vibes checkout the packages step replaces, update runs from HOME instead.
+mkdir -p "$scratch/home" "$scratch/replaced"
+(
+	cd "$scratch/replaced" && rmdir "$scratch/replaced"
+	cmd_update() { pwd -P >"$scratch/update-dir"; }
+	HOME=$scratch/home main update
+)
+check "main update: runs from HOME, not a folder the update can delete" '[ "$(cat "$scratch/update-dir")" = "$(cd "$scratch/home" && pwd -P)" ]'
 [ $failures -eq 0 ] && echo ok || exit 1

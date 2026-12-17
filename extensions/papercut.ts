@@ -1,5 +1,5 @@
 import { feature } from "../lib/feature.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -8,10 +8,9 @@ import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 
+import { papercutRepo as AUTO_SUBMIT_REPO } from "../lib/fleet-settings.ts";
+
 const TOOL_NAME = "papercut";
-// The private GitHub repository that collects papercuts as issues: "papercutRepo" in personal
-// settings, else in settings.template.json. Unset or null keeps papercuts local.
-const AUTO_SUBMIT_REPO: string | undefined = papercutRepo();
 const registeredApis = new WeakSet<ExtensionAPI>();
 const CAPTURE_GUIDANCE = `## Pi papercut capture
 When you directly encounter a small, real tool, UI, or workflow friction, record it once with the papercut tool. Supply one or two sanitized sentences, short task/repo context, and the affected surface. Never include secrets, private/customer content, raw messages, transcripts, or unnecessary output; if sanitization is uncertain, skip it. Papercuts are not blockers or tracked work. The tool attaches operational session metadata without reading session content, stores locally first, and submits to the private papercut inbox when one is configured.`;
@@ -29,20 +28,6 @@ function resolveScriptPath(): string {
 }
 
 const SCRIPT_PATH = resolveScriptPath();
-
-function papercutRepo(): string | undefined {
-  const read = (file: string) => {
-    try {
-      return JSON.parse(readFileSync(file, "utf8")) as { papercutRepo?: string | null };
-    } catch {
-      return {};
-    }
-  };
-  const personal = read(join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent"), "settings.json"));
-  const value = "papercutRepo" in personal ? personal.papercutRepo
-    : read(resolve(dirname(fileURLToPath(import.meta.url)), "..", "settings.template.json")).papercutRepo;
-  return value || undefined;
-}
 
 const PARAMETERS = Type.Object({
   note: Type.String({

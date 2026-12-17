@@ -65,22 +65,6 @@ function onUserRoutes(templateRoot, targetRoot) {
 	return [onClaudeRoute(adapt(templateRoot), claude), onClaudeRoute(adapt(templateRoot), claude === "claude-code" ? "anthropic" : "claude-code")];
 }
 
-// A model in keepModels is the user's choice even where the setting still matches the old
-// template. Otherwise whole-setting sync would drop it before the per-model pass sees it.
-function dropsKeptModel(key, current, next) {
-	if (key === "enabledModels" && Array.isArray(current)) {
-		const ids = new Set((next ?? []).map(modelId));
-		return current.some((ref) => keep.has(modelId(ref)) && !ids.has(modelId(ref)));
-	}
-	if (["defaultModel", "taskDelegationModel", "model"].includes(key) && typeof current === "string") {
-		return keep.has(modelId(current)) && (typeof next !== "string" || modelId(current) !== modelId(next));
-	}
-	if (current && typeof current === "object") {
-		return Object.entries(current).some(([child, value]) => dropsKeptModel(child, value, next?.[child]));
-	}
-	return false;
-}
-
 // `before` stands in for the previous template on the update that first ships one.
 function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const previousPath = join(previousDir, template);
@@ -103,12 +87,20 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const kept = [];
 	for (const entry of keys ?? Object.keys({ ...previous, ...next })) {
 		const group = [entry].flat();
-		const pick = (root) => group.map((key) => root[key]);
-		if (isDeepStrictEqual(pick(target), pick(next))) continue;
-		const pinned = keep.size > 0 && group.some((key) => path.at(-1) === "modelOverrides"
-			? !(key in next) && keep.has(modelId(key))
-			: dropsKeptModel(key, target[key], next[key]));
-		const customized = group.some((key) => key in target) && !isDeepStrictEqual(pick(target), pick(previous)) && !isDeepStrictEqual(pick(target), pick(previousOther));
+		const current = group.map((key) => target[key]);
+		const matches = (root) => isDeepStrictEqual(current, group.map((key) => root[key]));
+		if (matches(next)) continue;
+		const customized = group.some((key) => key in target) && !matches(previous) && !matches(previousOther);
+		const pinned = keep.size > 0 && group.some((key) => {
+			if (path.at(-1) === "modelOverrides") return !(key in next) && keep.has(modelId(key));
+			if (key === "enabledModels") {
+				const offered = new Set((next[key] ?? []).map(modelId));
+				return target[key]?.map(modelId).some((id) => keep.has(id) && !offered.has(id));
+			}
+			if (!["defaultModel", "taskDelegationModel", "model"].includes(key) || typeof target[key] !== "string") return false;
+			const id = modelId(target[key]);
+			return keep.has(id) && id !== modelId(next[key] ?? "");
+		});
 		if (pinned || customized) {
 			kept.push(...group);
 			continue;
