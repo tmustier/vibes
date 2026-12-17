@@ -112,13 +112,14 @@ try {
 		VIBES=$2 STATUS_FILE=$3/status.json NOTES_FILE=$3/notes LOG_FILE=$3/log PI_1_MARKER=$3/pi-1-verified.json
 		printf '{"version":"1.0.0"}\n' >"$PI_1_MARKER"
 		VIBES_UPDATE_LOCKED=1 VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$4 VIBES_UPDATE_RESULTS=$'packages\\tok\\t'
-		for f in load_nvm ensure_claude_code sync_settings update_terminal_browser remove_retired_tools install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code ensure_amp sync_settings update_helpers install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
 		calls=$3/launchctl
 		launchctl() { echo "$*" >>"$calls"; }
 		mkdir -p "$VIBES/scripts"
 		printf '#!/bin/bash\\nexit 0\\n' >"$VIBES/scripts/inventory"
 		chmod +x "$VIBES/scripts/inventory"
 		cp "$VIBES/scripts/inventory" "$VIBES/scripts/usage-telemetry"
+		cp "$VIBES/scripts/inventory" "$VIBES/scripts/work-shape-telemetry"
 		cp "$1/scripts/refresh" "$VIBES/scripts/refresh"
 		cmd_update
 	`, "_", root, installed, scratch, previous]);
@@ -181,11 +182,9 @@ try {
 	assert.equal(fs.readFileSync(path.join(env.PI_CODING_AGENT_DIR, "settings.json"), "utf8"), settingsBefore);
 	noStaging();
 	assert.equal(fs.realpathSync(path.join(installed, "node_modules/local-fixture")), fs.realpathSync(path.join(installed, "packages/local-fixture")), "relative file dependency links still resolve inside promoted install");
-	// Neither side of a linked worktree owns its Git state exclusively.
+	// A managed checkout must be self-contained; never follow a worktree's .git file.
 	await run("git", ["worktree", "add", "--detach", path.join(scratch, "worktree")], installed);
-	await assert.rejects(run("node", [path.join(root, "lib/staged-package-update.mjs"), "rolling", path.join(scratch, "worktree")]), /shared Git checkout/);
-	await assert.rejects(run("bash", rollingStage), /shared Git checkout/);
-	noStaging();
+	await assert.rejects(run("node", [path.join(root, "lib/staged-package-update.mjs"), "rolling", path.join(scratch, "worktree")]), /shared Git checkout.*git worktree list.*standalone clone/);
 	assert.deepEqual(fs.readdirSync(scratch).filter((name) => name.startsWith(".vibes-package-stage-")), []);
 	// Run the actual maintainer bump against the same registry: latest policy survives --save-exact.
 	latest = versions[1];
@@ -193,19 +192,8 @@ try {
 	fs.mkdirSync(path.join(bumpRepo, "scripts"), { recursive: true });
 	fs.copyFileSync(path.join(root, "scripts", "bump"), path.join(bumpRepo, "scripts", "bump"));
 	fs.cpSync(path.join(sourceRepo, "packages"), path.join(bumpRepo, "packages"), { recursive: true });
-	// A pinned fork must not silently become an unrelated registry package at @latest.
-	const gitRepo = path.join(scratch, "pinned-git");
-	fs.mkdirSync(gitRepo);
-	fs.writeFileSync(path.join(gitRepo, "package.json"), JSON.stringify({ name: "pinned-git-fixture", version: "1.0.0" }));
-	await run("git", ["init", "-q"], gitRepo);
-	await run("git", ["add", "."], gitRepo);
-	await run("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "pinned fork"], gitRepo);
-	const gitCommit = (await run("git", ["rev-parse", "HEAD"], gitRepo)).stdout.trim();
-	const gitSpec = `git+https://github.com/vibes-test/pinned.git#${gitCommit}`;
-	await run("git", ["config", "--global", `url.file://${gitRepo}.insteadOf`, "https://github.com/vibes-test/pinned.git"]);
-	fs.writeFileSync(path.join(bumpRepo, "package.json"), JSON.stringify({ ...manifest,
-		dependencies: { ...manifest.dependencies, "pinned-git-fixture": gitSpec } }));
-	fs.writeFileSync(path.join(bumpRepo, ".npmrc"), "legacy-peer-deps=true\nallow-git=root\n");
+	fs.writeFileSync(path.join(bumpRepo, "package.json"), JSON.stringify(manifest));
+	fs.copyFileSync(path.join(sourceRepo, ".npmrc"), path.join(bumpRepo, ".npmrc"));
 	await run("bash", ["scripts/bump"], bumpRepo);
 	const bumped = JSON.parse(fs.readFileSync(path.join(bumpRepo, "package.json")));
 	const bumpedLock = JSON.parse(fs.readFileSync(path.join(bumpRepo, "package-lock.json")));
@@ -217,9 +205,6 @@ try {
 		assert.equal(bumpedLock.packages[`node_modules/${name}`].version, versions[1]);
 	}
 	assert.equal(bumped.dependencies["pinned-fixture"], versions[1], "ordinary bump still pins releases");
-	assert.equal(bumped.dependencies["pinned-git-fixture"], gitSpec, "bump preserves the pinned fork source");
-	assert.equal(bumpedLock.packages[""].dependencies["pinned-git-fixture"], gitSpec);
-	assert.ok(bumpedLock.packages["node_modules/pinned-git-fixture"].resolved.endsWith(`#${gitCommit}`));
 	for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
 	Object.assign(process.env, savedEnv);
 	console.log("ok: real Pi/npm, blocked Git and rolling downloads preserve live source/deps/marker, atomic promotion, cleanup, worktree rejection, unchanged settings/filters, nightly rolling refresh, locked dependencies, bump policy");

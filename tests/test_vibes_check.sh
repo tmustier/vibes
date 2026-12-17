@@ -49,7 +49,7 @@ rm -rf "$PI_CODING_AGENT_DIR/skills"
 
 mkdir -p "$PI_CODING_AGENT_DIR/extensions" "$PI_CODING_AGENT_DIR/lib"
 cp extensions/papercut.ts "$PI_CODING_AGENT_DIR/extensions/"
-cp lib/feature.ts lib/features.ts lib/ui-harness.ts "$PI_CODING_AGENT_DIR/lib/"
+cp lib/feature.ts lib/features.ts lib/fleet-settings.ts lib/ui-harness.ts "$PI_CODING_AGENT_DIR/lib/"
 expect_problem "tool conflict" 'Pi exited while starting' 'Tool "papercut" conflicts'
 rm -rf "$PI_CODING_AGENT_DIR/extensions" "$PI_CODING_AGENT_DIR/lib"
 
@@ -88,7 +88,7 @@ printf '{"packages":["%s"],"lastChangelogVersion":"1.0.0","tuiMode":"fullscreen"
 output=$(scripts/vibes check) || { echo 'FAIL changelog after an upgrade reported as a problem:'; echo "$output"; exit 1; }
 printf '{"packages":["%s"]}\n' "$PWD" >"$PI_CODING_AGENT_DIR/settings.json"
 
-# In a checkout of a package the user also installs, Pi uses the checkout's
+# In a checkout of a package the user also installs (a workspace repository), Pi uses the checkout's
 # copy of each skill: not a problem. The same skill at another path in the package still is, and so
 # is the same path in another package. The screens are as Pi prints them: the kept path resolved,
 # the skipped ones as configured.

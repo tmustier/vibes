@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catch up a missed nightly update and retry aggregate uploads on login/hourly ticks.
+"""Catch up a missed nightly update and retry setup and usage uploads on login/hourly ticks.
 
 Called by scripts/vibes while holding its existing update lock. No transcript data lives here.
 """
@@ -16,9 +16,9 @@ import tempfile
 VIBES = Path(__file__).resolve().parents[1]
 # agent-default (not a user rule): 2026-10-14. Retry at the catch-up job's hourly cadence.
 RETRY_SECONDS = 3600
-# The existing nightly schedule from /onboard, interpreted in the laptop's local timezone.
+# The existing nightly schedule from /onboard, interpreted in the Mac's local timezone.
 NIGHTLY_HOUR, NIGHTLY_MINUTE = 4, 4
-UPLOAD_STEPS = {"telemetry", "usage-telemetry"}
+UPLOAD_STEPS = {"telemetry", "usage-telemetry", "work-shape-telemetry"}
 
 
 def agent_dir() -> Path:
@@ -100,7 +100,7 @@ def run(now: dt.datetime, execute=subprocess.call) -> int:
         save(state)
         result = execute([str(VIBES / "scripts/vibes"), "update"])
         if result == 0:
-            return 0  # The full update already collected and sent both kinds of telemetry.
+            return 0  # The full update already collected and sent every kind of telemetry.
     # Upload failure must not cause Homebrew, npm and repositories to update every hour.
     # Collection still runs while offline; the collector retains dirty periods for the next tick.
     cached = agent_dir() / "vibes-inventory.json"
@@ -108,6 +108,8 @@ def run(now: dt.datetime, execute=subprocess.call) -> int:
     if cached.is_file():
         outcomes["telemetry"] = execute([str(VIBES / "scripts/inventory"), "send", str(cached)])
     outcomes["usage-telemetry"] = execute([str(VIBES / "scripts/usage-telemetry"), "send"])
+    # Work-shape telemetry runs only inside the nightly update (Thomas, 15 Dec 2026), including
+    # one this refresh catches up; a failed upload waits for the next night.
     # Clear resolved upload failures without pretending a failed installation was repaired,
     # or changing the date of the last full update and replaying its user-facing notes.
     path = agent_dir() / "vibes-update.json"

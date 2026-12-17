@@ -3,7 +3,7 @@ import AppKit
 extension Setup {
     func askPi(file: URL, heading: String?) {
         do {
-            let command = try instructionCommand(file: file, heading: heading, launcher: Bundle.main.resourceURL!.appending(path: "Pi.command"))
+            let command = try instructionCommand(file: file, heading: heading)
             if !NSWorkspace.shared.open(command) {
                 try? FileManager.default.removeItem(at: command)
                 launchError = "Couldn’t open Pi in Terminal."
@@ -14,14 +14,15 @@ extension Setup {
 
 // Terminal accepts a .command file, not an argument vector. Keep the file and heading
 // in a single quoted argument, even when a heading contains shell punctuation.
-func instructionCommand(file: URL, heading: String?, launcher: URL) throws -> URL {
-    func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+func instructionCommand(file: URL, heading: String?) throws -> URL {
     let target = heading.map { "the section titled “\($0)” in " } ?? ""
     let prompt = "Help me edit \(target)the instructions at \(file.path). Ask what I want to change first. Then read the file, propose a focused diff and wait for my explicit approval before writing. Preserve unrelated text and verify the saved change."
     let command = """
     #!/bin/bash
     rm -f "$0"
-    exec \(quote(launcher.path)) \(quote(prompt))
+    cd "$HOME" || exit 1
+    export PATH="$HOME/.local/bin:$PATH"
+    exec pi '\(prompt.replacingOccurrences(of: "'", with: "'\\''"))'
     """
     let manager = FileManager.default
     let url = manager.temporaryDirectory.appending(path: "Vibes-\(UUID()).command")

@@ -1,4 +1,4 @@
-You are verifying an explicitly requested Pi 1.0 migration. The home updater does not start this checklist automatically. Use the proof file and pre-upgrade output paths supplied by the user; if either is missing, report the missing prerequisite rather than inventing a baseline.
+You are the Pi 1.0 migration agent started by `vibes update` on this Mac. Nobody may be watching: finish the checks and any repair you can do without waiting for a reply.
 
 1. Run `pwd` with a shell tool (`bash` or `exec_command`, whichever this Pi exposes).
 2. Delegate a worker subagent to write the exact text `PI1_CHILD_OK` to the proof file named below. Do not write it yourself. Wait for that background child to finish.

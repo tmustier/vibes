@@ -18,9 +18,8 @@ concurrency:
 
 jobs:
   portable:
-    # Linux has far more hosted runners than macOS arm64, whose queue has been
-    # cancelling jobs before they start; macOS-only checks stay in the macos job.
-    runs-on: ubuntu-latest
+    # The full dependency tree includes a macOS-only package, even for portable tests.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,21 +42,21 @@ jobs:
           cache: npm
       - run: npm install -g npm@latest
       - run: npm install -g --before "$(node -p 'require("./package.json").piDependencyCutoff')" "@earendil-works/pi-coding-agent@$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')"
-      # Verify the production-only install before adding development dependencies.
+      # Check the Mac install before adding development dependencies.
       - run: npm ci --omit=dev
       - run: python3 tests/startup_check.py
       - run: python3 tests/test_feature_startup.py
-      - run: npm ci
-      - run: brew install tmux bat git-delta glow uv
+      - run: npm install
+      - run: brew install tmux uv
       - run: python3 tests/ci.py macos
 
+  # Keep the existing required check name, and fail if either job fails or is skipped.
   startup:
     if: always()
     needs: [portable, macos]
     runs-on: ubuntu-latest
     steps:
-      - name: Require both check suites
+      - run: test "$PORTABLE" = success && test "$MACOS" = success
         env:
           PORTABLE: ${{ needs.portable.result }}
           MACOS: ${{ needs.macos.result }}
-        run: test "$PORTABLE" = success && test "$MACOS" = success

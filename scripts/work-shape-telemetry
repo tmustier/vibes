@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Daily work-shape aggregates from local agent logs. No transcript text leaves this process.
+
+  collect                       update local state; print per-month documents as JSON
+  send                          collect, then upload changed months to the telemetry destination
+  figures --from D --to D       print headline figures for a period from local state
+  replay --from D --to D        also read the period in one pass, as the study compiler did
+  --select FILE                 figures and replay only: read just the logs a local selection
+                                file chooses (see Selection). Never affects send.
+
+Every command leaves out the work in the local exclude list, <agent>/work-shape-exclude.json
+(lib/work_shape/exclude.py), which is never uploaded.
+
+See docs/usage-telemetry.md ("Work-shape telemetry").
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fnmatch
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "lib"))
+from telemetry_destination import destination  # noqa: E402
+from work_shape import artifact, collect as shape, merge, set_window  # noqa: E402
+
+
+def agent_dir():
+    return Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".pi/agent").expanduser().resolve()
+
+
+def enabled(agent):
+    path = agent / "settings.json"
+    settings = json.loads(path.read_text()) if path.is_file() else {}
+    return settings.get("vibesTelemetry") is not False
+
+
+def headline(summary):
+    if summary is None:
+        return None
+    f = summary["figures"]
+    return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in f.items()}
+
+
+class Selection:
+    """A local file choosing which logs replay and figures read (--select). Never uploaded.
+
+    {"include": [glob, ...], "exclude": [glob, ...], "startLine": {glob: N}}
+
+    Globs match a log's full path (fnmatch: * also matches /); an Amp thread matches as
+    "amp:<thread ID>". With include, only matching logs are read; exclude then drops logs.
+    startLine reads a .jsonl log from line N (1-based), keeping its first line when that is
+    the session header, so session IDs and worker links stay the same.
+    """
+
+    def __init__(self, path):
+        value = json.loads(Path(path).expanduser().read_text())
+        if not isinstance(value, dict) or value.keys() - {"include", "exclude", "startLine"}:
+            raise ValueError("A selection has only include, exclude and startLine")
+        self.include, self.exclude = value.get("include"), value.get("exclude", [])
+        self.start = value.get("startLine", {})
+        globs = [*(self.include or []), *self.exclude]
+        if (self.include is not None and not isinstance(self.include, list)) or not isinstance(self.exclude, list) \
+                or not all(isinstance(g, str) and g for g in globs) or not isinstance(self.start, dict) \
+                or not all(isinstance(n, int) and not isinstance(n, bool) and n >= 1 for n in self.start.values()):
+            raise ValueError("include and exclude are lists of globs; startLine maps globs to line numbers from 1")
+        self.include = None if self.include is None else [os.path.expanduser(g) for g in self.include]
+        self.exclude = [os.path.expanduser(g) for g in self.exclude]
+        self.start = {os.path.expanduser(g): n for g, n in self.start.items()}
+        self.scratch, self.copies, self.used = None, {}, set()
+        self.excluded = set()
+
+    def match(self, name, globs):
+        hits = [g for g in globs if fnmatch.fnmatchcase(name, g)]
+        self.used.update(hits)
+        return hits
+
+    def __call__(self, source, path):
+        path = Path(path)
+        name = f"amp:{path.stem}" if source == "amp" else str(path)
+        if (self.include is not None and not self.match(name, self.include)) or self.match(name, self.exclude):
+            self.excluded.add(name)
+            return None
+        starts = sorted({self.start[g] for g in self.match(name, list(self.start))})
+        if not starts:
+            return path
+        if len(starts) > 1 or source == "amp" or not path.name.endswith(".jsonl"):
+            raise ValueError(f"startLine needs one line number and a .jsonl log: {path}")
+        if path not in self.copies:
+            lines = path.read_bytes().splitlines(keepends=True)
+            try:
+                header = isinstance(first := json.loads(lines[0]), dict) and first.get("type") in ("session", "session_meta")
+            except (IndexError, ValueError):
+                header = False
+            head = lines[:1] if header else []
+            # Keep the parent folder's name: the reader matches Pi workers to their parent by it.
+            copy = self.scratch / str(len(self.copies)) / path.parent.name / path.name
+            copy.parent.mkdir(parents=True)
+            copy.write_bytes(b"".join(head + lines[max(starts[0] - 1, len(head)):]))
+            self.copies[path] = copy
+        return self.copies[path]
+
+    def report(self):
+        """Local diagnostics: counts, and patterns that matched nothing (a likely typo)."""
+        patterns = [*(self.include or []), *self.exclude, *self.start]
+        return dict(excluded=len(self.excluded), startLine=len(self.copies),
+                    unmatched=sorted(set(patterns) - self.used))
+
+
+def selected_figures(collector, start, end, keep):
+    """Daily records for the period read from the selected logs only, in memory, merged."""
+    lo, hi = start.toordinal() - 1, end.toordinal() + 1
+    records, _, _ = collector.read_days(collector.spec(lo, hi, keep), lo, hi)
+    return merge.summarize_range(records, start, end)
+
+
+def replay(collector, start, end, keep=None):
+    """The study's own path: one reading of the whole period, timed with summarize()'s clock
+    code (clock, with_jobs). Its pattern tables are skipped: they are slow on large histories
+    and the headline shares do not use them."""
+    from collections import Counter
+    from work_shape.clock import clock, with_jobs
+    from work_shape.reader import read_inputs
+    a, b = start.toordinal(), end.toordinal()
+    spec = collector.spec(a, b, keep)
+    set_window(start, b - a + 1)
+    audit = {}
+    prompts, parents, workers = read_inputs(spec, audit)
+    q = sorted(prompts, key=lambda r: r["t"])
+    streams = {**parents, **workers}
+    plus = clock(streams) if any(streams.values()) else None
+    amp_keys = {r["sid"] for r in q if r["h"] == "amp"} | {k for k in workers if k[1] == "amp"}
+    rest = {k: v for k, v in streams.items() if k not in amp_keys}
+    other = clock(rest) if amp_keys and any(rest.values()) else None
+    inclusive = with_jobs(parents, workers, audit.get("automatic", {}), q)["plus"]
+
+    def share(c):
+        return round(100 * sum(c["split"][2]) / c["total"], 2) if c else None
+    return dict(measuredHours=round(plus["total"] / 3600, 2) if plus else None, overlapShare=share(plus),
+                withoutAmpShare=share(other), withoutAmpHours=round(other["total"] / 3600, 2) if other else None,
+                automationHours=round(inclusive["total"] / 3600, 2) if inclusive else None,
+                automationShare=share(inclusive), prompts=len(q), sources=dict(Counter(r["h"] for r in q)),
+                unreadable=dict(audit.get("unreadable") or {}),
+                ampReview={k: len(v) for k, v in audit.get("review", {}).items()})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("collect", "send", "figures", "replay"))
+    parser.add_argument("--from", dest="start", type=dt.date.fromisoformat)
+    parser.add_argument("--to", dest="end", type=dt.date.fromisoformat)
+    parser.add_argument("--select", metavar="FILE", help="figures and replay: read only the logs this local "
+                        "selection file chooses (see Selection); never changes what send uploads")
+    args = parser.parse_args(argv)
+    if args.command in ("figures", "replay") and not (args.start and args.end and args.start <= args.end):
+        parser.error("figures and replay need --from and --to (inclusive UTC dates)")
+    if args.select and args.command not in ("figures", "replay"):
+        parser.error("--select works only with figures and replay")
+    try:
+        selection = Selection(args.select) if args.select else None
+    except (OSError, ValueError) as error:
+        parser.error(f"--select: {error}")
+    agent = agent_dir()
+    if not enabled(agent):
+        print(json.dumps({"enabled": False}))
+        return 0
+    os.umask(0o077)
+    try:
+        collector = shape.Collector(agent)
+    except ValueError as error:  # A broken exclude list: collect and send nothing until it is fixed.
+        print(f"Not collected: {error}.")
+        return 1
+    try:
+        started = time.monotonic()
+        documents = collector.collect()
+        timings = {**collector.timings, "collectSeconds": round(time.monotonic() - started, 3)}
+        if args.command == "collect":
+            print(json.dumps({"enabled": True, "timings": timings, "months": documents}, sort_keys=True))
+            return 0
+        if args.command in ("figures", "replay") and args.select:
+            # Stored records cover every log, so a selection reads its logs again, in memory.
+            with tempfile.TemporaryDirectory() as scratch:
+                keep = selection
+                keep.scratch = Path(scratch)
+                result = {"timings": timings, "daily": headline(selected_figures(collector, args.start, args.end, keep))}
+                if args.command == "replay":
+                    result["onePass"] = replay(collector, args.start, args.end, keep)
+                result["selection"] = keep.report()
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
+        if args.command in ("figures", "replay"):
+            days = {day: record for document in documents.values() for day, record in document["days"].items()}
+            result = {"timings": timings, "daily": headline(merge.summarize_range(days, args.start, args.end))}
+            if args.command == "replay":
+                result["onePass"] = replay(collector, args.start, args.end)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
+        failed = False
+        try:
+            uploader = destination(ROOT, agent)
+        except ValueError as error:
+            print(f"Not sent: {error}.")
+            uploader, failed = None, True
+        if uploader is None and not failed:
+            print("Not sent: no telemetry destination configured (local-only).")
+        elif uploader is not None:
+            failed = collector.send(uploader, documents)
+            print(f"Work shape: {len(documents)} months, {timings}. " + ("Upload failed; retrying later." if failed else "Up to date."))
+        # The artifact's database is a second destination for the same documents.
+        try:
+            target = artifact.config(ROOT, agent)
+        except ValueError as error:
+            print(f"Artifact database not written: {error}.")
+            return 1
+        if target is not None:
+            status, missed = artifact.write(target, documents, uploader.identity if uploader else None,
+                                            collector.sent_hash, collector.mark_sent)
+            collector.meta("artifactStatus", status)
+            collector.db.commit()
+            print({"written": f"Artifact database: {len(missed)} months failed; retrying later." if missed else
+                   "Artifact database: up to date.", "upToDate": "Artifact database: up to date.",
+                   "noClaudeLogin": "Artifact database: skipped, no Claude Code claude.ai login."}[status])
+            failed |= bool(missed)
+        return int(failed)
+    finally:
+        collector.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

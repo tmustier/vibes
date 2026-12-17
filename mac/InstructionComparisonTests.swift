@@ -3,12 +3,10 @@ import AppKit
 @MainActor func testInstructionComparison() throws {
     _ = NSApplication.shared
     let manager = FileManager.default
-    let home = manager.temporaryDirectory.appending(path: UUID().uuidString)
-    let directory = home.appending(path: ".pi/agent", directoryHint: .isDirectory)
-    try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+    let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
     let root = Installation(directory: directory).root
     try manager.createDirectory(at: root, withIntermediateDirectories: true)
-    defer { try? manager.removeItem(at: home) }
+    defer { try? manager.removeItem(at: directory) }
     let file = directory.appending(path: "AGENTS.md")
     let original = "# Notes\nMine\nKeep\nPersonal\n## Extra\nSomething\n"
     let template = "# Notes\nDefault\nKeep\nTeam\n"

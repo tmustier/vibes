@@ -1,0 +1,115 @@
+#!/bin/bash
+set -euo pipefail
+
+source=git:github.com/tmustier/vibes
+clone_path=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -L)
+clone=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
+agent=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+target=$agent/git/github.com/tmustier/vibes
+link=$HOME/.local/bin/vibes
+
+export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
+export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+if ! command -v node >/dev/null && [ -s "$NVM_DIR/nvm.sh" ]; then
+	set +eu
+	. "$NVM_DIR/nvm.sh" --no-use && nvm use --silent default >/dev/null
+	set -eu
+fi
+
+# Change the source before `pi install` can add an entry without the user's filters.
+node - "$agent/settings.json" "$clone" "$source" <<'JS'
+const fs = require("node:fs");
+const path = require("node:path");
+const [file, clone, source] = process.argv.slice(2);
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+const packages = settings.packages ?? [];
+const sourceOf = entry => typeof entry === "string" ? entry : entry.source;
+let installed = packages.some(entry => /^git:(https:\/\/)?github\.com\/tmustier\/vibes(\.git)?(@.*)?$/.test(sourceOf(entry)));
+const moved = [];
+for (const entry of packages) {
+	const value = sourceOf(entry);
+	const local = path.resolve(path.dirname(file), value.replace(/^~(?=\/|$)/, process.env.HOME));
+	if (/^(npm:|git:|git@|https?:|ssh:)/.test(value) || !fs.existsSync(local) || fs.realpathSync(local) !== clone) {
+		moved.push(entry);
+	} else if (!installed) {
+		moved.push(typeof entry === "string" ? source : { ...entry, source });
+		installed = true;
+	}
+}
+if (!installed) moved.push(source);
+if (JSON.stringify(moved) === JSON.stringify(packages)) process.exit(0);
+if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.vibes-home-${Date.now()}`, fs.constants.COPYFILE_EXCL);
+fs.writeFileSync(file, JSON.stringify({ ...settings, packages: moved }, null, 2) + "\n");
+JS
+
+if [ ! -x "$target/scripts/vibes" ]; then
+	if [ ! -e "$target" ] && [ ! -L "$target" ] && [ -d "$clone/.git" ] &&
+		changes=$(git -C "$clone" status --porcelain) && [ -z "$changes" ] &&
+		[ "$(git -C "$clone" worktree list --porcelain | grep -c '^worktree ')" = 1 ] &&
+		[[ $(git -C "$clone" config --get remote.origin.url) =~ ^(https://|ssh://git@|git@)github\.com[:/]tmustier/vibes(\.git)?$ ]]; then
+		mkdir -p "$(dirname "$target")"
+		mv "$clone" "$target"
+		# The running home-update still uses the original path for its remaining steps.
+		ln -s "$target" "$clone"
+	else
+		while IFS= read -r bin; do
+			if [[ $(readlink -f "$bin") == */@earendil-works/pi-coding-agent/* ]]; then
+				"$bin" install "$source"
+				break
+			fi
+		done < <(type -ap pi)
+		[ -x "$target/scripts/vibes" ] || { echo "Pi did not install $source" >&2; exit 1; }
+	fi
+fi
+
+mkdir -p "$(dirname "$link")"
+if [[ ! $link -ef $target/scripts/vibes ]]; then
+	if [[ (! -e $link && ! -L $link) || $link -ef $clone/scripts/home-vibes || $link -ef $clone/scripts/vibes ]]; then
+		ln -sfn "$target/scripts/vibes" "$link"
+	else
+		echo "left $link alone: it is not the Vibes command; point it at $target/scripts/vibes"
+	fi
+fi
+
+if [ -f "$HOME/.zshrc" ]; then
+	node - "$HOME/.zshrc" "$target" "$clone" "$clone_path" <<'JS'
+const fs = require("node:fs");
+const [rc, target, ...clones] = process.argv.slice(2);
+const home = process.env.HOME;
+const destination = target.startsWith(home + "/") ? "$HOME" + target.slice(home.length) : target;
+const names = new Set(clones);
+for (const clone of clones) {
+	for (const root of [home, fs.realpathSync(home)]) {
+		if (!clone.startsWith(root + "/")) continue;
+		for (const prefix of [home, "$HOME", "~"]) names.add(prefix + clone.slice(root.length));
+	}
+}
+const before = fs.readFileSync(rc, "utf8");
+let after = before;
+for (const name of names) {
+	for (const suffix of ["/shell/zshrc.vibes", "/scripts/pi-park"]) {
+		after = after.replaceAll(name + suffix, () => destination + suffix);
+	}
+}
+if (after === before) process.exit(0);
+fs.copyFileSync(rc, `${rc}.vibes-home-${Date.now()}`, fs.constants.COPYFILE_EXCL);
+fs.writeFileSync(rc, after);
+JS
+fi
+
+"$target/scripts/vibes" install-jobs
+label=ai.personal.pi-update
+plist=$HOME/Library/LaunchAgents/$label.plist
+job=gui/$(id -u)/$label
+if [ -f "$plist" ] && [[ $(plutil -extract ProgramArguments.0 raw "$plist" 2>/dev/null) -ef $clone/scripts/home-update ]]; then
+	rm "$plist"
+fi
+if launchctl print "$job" 2>/dev/null | grep -q '/scripts/home-update$'; then
+	# Booting out the job that launched us would stop the handover halfway.
+	if [ -n "${VIBES_HOME_JOB:-}" ]; then
+		touch "$agent/vibes-home-job-retiring"
+	else
+		launchctl bootout "$job"
+	fi
+fi
+echo "Vibes now updates from $target with \`vibes update\`."

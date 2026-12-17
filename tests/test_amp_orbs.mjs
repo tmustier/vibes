@@ -175,7 +175,7 @@ test("a failed assistant attempt that Amp retries does not wake; one left failed
 	assert.equal(left.status.error, "Amp assistant message failed"); assert(left.markSeen(), "a failure left at idle wakes");
 	assert.equal(left.markSeen(), false, "and only once");
 
-	// An orb can resume after a reported failure and later reply successfully.
+	// Papercut #1403: Amp resumed the orb after a reported failure and its reply succeeded.
 	left.apply(event("agent_state", { state: "running_tools", messageId: "m3" })); left.apply(delta("m4", "complete"));
 	left.apply(event("agent_state", { state: "idle", messageId: "m4" }));
 	assert.equal(left.status.error, undefined, "a later successful reply is completion, not the old failure");
@@ -225,7 +225,7 @@ test("notification: new errors and approvals are independent of existing or rear
 	}
 });
 
-// Replays failed reply attempts retried by Amp
+// Replays the frame shape behind the 21 October rate-limit storm: Amp retried failed reply attempts
 // under new message IDs while streaming, then stopped in its own "error" state.
 test("retried attempts never wake; Amp's error state settles and wakes once per episode", () => {
 	const delta = (messageId, state) => event("delta", { role: "assistant", messageId, blocks: [{ type: "text", text: "x" }], contentMode: "snapshot", state });
@@ -421,6 +421,23 @@ test("native launch opens with a hidden placeholder for Pi's labelled task", asy
 		assert.equal(params.projectID, projectID, "without a project, cwd's Git remotes choose it");
 		assert.equal(params.agentMode, mode);
 		assert.deepEqual(params.content, [placeholder], `${mode} keeps the hidden placeholder before the labelled task`);
+	}
+	created.push({ ok: true, result: { threadID: id } });
+	await launch({ ...options, mode: "anthropic/claude-haiku-5-5", effort: "low" });
+	{
+		const { params } = creations.splice(0)[0];
+		assert.equal(params.reasoningEffort, "low", "a model's effort goes where amp -ox --effort sends it");
+		assert.deepEqual(params.features, [], "a model's effort is not a feature");
+	}
+	created.push({ ok: true, result: { threadID: id } });
+	await launch({ ...options, mode: "anthropic/claude-haiku-5-5" });
+	assert(!("reasoningEffort" in creations.splice(0)[0].params), "without effort the model runs at its default");
+	for (const features of [["model:claude-opus-5-5"], ["model:claude-opus-5-5", "effort:max"]]) {
+		created.push({ ok: true, result: { threadID: id } });
+		await launch({ ...options, mode: "external-agent:claude-code", features, effort: "high" });
+		const { params } = creations.splice(0)[0];
+		assert(!("reasoningEffort" in params), "Claude Code does not take reasoningEffort");
+		assert.deepEqual(params.features, features.length === 1 ? [...features, "effort:high"] : features, "Claude Code takes effort as a feature, and an explicit one wins");
 	}
 	await assert.rejects(launch({ ...options, project: "missing/repo" }), /No accessible Amp project matches missing\/repo/);
 	assert.equal(creations.length, 0, "an unknown project creates nothing");

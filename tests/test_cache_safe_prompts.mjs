@@ -52,37 +52,6 @@ test("papercut adds one stable section without forcing the prompt or dropping it
   assert.equal(typeof commands.get("papercuts-submit").handler, "function");
 });
 
-test("papercut captures locally without an automatic inbox or retry upload", async () => {
-  const tools = new Map(), commands = new Map(), calls = [], notices = [];
-  papercut({
-    on: () => {},
-    registerTool: (tool) => tools.set(tool.name, tool),
-    registerCommand: (name, command) => commands.set(name, command),
-    getThinkingLevel: () => "medium",
-    exec: async (command, args) => {
-      calls.push({ command, args });
-      return command === "pi"
-        ? { code: 0, stdout: "1.3.0", stderr: "" }
-        : { code: 0, stdout: JSON.stringify({ status: "recorded", displayTarget: "local fixture" }), stderr: "" };
-    },
-  });
-  const tool = tools.get("papercut");
-  assert.match(tool.description, /stay local/);
-  const result = await tool.execute("capture", { note: "The fixture displayed unclear feedback." }, undefined, undefined, {
-    sessionManager: { getSessionFile: () => undefined, getSessionId: () => "fixture", getEntries: () => [], getBranch: () => [] },
-    getContextUsage: () => ({}),
-  });
-  const capture = calls.find(({ command }) => command === "python3");
-  assert.ok(capture);
-  assert.ok(!capture.args.includes("--submit-repo"));
-  assert.match(result.content[0].text, /^Recorded locally/);
-  assert.equal(result.details.submissionPending, false);
-  const beforeRetry = calls.length;
-  await commands.get("papercuts-submit").handler("", { ui: { notify: (text, level) => notices.push({ text, level }) } });
-  assert.equal(calls.length, beforeRetry, "retry without an inbox must not execute a remote submission");
-  assert.deepEqual(notices, [{ text: "No default papercut inbox is configured", level: "warning" }]);
-});
-
 test("optional official npm patch is targeted, idempotent and reapplies after a reinstall", () => {
   const { agent, path } = fixture("official", OLD_HOOK, { source: `npm:${packageName}@0.1.18`, extensions: ["!extensions/radius-image-generation.ts"] });
   const original = readFileSync(path, "utf8");

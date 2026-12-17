@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const vibesDefault = { taskDelegationModel: "openai-codex/gpt-6.1-sol", taskDelegationReasoning: "medium" };
+const team = { taskDelegationModel: "openai-codex/gpt-6.1-sol", taskDelegationReasoning: "medium" };
 const liveDefault = { taskDelegationModel: "default", taskDelegationReasoning: "low" };
-assert.deepEqual(JSON.parse(readFileSync("pi-live-voice.template.json", "utf8")), { openai: vibesDefault });
+assert.deepEqual(JSON.parse(readFileSync("pi-live-voice.template.json", "utf8")), { openai: team });
 assert.equal(existsSync("pi-gippity-control.template.json"), false);
 const root = mkdtempSync(join(tmpdir(), "vibes-voice-settings-"));
 const write = (path, value) => {
@@ -21,24 +21,24 @@ try {
 	const agent = join(root, "agent");
 	const config = join(agent, "pi-live-voice.json");
 	mkdirSync(previous);
-	write(join(vibes, "pi-live-voice.template.json"), { openai: vibesDefault });
+	write(join(vibes, "pi-live-voice.template.json"), { openai: team });
 	const sync = () => execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent], { env: { ...process.env, VIBES_UPDATE_LOCKED: "" } });
 	const devices = { inputDevice: "coreaudio:Headset", v3Voice: "cove" };
 
-	// No legacy settings: the file gets the Vibes model.
+	// No legacy settings: the file gets the team's model.
 	sync();
-	assert.deepEqual(read(config), { openai: vibesDefault });
-	// Live Voice's own default written out by /live-voice moves to the Vibes default; other settings stay.
+	assert.deepEqual(read(config), { openai: team });
+	// Live Voice's own default written out by /live-voice moves to the team's; other settings stay.
 	write(config, { lan: { port: 43120 }, openai: { ...devices, ...liveDefault } });
 	sync();
-	assert.deepEqual(read(config), { lan: { port: 43120 }, openai: { ...devices, ...vibesDefault } });
+	assert.deepEqual(read(config), { lan: { port: 43120 }, openai: { ...devices, ...team } });
 
 	// A model the user chose stays theirs, on the first update and later ones.
 	const own = { taskDelegationModel: "anthropic/claude-opus-5-5", taskDelegationReasoning: "high" };
 	write(config, { openai: { ...devices, ...own } });
 	sync();
 	assert.deepEqual(read(config), { openai: { ...devices, ...own } });
-	write(join(previous, "pi-live-voice.template.json"), { openai: vibesDefault });
+	write(join(previous, "pi-live-voice.template.json"), { openai: team });
 	sync();
 	assert.deepEqual(read(config), { openai: { ...devices, ...own } });
 	rmSync(join(previous, "pi-live-voice.template.json"));
@@ -63,7 +63,7 @@ try {
 	write(join(agent, "pi-gippity-control.json"), { voice: { ...devices, ...own } });
 	sync();
 	assert.equal(read(config).openai.taskDelegationModel, own.taskDelegationModel);
-	assert.doesNotMatch(readFileSync("scripts/vibes", "utf8"), /migrate-voice-settings/, "one migration step in sync-settings.mjs");
+	assert.doesNotMatch(readFileSync("scripts/vibes", "utf8"), /migrate-voice-settings/, "one copy step, which a hotfix's previous script also runs");
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }

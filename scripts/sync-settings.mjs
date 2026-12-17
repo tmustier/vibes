@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Keep model, thinking level, cache warming, display, compaction, subagent and web-tool settings current on each `vibes update`.
+// Keep the shared model, thinking level, cache warming, display, compaction, subagent and web-tool settings current on each `vibes update`.
 //
 //   sync-settings.mjs <previous-templates-dir> <vibes-dir> <agent-dir>
 //
@@ -7,6 +7,7 @@
 // template set; then it stays theirs. <previous-templates-dir> holds the template files as they
 // were before this update installed the new Vibes.
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -31,10 +32,10 @@ const read = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")
 
 // Claude models go through the user's Claude subscription (`claude-code`) while that Vibes feature
 // loads, and through Pi's own Anthropic sign-in otherwise. A native exclusion of the wrapper also
-// turns it off, on the Git source or a local clone.
+// turns it off.
 function claudeProvider(settings) {
 	const enabled = readFeatureConfig(join(agentDir, "vibes.json"))["claude-code"] ?? featureDefaults["claude-code"];
-	const excluded = (settings.packages ?? []).some((pkg) => /\/vibes(?:@[^/]*)?$/.test(pkg?.source ?? "")
+	const excluded = (settings.packages ?? []).some((pkg) => /github\.com\/tmustier\/vibes/.test(pkg?.source ?? "")
 		&& pkg.extensions?.some((filter) => /^[!-](?:\.\/)?extensions\/claude-code\.ts$/.test(filter)));
 	return enabled && !excluded ? "claude-code" : "anthropic";
 }
@@ -64,22 +65,6 @@ function onUserRoutes(templateRoot, targetRoot) {
 	return [onClaudeRoute(adapt(templateRoot), claude), onClaudeRoute(adapt(templateRoot), claude === "claude-code" ? "anthropic" : "claude-code")];
 }
 
-// Treat a pin as a personal choice even when the setting still matches the old template.
-// Otherwise whole-setting sync could drop it before the per-model pass sees it.
-function dropsKeptModel(key, current, next) {
-	if (key === "enabledModels" && Array.isArray(current)) {
-		const ids = new Set((next ?? []).map(modelId));
-		return current.some((ref) => keep.has(modelId(ref)) && !ids.has(modelId(ref)));
-	}
-	if (["defaultModel", "taskDelegationModel", "model"].includes(key) && typeof current === "string") {
-		return keep.has(modelId(current)) && (typeof next !== "string" || modelId(current) !== modelId(next));
-	}
-	if (current && typeof current === "object") {
-		return Object.entries(current).some(([child, value]) => dropsKeptModel(child, value, next?.[child]));
-	}
-	return false;
-}
-
 // `before` stands in for the previous template on the update that first ships one.
 function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const previousPath = join(previousDir, template);
@@ -102,12 +87,20 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const kept = [];
 	for (const entry of keys ?? Object.keys({ ...previous, ...next })) {
 		const group = [entry].flat();
-		const pick = (root) => group.map((key) => root[key]);
-		if (isDeepStrictEqual(pick(target), pick(next))) continue;
-		const pinned = keep.size > 0 && group.some((key) => path.at(-1) === "modelOverrides"
-			? !(key in next) && keep.has(modelId(key))
-			: dropsKeptModel(key, target[key], next[key]));
-		const customized = group.some((key) => key in target) && !isDeepStrictEqual(pick(target), pick(previous)) && !isDeepStrictEqual(pick(target), pick(previousOther));
+		const current = group.map((key) => target[key]);
+		const matches = (root) => isDeepStrictEqual(current, group.map((key) => root[key]));
+		if (matches(next)) continue;
+		const customized = group.some((key) => key in target) && !matches(previous) && !matches(previousOther);
+		const pinned = keep.size > 0 && group.some((key) => {
+			if (path.at(-1) === "modelOverrides") return !(key in next) && keep.has(modelId(key));
+			if (key === "enabledModels") {
+				const offered = new Set((next[key] ?? []).map(modelId));
+				return target[key]?.map(modelId).some((id) => keep.has(id) && !offered.has(id));
+			}
+			if (!["defaultModel", "taskDelegationModel", "model"].includes(key) || typeof target[key] !== "string") return false;
+			const id = modelId(target[key]);
+			return keep.has(id) && id !== modelId(next[key] ?? "");
+		});
 		if (pinned || customized) {
 			kept.push(...group);
 			continue;
@@ -131,7 +124,8 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 }
 
 sync("settings.template.json", join(agentDir, "settings.json"), SETTINGS_KEYS);
-// Sync each setting separately so a custom model does not block new tools or roles.
+// Subagents sync per agent and per setting, so a user's own override (another agent, another model)
+// does not hold back the rest: `tools: "inherit"` reached nobody who had changed anything in the block.
 {
 	const settings = read(join(agentDir, "settings.json"));
 	const roots = [
@@ -147,7 +141,7 @@ sync("settings.template.json", join(agentDir, "settings.json"), SETTINGS_KEYS);
 	}
 }
 // Compaction syncs per setting and per model override, so a user's own extra override does not
-// hold back a model the template adds (such as the claude-code keys).
+// hold back a model the template adds (the claude-code keys reached nobody who had one).
 const compactionKeys = (root) => Object.keys(root.compaction ?? {}).filter((key) => key !== "modelOverrides");
 const settingsTemplates = [read(join(previousDir, "settings.template.json")), read(join(vibesDir, "settings.template.json"))];
 sync("settings.template.json", join(agentDir, "settings.json"), [...new Set(settingsTemplates.flatMap(compactionKeys))], "compaction");
@@ -160,8 +154,8 @@ sync("settings.template.json", join(agentDir, "settings.json"), null, "modelThin
 	const settingsPath = join(agentDir, "settings.json");
 	const settings = read(settingsPath);
 	const upgraded = upgradeSettings(settings, keep);
-	const [template] = onUserRoutes(settingsTemplates[1], settings);
-	const previousTemplate = settingsTemplates[0].enabledModels;
+	const [template] = onUserRoutes(read(join(vibesDir, "settings.template.json")), settings);
+	const previousTemplate = existsSync(join(previousDir, "settings.template.json")) ? read(join(previousDir, "settings.template.json")).enabledModels : undefined;
 	const { added, removed } = syncModelList(settings, template.enabledModels ?? [], previousTemplate, keep, join(agentDir, "vibes-models.json"));
 	if (upgraded.length || added.length || removed.length) writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
 	if (upgraded.length) console.log(`${settingsPath}: moved to newer models in ${upgraded.join(", ")}`);
@@ -181,12 +175,15 @@ for (const provider of Object.keys({ ...previousModels, ...nextModels })) {
 	}
 }
 sync("subagent-config.template.json", join(agentDir, "extensions", "subagent", "config.json"));
-// Save legacy settings before applying the delegation model (docs/realtime-voice.md).
-// Writing the template first would stop Live Voice from seeding its shortcuts and devices.
+// Realtime voice: on Codex Live, Pi receives only the task delegation model's rewrite of what was
+// said, so Vibes uses a stronger model than Live Voice's default (docs/realtime-voice.md).
+// The user's GipPity Control (or Codex Conversion) settings are saved to Live Voice's file first, or
+// writing the template's keys there would stop Live Voice seeding from them. Here rather than in
+// scripts/vibes, because a hotfix runs the previous night's script, which calls this file but not the copy.
 const copied = await migrateVoiceSettings(agentDir);
 if (copied) console.log(`Copied realtime voice settings to ${copied}`);
 // Before Live Voice's template shipped, a user who had not chosen a model had Live Voice's default
-// ("default" at "low"), or the previous Vibes model, which the seeding carried over and matches the template.
+// ("default" at "low"), or GipPity's team model, which the seeding carried over and matches the template.
 // API Live picks its own rewrite model, as GipPity always did there; leave it alone.
 const liveVoice = join(agentDir, "pi-live-voice.json");
 if (read(liveVoice).openai?.model !== "api-live-1.1") {
@@ -212,3 +209,10 @@ console.log(patchRadiusWork(agentDir));
 const webSearchPath = webSearchConfigPath();
 sync("web-search.template.json", webSearchPath, ["toolActivation"]);
 sync("web-search.template.json", webSearchPath, ["sourceCheck"], "tools");
+
+// Temporary bridge, remove after 2026-10-13 (agent default, not requested): an update run by a
+// script from before 2026-09-30 neither hands over to the script it downloads nor installs the
+// hourly hotfix job, but it does run this file. So on that night, install the job from here.
+if (process.env.VIBES_UPDATE_LOCKED && !process.env.VIBES_UPDATE_CONTINUED) {
+	spawnSync("bash", ["-c", 'source "$1" && install_hotfix_job', "_", join(vibesDir, "scripts", "vibes")], { stdio: "inherit" });
+}

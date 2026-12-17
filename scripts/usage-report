@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a local telemetry repository checkout and emit per-user usage for an inclusive UTC period."""
+"""Read a local checkout of the telemetry repository and emit per-user usage for an inclusive UTC period."""
 import argparse
 from datetime import date
 import importlib.machinery

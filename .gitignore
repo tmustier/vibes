@@ -15,3 +15,6 @@ __pycache__/
 skills/superhuman/config.json
 
 node_modules/
+
+# Amp orb portals
+.amp/portals/

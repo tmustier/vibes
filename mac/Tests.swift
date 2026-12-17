@@ -13,10 +13,9 @@ import SwiftUI
         try testAgentRoles()
         await testWorkflows()
         let fm = FileManager.default
-        let home = fm.temporaryDirectory.appending(path: UUID().uuidString)
-        let directory = home.appending(path: ".pi/agent", directoryHint: .isDirectory)
+        let directory = fm.temporaryDirectory.appending(path: UUID().uuidString)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: home) }
+        defer { try? fm.removeItem(at: directory) }
         try await testInstallation(directory)
         let setup = Setup(directory: directory)
         await setup.refresh()
@@ -25,7 +24,7 @@ import SwiftUI
         try await testFeatures(setup)
         testFindTargetsVisiblePage(Setup(directory: directory))
         if CommandLine.arguments.contains("--pi") {
-            try await testLibrary(directory.appending(path: "scratch/.pi/agent"))
+            try await testLibrary(directory.appending(path: "scratch"))
             try await testModels(setup)
         }
         print("Mac app tests passed")
@@ -41,16 +40,7 @@ import SwiftUI
         assert(!setup.installed)
         try fm.createDirectory(at: root.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: root, withDestinationURL: URL(filePath: fm.currentDirectoryPath))
-        assert(launch().installationState == .missing)
-        let settings = directory.appending(path: "settings.json")
-        try Data(#"{"packages":["../../projects/vibes"]}"#.utf8).write(to: settings)
-        assert(launch().installed)
-        let link = setup.installation.home.appending(path: ".local/bin/vibes")
-        try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fm.createSymbolicLink(at: link, withDestinationURL: setup.installation.script)
-        assert(setup.installation.root.path == URL(filePath: fm.currentDirectoryPath).resolvingSymlinksInPath().path)
-        try Data(#"{"packages":[{"source":"~/projects/vibes"}]}"#.utf8).write(to: settings)
-        let state = directory.appending(path: "vibes-home-bootstrap")
+        let state = directory.appending(path: "vibes-bootstrap")
         try Data("\(getpid()):Pi and Vibes\n".utf8).write(to: state)
         await setup.refresh()
         assert(!setup.installed && setup.installationState == .running("Pi and Vibes"))
@@ -78,11 +68,8 @@ import SwiftUI
         for result in [nil, "invalid", #"{"finishedAt":"today","ok":false}"#, #"{"finishedAt":"today","ok":true}"#] {
             if let result { try Data(result.utf8).write(to: record) }
             let reopened = launch()
-            assert(reopened.update == nil)
             assert(reopened.installed && reopened.page == .overview && !reopened.onboarding)
         }
-        try Data(#"{"updater":"home","finishedAt":"today","ok":false}"#.utf8).write(to: record)
-        assert(launch().update?.ok == false)
         try fm.removeItem(at: record)
     }
 
@@ -156,9 +143,7 @@ import SwiftUI
         assert(setup.page == .models && setup.browser.modelQuery.isEmpty && setup.browser.selections[.models] == "codex-provider")
         assert(setup.browserSections(on: .models, query: " /persistent ").flatMap(\.rows).map(\.id) == ["codex-provider"])
         assert(setup.feature("continue-shortcut") == nil && setup.feature("files-widget") == nil)
-        for id in ["codex-provider", "agent-skills", "amp-orbs"] { assert(feature(id).enabled) }
-        assert(!feature("mcp-broker").enabled)
-        setup.browser.featureQuery = "/openai-codex usage"
+        setup.browser.featureQuery = "Codex Conversion"
         assert(index().flatMap(\.rows).map(\.id) == ["codex-provider"])
         setup.browser.featureQuery = ""
     }
@@ -186,7 +171,7 @@ import SwiftUI
         }
         assert(tools.details("voice").permissions == [.microphone])
 
-        let partial = Setup(directory: directory.appending(path: "partial/.pi/agent"))
+        let partial = Setup(directory: directory.appending(path: "partial"))
         let lib = partial.installation.root.appending(path: "lib")
         try fm.createDirectory(at: lib, withIntermediateDirectories: true)
         let helper = """
@@ -213,7 +198,7 @@ import SwiftUI
         assert(setup.verification == .invalidated)
         await setup.startup.run { Data() }
         // UI Harness is on by default and the only browser and desktop feature; retired names are not offered.
-        assert(feature("ui-harness").enabled && feature("ui-harness").bundleEnabled)
+        assert(feature("ui-harness").enabled && feature("ui-harness").teamEnabled)
         for retired in ["browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"] { assert(setup.feature(retired) == nil) }
         assert(feature("web-access").defaultEnabled && feature("web-access").choice == .default)
         func toggleWeb(_ value: Bool) async {
@@ -459,23 +444,20 @@ import SwiftUI
         let install = Installation(directory: directory)
         let bundled = install.root.appending(path: "node_modules/mitsupi/skills/tmux/SKILL.md")
         let alias = directory.appending(path: "shared/SKILL.md")
-        let skill = install.root.appending(path: "skills/example/SKILL.md")
         let personal = directory.appending(path: "SKILL.md")
         let prompt = install.root.appending(path: "prompts/check.md")
         let wrapper = install.root.appending(path: "extensions/wake.ts")
-        for file in [bundled, alias, prompt, wrapper, skill] {
+        for file in [bundled, alias, prompt, wrapper] {
             try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
         try Data("---\ndescription: Read a terminal.\n---\n# Instructions".utf8).write(to: bundled)
         try Data().write(to: wrapper)
-        try Data().write(to: skill)
         try fm.createSymbolicLink(at: alias, withDestinationURL: bundled)
         try Data("---\ndescription: Personal copy.\n---\n".utf8).write(to: personal)
         try Data("---\ndescription: Check a draft.\nargument-hint: '[draft]'\n---\n$1".utf8).write(to: prompt)
         let fallback = try await install.library()
         assert(fallback.snapshot == nil && fallback.items.allSatisfy { $0.loaded == nil })
         assert(fallback.items.contains { $0.command == "/check" })
-        assert(fallback.items.contains { $0.command == "/skill:example" })
 
         func record(_ skill: URL) throws {
             let inventory: [String: Any] = [
@@ -486,7 +468,7 @@ import SwiftUI
                 "extensions": [
                     ["path": "/local/demo/index.ts", "enabled": true],
                     ["path": "/other/demo.ts", "enabled": false, "source": "npm:demo"],
-                    ["path": wrapper.path, "enabled": true, "source": install.root.path]
+                    ["path": wrapper.path, "enabled": true, "source": "git:github.com/tmustier/vibes"]
                 ],
                 "tools": [["name": "get_notes", "path": "/local/demo/index.ts"]],
                 "commands": [["name": "check", "path": prompt.path, "kind": "prompt"],

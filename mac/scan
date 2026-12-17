@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 1 ]] || { echo 'usage: scan <checkout>' >&2; exit 1; }
+[[ $# == 0 ]] || { echo 'usage: scan' >&2; exit 1; }
 pi=$(command -v pi) || { echo 'Pi is not installed.' >&2; exit 1; }
 cd "$(dirname "$0")"
 
@@ -9,14 +9,14 @@ staged=
 trap 'rm -rf "$work"; rm -f "$staged"' EXIT
 staged=$(mktemp "${PI_CODING_AGENT_DIR:?}/.vibes-inventory.XXXXXX")
 export VIBES_INVENTORY="$staged" VIBES_CHECK_READY="$work/ready"
-node --input-type=module - "$pi" "$work" "$1" <<'JS'
+node --input-type=module - "$pi" "$work" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { dist, require } from './pi.mjs';
 
 const { RpcClient } = require(join(dist, 'modes/rpc/rpc-client.js'));
-const [cliPath, cwd, root] = process.argv.slice(2);
+const [cliPath, cwd] = process.argv.slice(2);
 const { PI_CODING_AGENT_DIR: agent, VIBES_INVENTORY: staged } = process.env;
 const pi = new RpcClient({ cliPath, cwd, args: ['--offline', '--no-session'] });
 let failed = false;
@@ -30,7 +30,7 @@ try {
   // this same session before invoking it, including when a prompt has its name.
   message = 'Pi did not load the Vibes inventory command. Check your package settings.';
   const command = commands.find(c => c.name === 'vibes-inventory');
-  const source = join(root, 'extensions/inventory.ts');
+  const source = join(agent, 'git/github.com/tmustier/vibes/extensions/inventory.ts');
   assert(command?.source === 'extension' && realpathSync(command.sourceInfo.path) === realpathSync(source));
   message = 'Pi did not return a valid startup inventory. Run vibes check for details.';
   assert.equal(await pi.prompt('/vibes-inventory'), 'handled');

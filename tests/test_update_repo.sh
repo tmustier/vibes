@@ -18,7 +18,7 @@ failures=0
 mkdir -p "$scratch/repo" && cd "$scratch/repo" || exit 1
 git init -q --bare -b main upstream.git
 git clone -q upstream.git laptop 2>/dev/null
-(cd laptop && git remote set-url origin https://github.com/test/workspace.git && git config url."$scratch/repo/upstream.git".insteadOf https://github.com/test/workspace.git)
+(cd laptop && git remote set-url origin https://github.com/test/commercial.git && git config url."$scratch/repo/upstream.git".insteadOf https://github.com/test/commercial.git)
 (cd laptop && printf 'a\nb\nc\n' >notes.txt && echo x >other.txt && git add . && git commit -qm one && git push -q origin HEAD:main && git fetch -q && git branch -q -u origin/main) 2>/dev/null
 git clone -q upstream.git other
 (cd other && printf 'a\nb\nUPSTREAM\n' >notes.txt && git commit -qam upstream && git push -q)
@@ -57,8 +57,8 @@ upstream_notes='[ "$(cat notes.txt)" = "$(printf "a\nb\nUPSTREAM")" ]'
 clean='[ -z "$(git status --porcelain)" ]'
 
 # The fake gh answers for PR 7 of the checkout's repository.
-pr_agent='printf "%s\t%s\t%s\t%s\t%s\t%s\n" "${STATE:-OPEN}" "${BASE:-main}" "${BRANCH:-$VIBES_PR_BRANCH}" "${CROSS:-false}" "$(git rev-parse HEAD)" https://github.com/test/workspace/pull/7 >"$GH_REPLY"
-printf "{\"action\": \"pr\", \"url\": \"%s\", \"summary\": \"Kept the edit.\"}" "${URL:-https://github.com/test/workspace/pull/7}" >"$VIBES_DECISION_FILE"'
+pr_agent='printf "%s\t%s\t%s\t%s\t%s\t%s\n" "${STATE:-OPEN}" "${BASE:-main}" "${BRANCH:-$VIBES_PR_BRANCH}" "${CROSS:-false}" "$(git rev-parse HEAD)" https://github.com/test/commercial/pull/7 >"$GH_REPLY"
+printf "{\"action\": \"pr\", \"url\": \"%s\", \"summary\": \"Kept the edit.\"}" "${URL:-https://github.com/test/commercial/pull/7}" >"$VIBES_DECISION_FILE"'
 drop_agent='echo "{\"action\": \"drop\", \"summary\": \"A scratch edit.\"}" >"$VIBES_DECISION_FILE"'
 dirty_first_line='printf "LOCAL\nb\nc\n" >notes.txt'
 conflicting='printf "a\nb\nLOCAL\n" >notes.txt'
@@ -101,8 +101,8 @@ expect success "conflict, PR" "$pr_agent"
 check "checkout at upstream" "$at_upstream && $upstream_notes && $clean"
 check "agent ran in a separate worktree, on its branch" "$ran"' && [ "$(cat "$scratch/pi.pwd")" != "$(pwd -P)" ] && [ -z "$(git worktree list | sed 1d)" ] && [ "$(cat "$scratch/pi.branch")" = "$(cat "$scratch/pi.want")" ]'
 check "branch removed once resolved" '[ -z "$(git branch --list "vibes/*")" ]'
-check "PR looked up by number in the upstream remote's repository" '[ "$(cut -d" " -f2- "$scratch/gh.args")" = "pr view 7 -R https://github.com/test/workspace.git --json state,baseRefName,headRefName,isCrossRepository,headRefOid,url --jq [.state, .baseRefName, .headRefName, .isCrossRepository, .headRefOid, .url] | @tsv" ]'
-check "resolved, PR noted" "$nothing_pending"' && grep -q "https://github.com/test/workspace/pull/7" "$NOTES_FILE"'
+check "PR looked up by number in the upstream remote's repository" '[ "$(cut -d" " -f2- "$scratch/gh.args")" = "pr view 7 -R https://github.com/test/commercial.git --json state,baseRefName,headRefName,isCrossRepository,headRefOid,url --jq [.state, .baseRefName, .headRefName, .isCrossRepository, .headRefOid, .url] | @tsv" ]'
+check "resolved, PR noted" "$nothing_pending"' && grep -q "https://github.com/test/commercial/pull/7" "$NOTES_FILE"'
 check "backup has the edit and names the path" '[ "$(git show $(resolved):notes.txt | tail -1)" = LOCAL ] && git show -s $(resolved) | grep -q "^ *notes.txt"'
 setup "$conflicting"
 expect success "conflict, dropped" "$drop_agent"
@@ -187,7 +187,7 @@ expect failure "agent edits the checkout" "echo edited >>'$laptop/other.txt'; $d
 check "pending" "$pending"
 
 # The PR must be open, from the branch Vibes named, into the upstream branch of this repository.
-for bad in STATE=CLOSED BASE=release BRANCH=vibes/someone-else CROSS=true URL=https://github.com/elsewhere/workspace/pull/7; do
+for bad in STATE=CLOSED BASE=release BRANCH=vibes/someone-else CROSS=true URL=https://github.com/elsewhere/commercial/pull/7; do
 	setup "$conflicting"
 	export "${bad?}"
 	expect failure "PR with $bad" "$pr_agent"
@@ -228,7 +228,7 @@ check "pending, the existing ref untouched, no note" "$pending"' && [ "$(git rev
 
 # A drop while an earlier attempt's PR is still open is not accepted.
 setup "$conflicting"
-expect failure "drop with an open PR" "echo https://github.com/test/workspace/pull/7 >\"\$GH_OPEN\"; $drop_agent"
+expect failure "drop with an open PR" "echo https://github.com/test/commercial/pull/7 >\"\$GH_OPEN\"; $drop_agent"
 check "pending" "$pending"
 
 # A file upstream stops ignoring stays, and isn't mistaken for local work.
@@ -240,7 +240,7 @@ check "file kept" '[ "$(cat secret.private)" = SECRET ] && '"$at_upstream"
 # The PR is looked up in the repository of the remote the branch tracks, not another remote.
 setup "$conflicting"' && git remote rename origin team && git remote add origin https://github.com/someone/unrelated.git'
 expect success "branch tracking a remote other than origin" "$pr_agent"
-check "PR looked up in the tracked remote's repository" 'grep -q " -R https://github.com/test/workspace.git " "$scratch/gh.args"'
+check "PR looked up in the tracked remote's repository" 'grep -q " -R https://github.com/test/commercial.git " "$scratch/gh.args"'
 
 # No upstream: nothing changes.
 setup "$dirty_first_line"' && git branch -q --unset-upstream'

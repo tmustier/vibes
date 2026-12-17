@@ -35,6 +35,9 @@ After modifying a live Google object:
 - confirm the expected state
 - report what changed
 
+### 4) Keep company files in shared drives
+Customer, account and other work files go in the matching shared-drive folder so everyone who needs them can open them, never in a folder in someone's My Drive. For commercial work that is the account's folder in the GTM shared drive (`01 Live Customers`, `02 Prospects` or `03 Target Companies`), the event's folder under `05 Marketing/Events`, or the closest matching GTM folder; ask if none fits. This includes internal working sheets, docs and analysis, not only final customer files. `gog` puts new files in My Drive unless told otherwise, so always pass `--parent <folder id>` to `drive upload`, `drive copy`, `sheets create`, `docs create` and `slides create`, then check that `gog drive get` shows a `driveId`. Before uploading into an existing folder, check where it is and who can open it (`gog drive get`, `gog drive permissions`). Drive cannot move a folder into a shared drive: create the folder there and move the files, which keeps their links.
+
 ### 5) When a call fails
 - `no TTY available for keyring file backend`: Pi was started without `GOG_KEYRING_PASSWORD`. Do not switch gog to the Keychain backend; tell the user and follow `$VIBES/docs/gog-credentials.md` so the shell or launcher that starts Pi has it.
 - `accessNotConfigured`, `SERVICE_DISABLED` or "API has not been used in project": that Google API is off in the user's own OAuth project, so `gws` fails the same way. The error names the API and links to the page to enable it; ask the user to enable it there, or do it with them in the browser, then retry. Calendar `users` needs the People API; free/busy works without it when you know the email addresses.

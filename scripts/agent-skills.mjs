@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Vibes skills for every agent, through the shared ~/.agents/skills folder (`agent-skills` feature).
 //
-//   agent-skills.mjs sync   opt out with "agent-skills": false in vibes.json features.
+//   agent-skills.mjs sync   `vibes update` and hotfixes run this.
 //
 // Most agents read ~/.agents/skills: Pi, Codex, Amp, Antigravity, OpenCode, Droid and Cursor.
 // With the feature on, sync:
@@ -16,13 +16,13 @@
 // changes or removes links it made itself (recorded in vibes-agent-skills.json). Turning the
 // feature off removes those links and the MCP server; moved skills stay where they are.
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isFeatureEnabled, readFeatureConfig } from "../lib/features.ts";
-import { rootDir as uiHarnessRootDir, skillDir as uiHarnessSkillDir, uiHarnessBuilt, uiHarnessMcpConfig } from "../lib/ui-harness.ts";
+import { binaryPath as uiHarnessBinaryPath, helperAppPath as uiHarnessHelperAppPath, rootDir as uiHarnessRootDir, skillDir as uiHarnessSkillDir, uiHarnessBuilt } from "../lib/ui-harness.ts";
 
-const VIBES = realpathSync(join(import.meta.dirname, ".."));
+const VIBES = realpathSync(dirname(dirname(new URL(import.meta.url).pathname)));
 const home = homedir();
 const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(home, ".pi", "agent");
 const SHARED_DIR = join(home, ".agents", "skills");
@@ -90,14 +90,14 @@ function shareVibesSkills(enabled) {
 	const wanted = {};
 	if (enabled) {
 		for (const [source, feature] of Object.entries(SKILLS)) {
+			const dir = join(VIBES, source);
+			if ((feature && !on(feature)) || !existsSync(join(dir, "SKILL.md"))) continue;
 			const name = basename(source);
-			if (feature && !on(feature)) continue;
-			if (!existsSync(join(VIBES, source, "SKILL.md"))) continue;
 			if (theirs(name)) {
 				report.push(`kept your own ${name}`);
 				continue;
 			}
-			wanted[name] = join(VIBES, source);
+			wanted[name] = dir;
 		}
 		if (on("ui-harness") && uiHarnessBuilt()) {
 			if (theirs("ui-harness")) report.push("kept your own ui-harness");
@@ -175,8 +175,8 @@ function mirrorToClaude(enabled) {
 /** Claude Code's Computer Use server: UI Harness when on and built, otherwise none. */
 function computerUseSpec() {
 	if (!on("ui-harness") || !uiHarnessBuilt()) return null;
-	const { command, args, env } = uiHarnessMcpConfig();
-	return { command, args, env, label: "UI Harness" };
+	const env = process.platform === "darwin" ? { BH_COMPUTER_USE_COMMAND: uiHarnessHelperAppPath() } : undefined;
+	return { command: uiHarnessBinaryPath(), args: ["mcp"], ...(env ? { env } : {}), label: "UI Harness" };
 }
 
 const sameEnv = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
@@ -198,7 +198,7 @@ function computerUse(enabled) {
 		return result.status === 0;
 	};
 	if (ours && (!spec || !current)) {
-		if (!claude("mcp", "remove", COMPUTER_USE, "-s", "user")) return false;
+		claude("mcp", "remove", COMPUTER_USE, "-s", "user");
 		state.computerUse = null;
 	}
 	if (!spec || current) return true;
@@ -217,7 +217,6 @@ if (process.argv[2] !== "sync") {
 	process.exit(2);
 }
 const enabled = on("agent-skills");
-if (!enabled && !existsSync(STATE)) process.exit(0);
 shareVibesSkills(enabled);
 if (enabled) moveOwnSkills();
 mirrorToClaude(enabled);

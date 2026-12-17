@@ -6,7 +6,7 @@ import { require, dist } from './pi.mjs';
 
 const { FileSettingsStorage } = require(join(dist, 'core/settings-manager.js'));
 const { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS: levels } = require(join(dist, 'core/defaults.js'));
-const [root, dir, field, value, target] = process.argv.slice(2);
+const [dir, field, value, target] = process.argv.slice(2);
 
 function parseExplicitModel(pattern, overrides) {
   const match = /^(([\w.-]+)\/([\w./-]+))(?::(\w+))?$/.exec(pattern);
@@ -16,7 +16,7 @@ function parseExplicitModel(pattern, overrides) {
   return { name, provider, id, level: pinned ?? overrides?.[name] };
 }
 
-function view(settings, routes, bundleModels) {
+function view(settings, routes, teamModels) {
   const { defaultProvider, defaultModel, enabledModels = [], modelThinkingLevels } = settings;
   const rows = enabledModels.map(pattern => ({ pattern, model: parseExplicitModel(pattern, modelThinkingLevels) }));
   const scoped = new Set(rows.map(row => row.model?.name));
@@ -24,7 +24,7 @@ function view(settings, routes, bundleModels) {
     if (!model) continue;
     const alternatives = (routes.get(model.id) ?? []).filter(name => !scoped.has(name));
     model.providers = [model.provider, ...alternatives.map(name => name.split('/')[0])];
-    if (bundleModels) model.personal = !bundleModels.has(model.name);
+    if (teamModels) model.personal = !teamModels.has(model.name);
   }
   return {
     current: defaultProvider && defaultModel ? defaultProvider + '/' + defaultModel : '',
@@ -34,15 +34,15 @@ function view(settings, routes, bundleModels) {
 
 class ModelError extends Error {}
 try {
-  const template = join(root, 'settings.template.json');
-  const defaults = existsSync(template) ? JSON.parse(readFileSync(template, 'utf8')).enabledModels : undefined;
+  const template = join(dir, 'git/github.com/tmustier/vibes/settings.template.json');
+  const team = existsSync(template) ? JSON.parse(readFileSync(template, 'utf8')).enabledModels : undefined;
   const file = join(dist, '../node_modules/@earendil-works/pi-ai/dist/models.generated.js');
   const models = existsSync(file) ? require(file).MODELS : {};
-  const providers = new Set(defaults?.map(pattern => pattern.split('/')[0]));
+  const providers = new Set(team?.map(pattern => pattern.split('/')[0]));
   const ordered = Object.entries(models).sort(([a], [b]) => Number(providers.has(b)) - Number(providers.has(a)));
   const ids = ordered.flatMap(([provider, entries]) => Object.keys(entries).map(id => provider + '/' + id));
-  const bundleModels = defaults && new Set(defaults.map(p => parseExplicitModel(p)?.name).filter(Boolean));
-  const catalog = [...new Set([...(bundleModels ?? []), ...ids])];
+  const teamModels = team && new Set(team.map(p => parseExplicitModel(p)?.name).filter(Boolean));
+  const catalog = [...new Set([...(teamModels ?? []), ...ids])];
 
   let result = catalog;
   if (field !== 'catalog') {
@@ -54,7 +54,7 @@ try {
       const { enabledModels = [], modelThinkingLevels } = settings;
       assert(Array.isArray(enabledModels) && enabledModels.every(p => typeof p === 'string'));
       assert(modelThinkingLevels === undefined || record(modelThinkingLevels));
-      result = view(settings, routes, bundleModels);
+      result = view(settings, routes, teamModels);
       if (field === undefined) return;
 
       const name = field === 'model' ? value : target;
@@ -98,7 +98,7 @@ try {
         if (next.length) settings.enabledModels = next;
         else delete settings.enabledModels;
       } else throw Error();
-      result = view(settings, routes, bundleModels);
+      result = view(settings, routes, teamModels);
       return JSON.stringify(settings, null, 2) + '\n';
     });
   }

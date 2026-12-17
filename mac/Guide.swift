@@ -42,24 +42,34 @@ struct Installer: View {
             VStack(spacing: 14) {
                 switch setup.installationState {
                 case .running(let stage):
-                    heading("Installing \(stage)", "Keep Terminal open. Vibes will bring you back here when the installation finishes.")
+                    switch stage {
+                    case "Homebrew and Apple Command Line Tools":
+                        heading("Preparing your Mac", "When Terminal asks for your Mac password, type it and press Return. The letters stay hidden.")
+                    case "GitHub sign-in":
+                        heading("Sign in to GitHub", "Enter the code from Terminal in Chrome. Use your own GitHub account.")
+                    case "Chrome and GitHub tools":
+                        heading("Setting up Chrome", "Sign in to Chrome with your work email when it opens. You can keep your current default browser.")
+                    default:
+                        let title = stage == "GitHub access" ? "Checking your access" : "Installing \(stage)"
+                        heading(title, "Keep Terminal open. Vibes will bring you back here when the installation finishes.")
+                    }
                     primary("Show Terminal") { NSWorkspace.shared.open(URL(filePath: "/System/Applications/Utilities/Terminal.app")) }
                 case .stopped(let stage):
                     heading("Installation paused", "Setup stopped at \(stage). Check the last message in Terminal, then try again.")
                     primary("Try again") { setup.open("Install") }
                 case .connect:
-                    heading("Sign in to Pi", "Use your ChatGPT account. Pi will run /onboard in Terminal to help set up your personal profile and connect Claude.")
+                    heading("Sign in to Pi", "Use your work ChatGPT account. Pi will open in Terminal and help you connect your work apps.")
                     primary("Continue with ChatGPT") { setup.open("Connect") }
                     Button("Not now") { setup.skipConnection() }.buttonStyle(.plain).foregroundStyle(Color.muted)
                 case .installed: EmptyView()
                 case .missing:
-                    heading("Welcome to Personal Vibes", "Set up Pi on this Mac. Install Git and use nvm to install the Node version in .node-version first.")
+                    heading("Welcome to Vibes", "Set up Pi, your AI assistant, on this Mac. You’ll need your Mac password and a GitHub account.")
                     primary("Set up this Mac") { setup.open("Install") }
                     Button("What gets installed?") { details = true }
                         .buttonStyle(.plain).foregroundStyle(Color.muted)
                         .popover(isPresented: $details) {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("Terminal installs dependencies and the pinned Pi version using the checkout linked by ~/.local/bin/vibes or ~/projects/vibes. A missing checkout is cloned from GitHub. You’ll need tmux for startup checks. [Installation instructions](https://github.com/tmustier/vibes#install-on-a-mac)")
+                                Text("Terminal installs Apple’s command line tools, Homebrew, Chrome, GitHub CLI, tmux, Node and Pi as needed. Your default browser stays the same.")
                                 InventoryNotice()
                             }.frame(width: 320).fixedSize(horizontal: false, vertical: true).padding(18)
                         }
@@ -95,7 +105,7 @@ struct Installer: View {
 
 private struct InventoryNotice: View {
     var body: some View {
-        Text("Updates run nightly by default. Telemetry stays local unless you choose a destination. [Privacy](https://github.com/tmustier/vibes#privacy)")
+        Text("Vibes updates nightly. It shares your setup inventory and usage totals only with a telemetry destination your setup names, never your conversations. [What’s included](https://github.com/tmustier/vibes#setup-inventory)")
             .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -108,7 +118,7 @@ struct Accounts: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 0) {
                 HStack {
-                    Item("person.crop.circle", "ChatGPT", "Use your ChatGPT subscription in Pi.")
+                    Item("person.crop.circle", "ChatGPT", "Use your work subscription in Pi.")
                     Group {
                         switch chatGPTReady {
                         case true: Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Color.ready)
@@ -119,7 +129,7 @@ struct Accounts: View {
                 }
                 Rule()
                 HStack {
-                    Item("link", "Personal setup", "Run /onboard to set up your profile and connect your accounts.")
+                    Item("link", "Work apps", "Connect or update your accounts and Mac permissions.")
                     Button("Set up in Pi") { setup.open("Onboard") }.buttonStyle(KeyButton()).padding(.trailing)
                 }
             }.panel()

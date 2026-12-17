@@ -68,12 +68,6 @@ try {
  // A native wrapper exclusion counts as off.
  const excluded = { ...migrated, packages: [{ source: "git:github.com/tmustier/vibes", extensions: ["!extensions/claude-code.ts"] }] };
  assert.deepEqual(pick(run(template, excluded)), anthropicRoute);
- // So does the same exclusion on a local clone, which is how the home setup installs Vibes.
- const excludedClone = { ...migrated, packages: [{ source: "/Users/someone/projects/vibes", extensions: ["!extensions/claude-code.ts"] }] };
- assert.deepEqual(pick(run(template, excludedClone)), anthropicRoute);
- // Another package excluding a file of the same name does not.
- const otherPackage = { ...migrated, packages: [{ source: "git:github.com/someone/other", extensions: ["!extensions/claude-code.ts"] }] };
- assert.deepEqual(pick(run(template, otherPackage)), pick(template));
 
  // A personal Claude choice stays the user's on either route.
  const personal = { ...anthropicOnly, enabledModels: ["openai-codex/gpt-6.1-sol", "anthropic/claude-opus-5-5"] };

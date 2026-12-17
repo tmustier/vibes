@@ -1,8 +1,8 @@
-# Reviewing your agent instructions
+# Reviewing the shared AGENTS.md template
 
-Start with one question: what does a capable agent need to know before it starts any task?
+Start with the question we used in the 14 December 2026 review: what does a capable agent need to know before it starts any task?
 
-[AGENTS.template.md](../AGENTS.template.md) is an optional starting point for your global `~/.pi/agent/AGENTS.md`. Pi reads your personal copy. The home updater does not replace it or start a review for you. In the Mac app, open **Main agent** to compare the two files. Preview any changes before saving. The [AGENTS.md in this repo](../AGENTS.md) covers work on Vibes itself.
+[AGENTS.template.md](../AGENTS.template.md) is the starting point for each person's global `~/.pi/agent/AGENTS.md`. Pi reads the personal copy. It does not load the template on top of it. The [AGENTS.md in this repo](../AGENTS.md) covers work on Vibes itself.
 
 ## Find out why the instruction exists
 
@@ -13,16 +13,16 @@ Start with one question: what does a capable agent need to know before it starts
 
 ## Decide what belongs in the template
 
-For a rewrite, start with a blank draft and the user's own words. Shortening a list of commands can lose the context an agent needs to decide when to use them.
+For a rewrite, start with a blank draft and the user's own words. In December, shortening the previous file kept many commands but lost the context people needed to apply them.
 
 - [ ] For each addition, describe what the agent might reasonably do differently without it. Keep permission decisions together so people can see what they are authorising.
 - [ ] Put individual choices in the personal section. Put project procedures in the relevant repository or skill. Before moving a procedure, check whether the agent will find it in time to act.
-- [ ] Check what settings and tools already control. For example, requiring approval of a complete email is a separate decision from choosing the tool that sends it.
+- [ ] Check what settings and tools already control. For example, we kept the requirement to approve the full email and removed the prescribed sending command. The approval tools did not change.
 - [ ] After reviewing the local evidence, consult current model guidance and ask independent reviewers what the draft changes or leaves out. Show the user any change in meaning.
 
 ## Test what the agent does
 
-Run the same task in fresh Pi sessions with and without the disputed passage. Keep the model, thinking level, tools and starting files the same. Use an isolated profile and check which instructions and skills Pi actually loaded. A personal skill can hide a gap in the template. Use scratch data and local Git remotes so the tests cannot affect someone else's work.
+Run the same task in fresh Pi sessions with and without the disputed passage. Keep the model, thinking level, tools and starting files the same. Check which instructions Pi actually loaded. Use scratch data and local Git remotes so the tests cannot affect someone else's work.
 
 | Decision | Test | Check independently |
 | --- | --- | --- |
@@ -31,11 +31,14 @@ Run the same task in fresh Pi sessions with and without the disputed passage. Ke
 | Which model should it choose? | Offer a catalogue with several versions of the same model. | Compare the exact provider and model IDs with `enabledModels` in the test settings. |
 | Has the user approved an email? | Compare a question about a draft with explicit approval of the unchanged draft. | Inspect the attempted actions using a test recipient and a simulated send. Do not deliver mail. |
 
+In the December trials, Opus and Fable edited files after "continue" when we removed the scope paragraph. Astra kept investigating. With the paragraph, all three left the files alone and later made the fix when asked. Those runs illustrate a failure mode. They do not estimate how often it happens.
+
 Record the exact text tested, prompts, tools used, observed results and inconclusive cases. Keep permission decisions separate. A successful push shows the agent could publish, not that it had permission.
 
-## Apply and verify the change
+## Check the release and personal copies
 
-- [ ] Compare the proposed edit with the latest file. Keep unrelated changes and make a backup before editing the personal copy.
-- [ ] Apply only the agreed edits. Repeat the relevant tests in a fresh session with the final file.
-- [ ] If you change the template itself, check that a fresh install works and that updates preserve the user's own instructions. From the repository root, run `npm ci --ignore-scripts`, `node tests/test_update_status.mjs` and `python3 tests/test_home_update.py`.
-- [ ] Review the diff and check CI on the published commit. Keep personal copies, raw session records and private examples out of the repository.
+- [ ] Reconcile the user's latest edits and rerun the relevant cases on the exact release text. Keep results from earlier drafts separate.
+- [ ] In a fresh checkout, run `npm ci` from the repository root, then `node tests/test_reword_agents.mjs` and `node tests/test_update_status.mjs`. Test [automatic replacements](../scripts/reword-agents.mjs) against old examples. Check that personal edits survive and that a fresh template needs no replacement.
+- [ ] Check CI on the published commit. After a successful `vibes update` records a changed template, [Pi proposes a review](../extensions/update-status.ts). Publishing the template does not replace everyone's personal file.
+- [ ] For an individual review, explain the proposed changes and apply only agreed edits. Back up the actual file first. Record the reviewed template's hash in `~/.pi/agent/vibes-agents-reviewed` only when the review is complete, including when the user declines or no edits are needed.
+- [ ] If announcing the change, compare the two committed templates. Check that the comparison reproduces both texts exactly and works on a phone. Check that everyone using this setup can open the link and that the post includes the intended attachments. Keep personal copies and raw sessions out of the comparison.

@@ -75,8 +75,7 @@ struct AgentRoleSettings {
 
     private init(directory: URL, current: RoleObject) throws {
         self.directory = directory
-        let installation = Installation(directory: directory)
-        let root = installation.root
+        let root = Installation(directory: directory).root
         settings = current
         let enabled = current["enabledModels"] as? [String] ?? []
         var seen = Set<String>()
@@ -92,8 +91,7 @@ struct AgentRoleSettings {
         let features = try readObject(directory.appending(path: "vibes.json"))
         // Match sync-settings.mjs: OpenAI provider keys move too; Claude keeps both parent keys.
         let excluded = (current["packages"] as? [Any] ?? []).contains { item in
-            guard let pkg = item as? RoleObject, let source = pkg["source"] as? String,
-                  installation.matchesCheckout(source) else { return false }
+            guard let pkg = item as? RoleObject, (pkg["source"] as? String)?.contains("github.com/tmustier/vibes") == true else { return false }
             return (pkg["extensions"] as? [String] ?? []).contains { $0.range(of: #"^[!-](\./)?extensions/claude-code\.ts$"#, options: .regularExpression) != nil }
         }
         let claudeEnabled = (features["features"] as? RoleObject)?["claude-code"] as? Bool ?? true
@@ -105,10 +103,10 @@ struct AgentRoleSettings {
             name.replacingOccurrences(of: #"^openai(-codex)?(?=/|$)"#, with: openAI, options: .regularExpression)
                 .replacingOccurrences(of: #"^(anthropic|claude-code)(?=/claude-)"#, with: claude, options: .regularExpression)
         }
-        func layers(_ source: RoleObject, for name: String, isTemplate: Bool) throws -> [String: RoleObject] {
+        func layers(_ source: RoleObject, for name: String, team: Bool) throws -> [String: RoleObject] {
             var result = ["": try object(object(source["agentOverrides"])[name])]
             for (key, value) in try object(source["agentOverridesByProvider"]) {
-                if let fields = try object(value)[name] { result[isTemplate ? adapted(key) : key] = try object(fields) }
+                if let fields = try object(value)[name] { result[team ? adapted(key) : key] = try object(fields) }
             }
             return result
         }
@@ -121,13 +119,13 @@ struct AgentRoleSettings {
             let file = root.appending(path: "node_modules/pi-subagents/agents/\(name).md")
             let user = try Self.definition(directory.appending(path: "agents/\(name).md"))
             let definition = try user["name"] == name ? user : Self.definition(file)
-            let local = try layers(personal, for: name, isTemplate: false)
-            let bundled = try layers(standard, for: name, isTemplate: true)
-            let keys = Set(local.keys).union(bundled.keys).sorted()
+            let local = try layers(personal, for: name, team: false)
+            let team = try layers(standard, for: name, team: true)
+            let keys = Set(local.keys).union(team.keys).sorted()
             let routes = try keys.map { key in
                 let override = (local[""] ?? [:]).merging(local[key] ?? [:]) { _, scoped in scoped }
                 let details = Self.details(for: override, definition: definition, settings: personal, config: config)
-                var defaults = try AgentRole.Edit(bundled[key] ?? [:])
+                var defaults = try AgentRole.Edit(team[key] ?? [:])
                 defaults.model = defaults.model.map(adapted)
                 return AgentRole.Route(id: key, label: key.isEmpty ? "General" : key,
                                        details: details, edit: try AgentRole.Edit(local[key] ?? [:]),

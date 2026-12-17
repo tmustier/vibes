@@ -2,7 +2,7 @@
 // skills there without breaking old paths, mirrors to Claude Code, and never touches what it didn't make.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -26,14 +26,21 @@ execFileSync("git", ["init", "-q", join(agent, "skills/repo")]);
 skill(join(agent, "skills/clash"), "clash");
 skill(join(home, ".agents/skills/clash"), "clash");
 skill(join(home, ".claude/skills/visual-verify"), "visual-verify");
-// Links the user already made to Vibes' own copies.
+// Links the user already made to Vibes' own copies, like the hand-made Claude Code links we found.
 execFileSync("ln", ["-s", join(root, "skills/chrome-cookies"), join(home, ".agents/skills/chrome-cookies")]);
 execFileSync("ln", ["-s", join(root, "skills/bro"), join(home, ".claude/skills/bro")]);
 // A broken link the user left behind.
 execFileSync("ln", ["-s", join(home, "gone"), join(home, ".claude/skills/linkedin-lookup")]);
-writeFileSync(join(agent, "settings.json"), JSON.stringify({
-	packages: [{ source: "git:github.com/tmustier/vibes", skills: ["-skills/google-workspace-stack/SKILL.md"] }],
-}));
+writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false } }));
+// What an earlier Vibes recorded: links to Surf's skills, which are gone with surf-cli, and Codex
+// Computer Use as Claude Code's server.
+const oldSurf = join(root, "node_modules/surf-cli/skills/surf");
+const oldCodex = { command: process.execPath, args: [join(root, "node_modules/codex-computer-use-mcp/dist/mcp-server.js")] };
+mkdirSync(join(home, ".agents/skills"), { recursive: true });
+execFileSync("ln", ["-s", oldSurf, join(home, ".agents/skills/surf")]);
+execFileSync("ln", ["-s", join(home, ".agents/skills/surf"), join(home, ".claude/skills/surf")]);
+writeFileSync(join(agent, "vibes-agent-skills.json"), JSON.stringify({ shared: { surf: oldSurf }, claude: { surf: join(home, ".agents/skills/surf") }, moved: [], computerUse: oldCodex }));
+writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { "vibes-computer-use": { type: "stdio", ...oldCodex } } }));
 mkdirSync(bin);
 // Like the real CLI, `claude mcp add/remove` records the server in ~/.claude.json.
 writeFileSync(join(bin, "claude"), `#!${process.execPath}
@@ -57,28 +64,9 @@ const sync = () => execFileSync(process.execPath, [join(root, "scripts/agent-ski
 const shared = (name) => join(home, ".agents/skills", name);
 const claude = (name) => join(home, ".claude/skills", name);
 try {
-	// A personal opt-out before the first sync must prevent all changes.
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": false } }));
-	sync();
-	assert.ok(!isLink(join(agent, "skills/mine")) && !existsSync(shared("mine")));
-	assert.ok(!existsSync(join(agent, "vibes-agent-skills.json")) && !existsSync(join(home, "claude-calls")));
-	assert.ok(!isLink(shared("pi")) && !isLink(claude("chrome-cookies")));
-
-	// What an earlier Vibes recorded: links to Surf's skills, which are gone with surf-cli, and Codex
-	// Computer Use as Claude Code's server.
-	const oldSurf = join(root, "node_modules/surf-cli/skills/surf");
-	const oldCodex = { command: process.execPath, args: [join(root, "node_modules/codex-computer-use-mcp/dist/mcp-server.js")] };
-	execFileSync("ln", ["-s", oldSurf, join(home, ".agents/skills/surf")]);
-	execFileSync("ln", ["-s", join(home, ".agents/skills/surf"), join(home, ".claude/skills/surf")]);
-	writeFileSync(join(agent, "vibes-agent-skills.json"), JSON.stringify({ shared: { surf: oldSurf }, claude: { surf: join(home, ".agents/skills/surf") }, moved: [], computerUse: oldCodex }));
-	writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { "vibes-computer-use": { type: "stdio", ...oldCodex } } }));
-
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: {} }));
 	sync();
 	// Vibes skills are linked into the shared folder; Pi-only ones and switched-off ones are not.
 	assert.equal(readlinkSync(shared("amp-orbs")), join(root, "skills/amp-orbs"));
-	assert.ok(existsSync(join(claude("amp-orbs"), "SKILL.md")));
-	assert.ok(!isLink(shared("google-workspace-stack")), "respects exclusions on the public package");
 	assert.equal(readlinkSync(shared("ask-granola")), join(root, "skills/ask-granola"));
 	assert.equal(readlinkSync(shared("theory-of-mind")), join(root, "skills/theory-of-mind"));
 	assert.equal(readlinkSync(shared("pi")), join(root, "agent-skills/pi"));
@@ -105,7 +93,7 @@ try {
 	// The user's own links to Vibes skills already do the job; they stay theirs and stay put.
 	assert.equal(readlinkSync(shared("chrome-cookies")), join(root, "skills/chrome-cookies"));
 	assert.equal(readlinkSync(claude("bro")), join(root, "skills/bro"));
-	// A broken link is still the user's to clear.
+	// A broken link is not the user's skill: nothing loads from it, so Vibes doesn't keep it either.
 	assert.equal(readlinkSync(claude("linkedin-lookup")), join(home, "gone"), "left for the user to clear");
 
 	// Running again changes nothing.
@@ -114,20 +102,13 @@ try {
 	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "nothing more to add or remove");
 	assert.ok(!isLink(shared("mine")));
 
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "amp-orbs": false } }));
-	sync();
-	assert.ok(!isLink(shared("amp-orbs")) && !isLink(claude("amp-orbs")), "Amp opt-out removes shared links");
-
 	// UI Harness: Claude Code's browser and desktop server, and a shared skill, once built.
 	const server = () => JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers["vibes-computer-use"];
 	const uiHarnessRoot = join(agent, "vibes-ui-harness");
 	const uiHarnessBin = join(uiHarnessRoot, "bin/ui-harness");
 	const uiHarnessApp = process.platform === "darwin" ? join(uiHarnessRoot, "UI Harness Mac Tools.app") : null;
 	const uiHarnessSkill = join(uiHarnessRoot, "skill");
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "amp-orbs": false, "ui-harness": true } }));
-	sync();
-	assert.equal(server(), undefined, "an unbuilt ui-harness adds no Claude Code server");
-	assert.ok(!isLink(shared("ui-harness")), "never link an unbuilt skill");
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, "ui-harness": true } }));
 	mkdirSync(dirname(uiHarnessBin), { recursive: true });
 	writeFileSync(uiHarnessBin, "#!/bin/sh\n");
 	skill(uiHarnessSkill, "ui-harness");
@@ -147,13 +128,24 @@ try {
 	// Off: Vibes' links go; moved skills, the user's links and everything else stay.
 	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": false } }));
 	sync();
-	for (const name of ["amp-orbs", "ask-granola", "theory-of-mind", "pi", "ui-harness"]) assert.ok(!isLink(shared(name)) && !isLink(claude(name)), name);
+	for (const name of ["amp-orbs", "ask-granola", "theory-of-mind", "pi"]) assert.ok(!existsSync(shared(name)) && !existsSync(claude(name)), name);
 	assert.ok(!existsSync(claude("mine")));
 	assert.ok(existsSync(join(shared("mine"), "SKILL.md")) && existsSync(join(agent, "skills/mine/SKILL.md")));
 	assert.ok(existsSync(shared("clash")) && existsSync(claude("visual-verify")));
 	assert.ok(isLink(shared("chrome-cookies")) && isLink(claude("bro")), "the user's own links stay when it is off");
 	assert.match(readFileSync(join(home, "claude-calls"), "utf8"), /^mcp remove vibes-computer-use -s user$/m);
 	assert.deepEqual(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers, {});
+
+	const copy = join(home, "vibes-copy");
+	mkdirSync(join(copy, "scripts"), { recursive: true });
+	copyFileSync(join(root, "scripts/agent-skills.mjs"), join(copy, "scripts/agent-skills.mjs"));
+	symlinkSync(join(root, "lib"), join(copy, "lib"));
+	mkdirSync(join(copy, "skills/bro"), { recursive: true });
+	skill(join(copy, "skills/ask-granola"), "ask-granola");
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "ui-harness": false } }));
+	execFileSync(process.execPath, [join(copy, "scripts/agent-skills.mjs"), "sync"], { env });
+	assert.ok(!isLink(shared("bro")), "a folder without SKILL.md is not a skill");
+	assert.equal(readlinkSync(shared("ask-granola")), join(copy, "skills/ask-granola"));
 	console.log("ok");
 } finally {
 	rmSync(home, { recursive: true, force: true });

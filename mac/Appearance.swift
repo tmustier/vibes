@@ -186,7 +186,7 @@ private struct PreviewBrowser: View {
                     playback
                 } else if scene == .startup, let date = setup.sample["snapshot"] {
                     Text("Resources · " + date).foregroundStyle(Color.muted)
-                        .help("Local startup inventory from the last refresh. Project resources are not included.")
+                        .help("Global startup inventory from the last refresh or update. Project resources are not included.")
                 } else {
                     Text(player.comparing ? "Vibes defaults" : "Sample session").foregroundStyle(Color.muted)
                 }

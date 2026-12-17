@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor func testWorkflows() async {
-    await testHomeUpdate()
+    await testAppUpdate()
     let startup = StartupCheck()
     await startup.run { Data("WARNING: A connector has no tools\nPi started cleanly.".utf8) }
     assert(startup.state == .warnings(["A connector has no tools"]))
@@ -22,7 +22,7 @@ import Foundation
     let added = PiExtension(path: "/tmp/example", name: "Example", source: "Personal", feature: nil,
                             packageName: nil, version: nil, enabled: true, replaced: false, commands: [], tools: [])
     let scanned = LibraryData(snapshot: "new", items: [], extensions: [added])
-    let install = Installation(directory: FileManager.default.temporaryDirectory.appending(path: ".pi/agent"))
+    let install = Installation(directory: FileManager.default.temporaryDirectory)
     var reads = 0
     var refresh: RefreshCoordinator!
     refresh = RefreshCoordinator(install) { scan in
@@ -51,21 +51,20 @@ import Foundation
     assert(refresh.library.value == scanned && refresh.library.error == "Showing previous data. Unavailable")
 }
 
-@MainActor private func testHomeUpdate() async {
+@MainActor private func testAppUpdate() async {
     let fm = FileManager.default
     let home = fm.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? fm.removeItem(at: home) }
     let directory = home.appending(path: ".pi/agent")
-    let script = home.appending(path: "projects/vibes/scripts/home-vibes")
+    let script = Installation(directory: directory).script
     do {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         try fm.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(#"{"packages":["~/projects/vibes"]}"#.utf8).write(to: directory.appending(path: "settings.json"))
         let command = """
         #!/bin/bash
-        [[ $1 == update && $VIBES_APP_PATH == "\(Bundle.main.bundleURL.path)" && $HOME/.pi/agent == "$PI_CODING_AGENT_DIR" ]] || exit 2
-        echo '{"updater":"home","finishedAt":"today","ok":true}' > "$PI_CODING_AGENT_DIR/vibes-update.json"
-        echo 'Updated Vibes.app.' >&2
+        [[ $1 == update && $VIBES_APP_PATH == "\(Bundle.main.bundleURL.path)" ]] || exit 2
+        echo '{"finishedAt":"today","ok":true,"steps":[{"name":"mac-app","ok":true,"detail":"Updated Vibes.app."}]}' > "$PI_CODING_AGENT_DIR/vibes-update.json"
+        echo 'verbose update log'
         """
         try Data(command.utf8).write(to: script)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -78,8 +77,8 @@ import Foundation
         await setup.updateNow()
         assert(setup.update?.ok == true && !setup.updating && setup.verification == .invalidated)
         assert(setup.updateMessage == "Updated Vibes.app.")
-        try Data("#!/bin/bash\necho 'Already running.' >&2; exit 75\n".utf8).write(to: script)
+        try Data("#!/bin/bash\necho 'vibes update is already running.' >&2; exit 75\n".utf8).write(to: script)
         await setup.updateNow()
-        assert(setup.updateMessage == "Already running." && setup.canUpdate)
+        assert(setup.updateMessage == "vibes update is already running." && setup.canUpdate)
     } catch { fatalError(error.localizedDescription) }
 }

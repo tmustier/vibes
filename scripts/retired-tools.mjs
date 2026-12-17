@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Remove what Vibes itself installed for the browser and desktop tools UI Harness replaced, and for
 // the ChatGPT for Work update job (both removed 17 December 2026): only what Vibes recorded making.
-// `scripts/home-update`, `vibes update` and hotfixes run this, and so does an old ChatGPT job's
-// `vibes chatgpt-update` until the job is gone.
+// `vibes update` and hotfixes run this, and so does the old ChatGPT job's `vibes chatgpt-update`
+// until the job is gone.
 //
 // The pi-computer-use helper: Vibes built it from a checkout in ~/.pi/agent/vibes-computer-use and
 // recorded the app it installed in ~/.pi/agent/vibes-computer-use.json. The app stays when the user's
@@ -11,7 +11,7 @@
 //
 // The ai.vibes.chatgpt-update launchd job, its state file and the Sparkle CLI it built go. The
 // ChatGPT for Work app stays installed, with whatever update ChatGPT's own updater has staged.
-// agent-default (not a user rule): 2026-12-17. Remove once every Mac has updated.
+// agent-default (not a user rule): 2026-12-17. Remove after every Mac has updated.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";

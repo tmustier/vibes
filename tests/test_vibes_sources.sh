@@ -19,5 +19,4 @@ expected=$'git:github.com/tmustier/vibes@release/test\nssh://git@github.com/anth
 source scripts/vibes
 actual=$(node lib/vibes-sources.mjs "$(pi_bin)" settings.template.json)
 [ "$actual" = "$expected" ] || { echo "FAIL: got"; echo "$actual"; exit 1; }
-tests/test_home_command.sh
 echo ok

@@ -22,7 +22,7 @@ For `/onboard` and existing setups. Gog keeps OAuth client metadata in its per-u
 
    If Pi or gog starts from launchd or another process that does not run zsh, configure that launcher to load the same private password without printing it. Do not assume `~/.zshenv` reaches GUI or unattended processes. Verify presence with `test -n "$GOG_KEYRING_PASSWORD"` in the actual runtime; never echo the value.
 
-3. Run `gog auth keyring file`, then `gog auth add <user@example.com>` with the required services. Check `gog auth keyring` reports `file`, `gog auth list --json` lists the account, and make a real read with gog. The `gws` wrapper reuses gog's credentials; run its doctor after setup.
+3. Run `gog auth keyring file`, then `gog auth add <you@example.com>` with the required services. Check `gog auth keyring` reports `file`, `gog auth list --json` lists the account, and make a real read with gog. The `gws` wrapper reuses gog's credentials; run its doctor after setup.
 
 ## Existing Keychain-backed account
 
@@ -36,7 +36,7 @@ For each existing account (and its named client, if any), use gog's [token expor
 4. Run `gog auth keyring file` and `gog auth tokens import <private-temp-file>`. If the client secret was Keychain-backed, run `gog auth credentials set <private-client-json>` under the file backend too. Use the same OAuth client ID and secret. Repeat for other accounts and clients, explicitly selecting the Keychain backend for each export and the file backend for each import. Delete each temporary export after successful import.
 5. Verify `gog auth doctor --check --json --no-input` and a real, read-only gog command for every migrated account, from the same shell or launcher that runs Pi. A readable token alone does not prove that its client secret is available or refresh works. Check `gws` too if used. If migration fails, switch back to the previous backend without deleting the original Keychain entries. Only consider deleting old entries after all reads succeed and the user explicitly wants that cleanup.
 
-An export failing over SSH does not prove the token is missing. Try the export in the user's logged-in desktop session first; a temporary LaunchAgent in their GUI domain can run it without opening Terminal. Keep temporary jobs and files private, and unload and remove them afterwards.
+An export failing over SSH does not prove the token is missing. Try the export in the user's logged-in desktop session first; a temporary LaunchAgent in their GUI domain can run it without opening Terminal. This recovered an existing token during a real migration on 1 October 2026. Keep temporary jobs and files private, and unload and remove them afterwards.
 
 If the token cannot be recovered or Google rejects it, `gog auth add <email>` under the file backend can authorize afresh. Preserve the existing service scopes. Do not ask for another Google sign-in when the existing token and client secret can be migrated.
 

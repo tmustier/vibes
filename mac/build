@@ -4,14 +4,14 @@ cd "$(dirname "$0")"
 source ./sources
 resources=(scan features.mjs library.mjs preview.mjs requirements.mjs models.mjs pi.mjs)
 fingerprint=$(shasum -a 256 build sources Info.plist App.swift Artwork.swift "${sources[@]}" \
-    "${resources[@]}" install.sh connect.sh | shasum -a 256 | cut -d' ' -f1)
+    "${resources[@]}" Install.command Connect.command | shasum -a 256 | cut -d' ' -f1)
 
 if [[ ${1:-} == --update ]]; then target=$2; else target="${1:-$HOME/Applications}/Vibes.app"; fi
 original=$(stat -f '%d:%i' "$target" 2>/dev/null || true)
 if [[ ${1:-} == --update ]]; then
     # Only refresh a local build. Never replace a different Vibes or downgrade a signed release.
     if [[ -L "$target" || $(plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null) != com.github.tmustier.vibes ]]; then
-        echo "Skipped $target: not a local Personal Vibes app."
+        echo "Skipped $target: not a local Vibes app."
         exit 0
     fi
     signature=$(codesign -dv "$target" 2>&1)
@@ -42,6 +42,18 @@ cp Info.plist "$app/Contents/"
 plutil -insert VibesBuild -string "$fingerprint" "$app/Contents/Info.plist"
 cp "${resources[@]}" "$res/"
 export MACOSX_DEPLOYMENT_TARGET=14.0
+# The macOS 27 SDKs in Apple's Command Line Tools declare SwiftUI's @State and @Environment as
+# macros, but only Xcode ships their plugin, so the app fails to compile there ("plugin for module
+# 'SwiftUIMacros' not found"). Fall back to the newest older SDK the Tools also carry that compiles.
+swiftui_compiles() {
+    printf 'import SwiftUI\nstruct P: View { @State var n = 0; var body: some View { Text("") } }\n' >"$work/probe.swift"
+    swiftc -typecheck "$work/probe.swift" >/dev/null 2>&1
+}
+if [[ -z ${SDKROOT:-} ]] && ! swiftui_compiles; then
+    for sdk in $(ls -d "$(xcode-select -p)"/SDKs/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV); do
+        if SDKROOT=$sdk swiftui_compiles; then export SDKROOT=$sdk; break; fi
+    done
+fi
 compile() {
     swiftc -O -parse-as-library App.swift "${sources[@]}" "$@"
 }
@@ -62,45 +74,20 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$work/Vibes.iconset" -o "$res/Vibes.icns"
 
-# Terminal owns the TTY and sign-ins. Resolve the same home checkout as Installation.
+cp Install.command Connect.command "$res/"
 terminal_action() {
     {
-        cat <<'SH'
-#!/bin/bash
-set -eo pipefail
-cd "$HOME"
-export PI_CODING_AGENT_DIR="$HOME/.pi/agent"
-export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
-repo="$HOME/projects/vibes"
-linked=$(readlink -f "$HOME/.local/bin/vibes" 2>/dev/null || true)
-if [[ "$linked" == */scripts/home-vibes && -x "$linked" ]]; then repo=${linked%/scripts/home-vibes}; fi
-scripts="$repo/scripts"
-SH
-        if [[ $1 == Install ]]; then
-            cat install.sh
-            return
-        fi
-        cat <<'SH'
-if [[ -s "$HOME/.nvm/nvm.sh" && -f "$repo/.node-version" ]]; then
-    source "$HOME/.nvm/nvm.sh" --no-use
-    nvm use --silent "$(cat "$repo/.node-version")"
-fi
-SH
-        if [[ $1 == Connect ]]; then
-            cat connect.sh
-        else
-            echo "exec $2"
-        fi
+        printf '#!/bin/bash\ncd "$HOME" || exit 1\nexport PATH="$HOME/.local/bin:$PATH"\n'
+        echo 'scripts="$HOME/.pi/agent/git/github.com/tmustier/vibes/scripts"'
+        echo "exec $2"
     } > "$res/$1.command"
 }
-terminal_action Install
-terminal_action Connect
-terminal_action Pi 'pi "$@"'
+terminal_action Pi 'pi'
 terminal_action Login 'pi auth login openai-codex'
 terminal_action Onboard 'pi /onboard'
 terminal_action AskPi 'pi "Help me customise my global Pi setup. First ask what I want to add or change, then help me install an existing extension or create one as appropriate. Verify the change and remind me to refresh Extensions in Vibes."'
 terminal_action Persistent 'pi --model openai-codex/gpt-6.3-astra "/persistent on"'
-terminal_action Update '"$scripts/home-vibes" update'
+terminal_action Update '"$scripts/vibes" update'
 terminal_action Harness 'node "$scripts/ui-harness-helper.mjs" install'
 terminal_action Claude 'node "$scripts/ensure-claude-code.mjs"'
 terminal_action Amp 'node "$scripts/ensure-amp.mjs"'

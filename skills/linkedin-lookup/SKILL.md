@@ -30,5 +30,5 @@ With Pi's default MCP exposure, use `codemode`: discover tools with `searchTools
 ## Rules
 
 - This is the user's personal LinkedIn account. Look up specific people and companies on request; never bulk-scrape.
-- Check the user's existing contact records and meeting notes first when available.
+- Check Monaco, the commercial account docs and Granola first for contacts we already know.
 - `send_message` and `connect_with_person` act as the user. Use them only when the user explicitly asks to send that exact message or connection request.

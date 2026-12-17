@@ -50,7 +50,7 @@ extension Installation {
             let lists = try [patterns, original].map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
             arguments = ["scope"] + lists
         }
-        return try await bridge("models", [root.path, directory.path] + arguments)
+        return try await bridge("models", [directory.path] + arguments)
     }
 }
 
@@ -83,7 +83,7 @@ enum ModelEdit: Equatable {
 
     convenience init(installation: Installation) {
         self.init(request: installation.modelSettings) {
-            try await installation.bridge("models", [installation.root.path, installation.directory.path, "catalog"])
+            try await installation.bridge("models", [installation.directory.path, "catalog"])
         }
     }
 

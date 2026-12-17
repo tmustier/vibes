@@ -1,41 +1,4 @@
 #!/bin/bash
-set -euo pipefail
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-link="$HOME/.local/bin/vibes"
-if [ -e "$link" ] || [ -L "$link" ]; then
-  [ "$link" -ef "$repo/scripts/home-vibes" ] || {
-    echo "Review and move the existing $link before installing the home command." >&2
-    exit 1
-  }
-else
-  ln -s "$repo/scripts/home-vibes" "$link"
-fi
-label=ai.personal.pi-update
-domain="gui/$(id -u)"
-plist="$HOME/Library/LaunchAgents/$label.plist"
-# Respect an explicit launchctl disable, even on the first installation.
-disabled=$(launchctl print-disabled "$domain")
-if grep -Fq "\"$label\" => disabled" <<<"$disabled"; then
-  echo "Nightly updates disabled: $label"
-  exit 0
-fi
-# Preserve an existing schedule. Never unload the job running this update.
-if [ ! -e "$plist" ]; then
-  # Apple's Python: a Homebrew Python built for a newer macOS cannot load the XML parser plistlib needs.
-  /usr/bin/python3 - "$plist" "$label" "$repo/scripts/home-update" "$HOME/Library/Logs/pi-personal-update.log" <<'PY'
-import plistlib, sys
-path, label, command, log = sys.argv[1:]
-with open(path, "xb") as file:
-    plistlib.dump({
-        "Label": label, "ProgramArguments": [command],
-        # agent-default (not a user rule): 2026-10-02. Update at 04:04 local time.
-        "StartCalendarInterval": {"Hour": 4, "Minute": 4},
-        "StandardOutPath": log, "StandardErrorPath": log,
-    }, file)
-PY
-fi
-if ! launchctl print "$domain/$label" >/dev/null 2>&1; then
-  launchctl bootstrap "$domain" "$plist"
-fi
-echo "Home update installed: $link; nightly job $label"
+# The previous home-update calls this from the checkout it just installed.
+export VIBES_HOME_JOB=1
+exec "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/migrate-home-install"

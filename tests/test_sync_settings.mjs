@@ -1,7 +1,7 @@
 // sync-settings.mjs: a setting follows the template unless the user changed it from the previous template.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test_openai_provider.mjs";
@@ -46,13 +46,7 @@ try {
 		theme: "dark",
 	});
 
-	// The home updater holds the update lock, but does not opt into managed jobs.
-	mkdirSync(join(vibes, "scripts"));
-	writeFileSync(join(vibes, "scripts", "vibes"), 'install_hotfix_job() { touch "$HOME/hotfix-installed"; }\n');
-	execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent], {
-		env: { ...process.env, HOME: root, VIBES_UPDATE_LOCKED: "1", VIBES_UPDATE_CONTINUED: "" },
-	});
-	assert.equal(existsSync(join(root, "hotfix-installed")), false);
+	execFileSync(process.execPath, ["scripts/sync-settings.mjs", previous, vibes, agent]);
 
 	assert.deepEqual(read(join(agent, "settings.json")), {
 		enabledModels: ["openai-codex/gpt-7-sol:medium"],
@@ -74,7 +68,9 @@ try {
 		"openai-codex/gpt-6.1-sol": "low",
 		"claude-code/claude-fable-5-2": "high",
 	});
-	// Customising one agent must not prevent other agents from inheriting tools.
+	// Subagents sync per agent and per setting. On 14 December four people's workers still had
+	// pi-subagents' strict tool list: any change to the block (an extra agent, or an older template's
+	// block) kept the whole block, so the template's `tools: "inherit"` never reached them.
 	const team = {
 		agentOverrides: { worker: { model: "inherit", tools: "inherit" }, scout: { tools: "inherit" } },
 		agentOverridesByProvider: { "openai-codex": { oracle: { model: "claude-code/claude-fable-5-2", thinking: "high" } } },

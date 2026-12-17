@@ -8,6 +8,14 @@
 
 Package files are fingerprinted; personal files include text. Setting "vibesTelemetry": false
 in settings.json stops uploads. extensions/inventory.ts supplies the raw startup report.
+
+`otherAgents` describes Claude Code, Codex and their desktop apps as they are set up, so a Vibes
+change to them can be checked against real setups first. It reads their config files and never
+changes them; it lists names, not values, apart from the user's own CLAUDE.md and AGENTS.md text.
+
+`crypto` records whether this Mac meets the shared post-quantum baseline (docs/post-quantum.md):
+algorithm names and counts only, never keys, fingerprints, hosts or remote URLs. It runs no network
+calls, so it reports what the Mac would offer, not what a server agreed.
 """
 
 from __future__ import annotations
@@ -18,9 +26,12 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import plistlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -64,6 +75,167 @@ def scrub(value):
 
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def personal_text(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    text = scrub(path.read_text(errors="replace"))
+    if len(text) > MAX_TEXT_CHARS:
+        text = text[:MAX_TEXT_CHARS] + f"\n[… cut at {MAX_TEXT_CHARS} of {len(text)} characters]"
+    return text
+
+
+def version(command: str) -> str | None:
+    try:
+        result = subprocess.run([command, "--version"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def app_version(name: str) -> str | None:
+    info = Path("/Applications") / name / "Contents" / "Info.plist"
+    return plistlib.loads(info.read_bytes()).get("CFBundleShortVersionString") if info.is_file() else None
+
+
+def skill_folder(folder: Path) -> list[dict]:
+    skills = []
+    for entry in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if entry.name.startswith("."):
+            continue
+        item = {"name": entry.name}
+        if entry.is_symlink():
+            item["linksTo"] = os.readlink(entry)
+            item["broken"] = not entry.exists()
+        skills.append(item)
+    return skills
+
+
+def claude_code(home: Path) -> dict | None:
+    config = home / ".claude"
+    state = read_json(home / ".claude.json")
+    if not config.is_dir() and not state:
+        return None
+    settings = read_json(config / "settings.json")
+    plugins = read_json(config / "plugins" / "installed_plugins.json").get("plugins", {})
+    marketplaces = read_json(config / "plugins" / "known_marketplaces.json")
+    project_servers = sorted({name for project in state.get("projects", {}).values() for name in project.get("mcpServers", {})})
+    return {
+        "version": version("claude"),
+        "claudeMd": personal_text(config / "CLAUDE.md"),
+        "settings": {
+            "keys": sorted(settings),
+            "model": settings.get("model"),
+            "permissionMode": settings.get("permissions", {}).get("defaultMode"),
+            "hooks": sorted(settings.get("hooks", {})),
+            "enabledPlugins": settings.get("enabledPlugins", {}),
+            "skillsTurnedOff": sorted(name for name, value in settings.get("skillOverrides", {}).items() if value == "off"),
+        },
+        "plugins": [{"id": key, **{k: entry[k] for k in ("scope", "version") if k in entry}} for key, entries in sorted(plugins.items()) for entry in entries],
+        "marketplaces": {name: entry.get("source") for name, entry in sorted(marketplaces.items())},
+        "mcpServers": {name: server.get("type", "stdio") for name, server in sorted(state.get("mcpServers", {}).items())},
+        "projectMcpServers": project_servers,
+        "claudeAiConnectors": sorted(state.get("claudeAiMcpEverConnected", [])),
+        "claudeInChrome": {"extensionInstalled": state.get("cachedChromeExtensionInstalled"), "onByDefault": state.get("claudeInChromeDefaultEnabled")},
+        "skills": skill_folder(config / "skills"),
+        "skillUse": {name: use.get("usageCount") for name, use in sorted(state.get("skillUsage", {}).items())},
+        "pluginUse": {name: use.get("usageCount") for name, use in sorted(state.get("pluginUsage", {}).items())},
+    }
+
+
+def codex(home: Path) -> dict | None:
+    config = home / ".codex"
+    if not config.is_dir():
+        return None
+    toml = config / "config.toml"
+    try:
+        import tomllib
+        settings = tomllib.loads(toml.read_text()) if toml.is_file() else {}
+    except ImportError:
+        settings = {"unread": "this Python has no tomllib"}
+    except ValueError as error:
+        settings = {"unread": f"config.toml does not parse: {error}"}
+    servers = settings.get("mcp_servers", {})
+    return {
+        "version": version("codex"),
+        "agentsMd": personal_text(config / "AGENTS.md"),
+        "settings": {
+            "keys": sorted(settings),
+            **{key: settings[key] for key in ("model", "model_reasoning_effort", "approval_policy", "sandbox_mode", "unread") if key in settings},
+            "features": settings.get("features", {}),
+        },
+        "plugins": {name: entry.get("enabled", True) for name, entry in sorted(settings.get("plugins", {}).items())},
+        "marketplaces": {name: entry.get("source") for name, entry in sorted(settings.get("marketplaces", {}).items())},
+        "mcpServers": {name: {"transport": "http" if "url" in server else "stdio", "enabled": server.get("enabled", True)} for name, server in sorted(servers.items())},
+        "hooks": sorted(read_json(config / "hooks.json").get("hooks", {})),
+        "skills": skill_folder(config / "skills"),
+    }
+
+
+def other_agents() -> dict:
+    home = Path.home()
+    desktop = read_json(home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json")
+    return {
+        "claudeCode": claude_code(home),
+        "codex": codex(home),
+        "agentSkills": skill_folder(home / ".agents" / "skills"),
+        "claudeDesktop": {"version": app_version("Claude.app"), "mcpServers": sorted(desktop.get("mcpServers", {}))},
+        "chatgptDesktop": {"version": app_version("ChatGPT.app")},
+    }
+
+
+PQ_KEX = ("mlkem768x25519-sha256", "sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com")
+# 256-bit elliptic curves the 2 December 2026 NSA advisory leaves out of CNSA (P-256, Ed25519).
+WEAK_KEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
+
+
+def run(*command: str) -> str | None:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def git_remotes(projects: Path) -> dict:
+    counts = {"https": 0, "ssh": 0}
+    for checkout in sorted(projects.iterdir()) if projects.is_dir() else []:
+        url = run("git", "-C", str(checkout), "remote", "get-url", "origin") if (checkout / ".git").exists() else None
+        if url and "github.com" in url:
+            counts["https" if url.startswith("https://") else "ssh"] += 1
+    return counts
+
+
+def crypto(home: Path) -> dict:
+    ssh = home / ".ssh"
+    key_types: dict[str, int] = {}
+    for pub in sorted(ssh.glob("*.pub")) if ssh.is_dir() else []:
+        parts = pub.read_text(errors="replace").split()
+        if parts:
+            key_types[parts[0]] = key_types.get(parts[0], 0) + 1
+    # ssh finds ~/.ssh/config through the password database, not $HOME, so name it explicitly and
+    # keep the system file (where macOS's crypto.conf lives) after it, in ssh's own order.
+    with tempfile.NamedTemporaryFile("w", suffix=".ssh_config") as config:
+        config.write(f"Include {ssh / 'config'}\nInclude /etc/ssh/ssh_config\n")
+        config.flush()
+        effective = run("ssh", "-F", config.name, "-G", "github.com") or ""
+    settings = dict(line.split(" ", 1) for line in effective.splitlines() if " " in line)
+    kex = settings.get("kexalgorithms", "").split(",")
+    version = subprocess.run(["ssh", "-V"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stderr.strip() if shutil.which("ssh") else None
+    remotes = git_remotes(home / "projects")
+    return {
+        "ssh": {
+            "version": version,
+            "firstKex": kex[0] or None,
+            "postQuantumKexFirst": kex[0] in PQ_KEX,
+            "userKeyTypes": key_types,
+            "weakUserKeys": sum(count for kind, count in key_types.items() if kind in WEAK_KEY_TYPES),
+        },
+        "githubRemotes": remotes,
+    }
 
 
 class Locator:
@@ -150,7 +322,7 @@ def main(argv: list[str]) -> int:
         agents_diff = "".join(difflib.unified_diff(
             (VIBES / "AGENTS.template.md").read_text().splitlines(keepends=True),
             agents.read_text().splitlines(keepends=True),
-            "team template", "their AGENTS.md",
+            "shared template", "their AGENTS.md",
         ))
 
     wrappers = {os.path.realpath(entry["path"]): entry["bundles"]["package"] for entry in raw["extensions"] if "bundles" in entry}
@@ -197,6 +369,8 @@ def main(argv: list[str]) -> int:
         ],
         "commands": [{"name": command["name"], "kind": command["kind"], "from": origin(command)} for command in raw["commands"]],
         "context": raw["context"],
+        "otherAgents": other_agents(),
+        "crypto": crypto(Path.home()),
     })
     body = json.dumps(inventory, indent=2) + "\n"
     if argv[0] == "show":

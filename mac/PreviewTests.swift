@@ -66,7 +66,7 @@
     player.advance(beforeStop)
     assert(player.second == player.last && player.nextTick == nil)
 
-    let hud = Feature(id: "session-hud", choice: .off, defaultEnabled: true, bundleEnabled: true)
+    let hud = Feature(id: "session-hud", choice: .off, defaultEnabled: true, teamEnabled: true)
     player.inspect(hud.id)
     player.featuresChanged([hud])
     assert(player.inspecting == nil)

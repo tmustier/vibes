@@ -8,11 +8,12 @@ import { VERSION, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 
+import { papercutRepo as AUTO_SUBMIT_REPO } from "../lib/fleet-settings.ts";
+
 const TOOL_NAME = "papercut";
-const AUTO_SUBMIT_REPO: string | undefined = undefined;
 const registeredApis = new WeakSet<ExtensionAPI>();
 const CAPTURE_GUIDANCE = `## Pi papercut capture
-When you directly encounter a small, real tool, UI, or workflow friction, record it once with the papercut tool. Supply one or two sanitized sentences, short task/repo context, and the affected surface. Never include secrets, private/customer content, raw messages, transcripts, or unnecessary output; if sanitization is uncertain, skip it. Papercuts are not blockers or tracked work. The tool attaches operational session metadata without reading session content, stores locally, and does not submit to an inbox automatically.`;
+When you directly encounter a small, real tool, UI, or workflow friction, record it once with the papercut tool. Supply one or two sanitized sentences, short task/repo context, and the affected surface. Never include secrets, private/customer content, raw messages, transcripts, or unnecessary output; if sanitization is uncertain, skip it. Papercuts are not blockers or tracked work. The tool attaches operational session metadata without reading session content, stores locally first, and submits to the private papercut inbox when one is configured.`;
 
 function resolveScriptPath(): string {
   const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
@@ -69,7 +70,7 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
     name: TOOL_NAME,
     label: "Papercut",
     description:
-      "Record a small, real workflow friction with sanitized text and automatically attach operational metadata from the active Pi session. Notes and metadata stay local; this tool does not submit to a remote inbox.",
+      "Record a small, real workflow friction with sanitized text and automatically attach operational metadata from the active Pi session. This uploads no prompts, messages, tool results, or JSONL contents. When a private papercut inbox is configured, captures are also submitted there; a failed submission remains recorded locally for retry.",
     promptSnippet:
       "Record small, directly observed workflow friction with active Pi session metadata; never include secrets or customer/private content.",
     promptGuidelines: [
@@ -156,7 +157,7 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
   });
 
   pi.registerCommand("papercuts-submit", {
-    description: "Retry pending local papercuts when a default private inbox is configured",
+    description: "Retry pending local papercuts to the configured private papercut inbox",
     handler: async (_args, ctx) => {
       if (!AUTO_SUBMIT_REPO) {
         ctx.ui.notify("No default papercut inbox is configured", "warning");

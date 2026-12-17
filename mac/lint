@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cache="$HOME/Library/Caches/com.github.tmustier.vibes/lint"
+cache="$HOME/Library/Caches/tmustier/vibes-lint"
 mkdir -p "$cache"
 
 unpack() {

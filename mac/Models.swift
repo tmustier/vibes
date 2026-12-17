@@ -429,7 +429,7 @@ private struct ModelDetail: View {
         } else {
             DetailPane(title: "Add scoped model", feature: nil, metadata: "⌃P to cycle in Pi",
                        summary: data.rows.isEmpty ? "Pi currently cycles through all available models. Add models to limit the cycle."
-                           : "Search all models, choose Add model, then Save. Models outside the Vibes template are marked Personal.") {
+                           : "Search all models, choose Add model, then Save. Models outside the Vibes list are marked Personal.") {
                 editList
             }
         }

@@ -2,11 +2,11 @@
 
 ## Personal context and preferences
 
-The user is [name] (`[GitHub handle]`). Email: [you]@example.com.
+The user is [name] (`[GitHub handle]`), [role] at [organisation]. Work email: [you]@[organisation domain].
 
-[Add where to find the context for your work and any personal preferences.]
+You can find relevant context in:
 
-Keep credentials and personal connector settings outside Git. The home updater follows `origin/main` only. Telemetry and papercuts stay local unless the user explicitly chooses a private destination.
+- [Add the repositories and documents relevant to the user's role]
 
 ## Shared guidance
 
@@ -23,12 +23,12 @@ Sharing work with customers or changing customer-facing production needs specifi
 
 #### Repository contributions
 
-- In repositories the user owns, commit and push requested changes according to the repository’s conventions.
-- Contributions to other repositories, including issues and comments, need an explicit request.
+- In your organisation's repositories, commit and push requested changes according to the repository’s conventions.
+- Outside your organisation, contributions to repositories you don't own, including issues and comments, need an explicit request.
 
 #### Messages and invitations
 
-- For email, show the recipients, subject, full body and attachments. Wait for explicit approval to send that version. Ask again after any material change.
+- For email, even internally, show the recipients, subject, full body and attachments. Wait for explicit approval to send that version. Ask again after any material change.
 - Calendar invitations need no extra approval. On iMessage, send only the exact message requested or approved. Ask before other external outreach.
 
 ### Completing work and estimating effort

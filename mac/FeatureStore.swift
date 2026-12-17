@@ -6,7 +6,7 @@ struct Feature: Decodable, Identifiable, Equatable {
 
     let id: String
     var choice: Choice
-    let defaultEnabled, bundleEnabled: Bool
+    let defaultEnabled, teamEnabled: Bool
 
     var personal: Bool { choice != .default }
     var enabled: Bool { personal ? choice == .on : defaultEnabled }

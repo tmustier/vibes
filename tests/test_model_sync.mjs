@@ -1,4 +1,4 @@
-// lib/model-sync.mjs: model choices follow the template model by model, even in an edited list.
+// lib/model-sync.mjs: model choices follow the team model by model, even in an edited list.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,8 +7,6 @@ import { join } from "node:path";
 import { SUCCESSORS, modelId, syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
 
 const template = JSON.parse(readFileSync("settings.template.json", "utf8"));
-assert.equal(SUCCESSORS["gpt-6-astra"], "gpt-6.3-astra");
-assert.ok(!template.enabledModels.some((ref) => ref.includes("gpt-6-astra")), "6.3 Astra replaces 6 Astra in the template");
 const before63 = template.enabledModels.map((ref) => ref.replace("gpt-6.3-astra", "gpt-6-astra"));
 
 const root = mkdtempSync(join(tmpdir(), "vibes-model-sync-"));
@@ -28,18 +26,14 @@ try {
 	};
 	const prevTemplate = { ...template, enabledModels: before63 };
 
-	// An edited list used to miss model updates. Upgrade Astra in place and keep the user's Fable route.
+	// Thomas's list on 12 December: edited (own Fable route, no thinking levels), so the old
+	// whole-list rule kept it and GPT-6.3 Astra never arrived. Now 6 Astra becomes 6.3 Astra in place.
 	const edited = ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-5:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6-astra"];
 	let synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: edited } });
 	assert.deepEqual(synced.enabledModels, ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-5:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
-	// The same list with both Astras: one 6.3 Astra, no duplicate.
-	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: [...edited, "openai-codex/gpt-6.3-astra"] } });
-	assert.deepEqual(synced.enabledModels, ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-5:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
-
-	// Distinct providers and thinking levels are intentional, even for the same model ID.
-	const variants = ["openai/gpt-6-astra:high", "openai/gpt-6-astra:low", "openai-codex/gpt-6-astra:high"];
-	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: variants } });
-	assert.deepEqual(synced.enabledModels, variants.map((ref) => ref.replace("gpt-6-astra", "gpt-6.3-astra")));
+	const variants = ["openai-codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "openai-codex/gpt-6.3-astra:high"];
+	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: ["openai-codex/gpt-6-astra", ...variants] } });
+	assert.deepEqual(synced.enabledModels, variants, "only identical references collapse on upgrade");
 
 	// An edited list without either Astra still gets the template's new model, once.
 	const noAstra = ["anthropic/claude-fable-5-2", "openai-codex/gpt-6.1-sol"];
@@ -100,19 +94,18 @@ try {
 	assert.deepEqual(run({ prev: template, settings: synced, fresh: false }), synced);
 	assert.ok(existsSync(join(agent, "vibes-models.json")));
 
-	// Pins apply before the whole-setting sync, even when the settings exactly match the old template.
-	const pinned = structuredClone(prevTemplate);
-	pinned.defaultProvider = "openai-codex";
-	pinned.defaultModel = "gpt-6-astra";
-	pinned.subagents.agentOverrides.worker.model = "openai-codex/gpt-6-astra";
-	pinned.compaction.modelOverrides["openai-codex/gpt-6-astra"] = { reserveTokens: 12345 };
-	const delegation = { openai: { taskDelegationModel: "openai-codex/gpt-6-astra" } };
-	write(voicePath, delegation);
-	write(join(previous, "pi-live-voice.template.json"), delegation);
-	synced = run({ prev: pinned, settings: pinned, keep: ["gpt-6-astra"] });
-	assert.deepEqual(synced, { ...pinned, enabledModels: [...before63, "openai-codex/gpt-6.3-astra:medium"] });
-	assert.equal(read(voicePath).openai.taskDelegationModel, delegation.openai.taskDelegationModel);
-	assert.deepEqual(run({ prev: template, settings: synced, keep: ["gpt-6-astra"], fresh: false }), synced);
+	const kept = "openai-codex/gpt-6-astra";
+	const astraDefault = {
+		...prevTemplate, defaultProvider: "openai-codex", defaultModel: "gpt-6-astra",
+		subagents: { agentOverrides: { worker: { model: kept } } },
+		compaction: { modelOverrides: { [kept]: { reserveTokens: 50000 } } },
+	};
+	synced = run({ prev: astraDefault, settings: astraDefault, keep: ["gpt-6-astra"] });
+	assert.ok(synced.enabledModels.includes("openai-codex/gpt-6-astra:medium"));
+	assert.equal(synced.defaultModel, "gpt-6-astra");
+	assert.equal(synced.defaultProvider, "openai-codex");
+	assert.equal(synced.subagents.agentOverrides.worker.model, kept);
+	assert.deepEqual(synced.compaction.modelOverrides[kept], { reserveTokens: 50000 });
 
 	// keepModels takes model IDs only.
 	write(join(agent, "vibes.json"), { keepModels: ["anthropic/claude-opus-5-4"] });

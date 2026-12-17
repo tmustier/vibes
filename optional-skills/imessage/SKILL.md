@@ -5,10 +5,10 @@ description: Read and search the user's iMessage and SMS history on this Mac, an
 
 # iMessage
 
-`scripts/imessage` reads `~/Library/Messages/chat.db` read-only with the standard library, and names people from the user's local Contacts. The reader works locally and does not change the database. Adjust the path if you cloned Vibes elsewhere:
+`scripts/imessage` reads `~/Library/Messages/chat.db` read-only with the standard library, and names people from the user's local Contacts. Nothing leaves the Mac and nothing is written. Run it from this skill's folder, which Vibes updates every night:
 
 ```bash
-IMESSAGE="$HOME/projects/vibes/optional-skills/imessage/scripts/imessage"
+IMESSAGE="$HOME/.pi/agent/git/github.com/tmustier/vibes/optional-skills/imessage/scripts/imessage"
 "$IMESSAGE" doctor
 ```
 
@@ -16,8 +16,8 @@ IMESSAGE="$HOME/projects/vibes/optional-skills/imessage/scripts/imessage"
 
 ```bash
 "$IMESSAGE" chats                          # recent conversations: #chat number, name, service, handles
-"$IMESSAGE" chats --query alex            # find a conversation by name, number, email or group name
-"$IMESSAGE" read Alex --limit 30          # latest messages with one person or group, oldest first
+"$IMESSAGE" chats --query masha            # find a conversation by name, number, email or group name
+"$IMESSAGE" read Masha --limit 30          # latest messages with one person or group, oldest first
 "$IMESSAGE" read 368 --since 7d            # by chat number (use it when a name matches several chats)
 "$IMESSAGE" search "dinner" --since 30d    # newest first, across all chats; shows each (message N)
 "$IMESSAGE" search invoice --chat Alex --from me

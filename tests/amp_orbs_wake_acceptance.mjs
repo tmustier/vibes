@@ -1,6 +1,6 @@
 // Explicit live test: npx jiti tests/amp_orbs_wake_acceptance.mjs /absolute/evidence/directory
 // Uses the authenticated local Pi/Amp accounts and launches three scratch medium-mode orbs, archived at the
-// end. Never run as part of unit tests. It exercises busy-parent and model-outage notification cases:
+// end. Never run as part of unit tests. It replays the two halves of the 21 October storm:
 // 1. Orbs finish while Pi is busy: Pi gets one combined update when it becomes idle, not one turn each.
 // 2. Pi's own model is rate limited: orb updates hold instead of each starting a doomed turn.
 // Phase 2 points the real Pi session at a local endpoint that always answers HTTP 429, so Pi's real

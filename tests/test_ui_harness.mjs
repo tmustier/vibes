@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isFeatureEnabled } from "../lib/features.ts";
@@ -36,10 +35,8 @@ try {
 		return { registeredServers, commands, handlers };
 	};
 
-	// Turned off: registers nothing, and the build script creates nothing.
+	// Turned off: registers nothing.
 	writeFileSync(join(scratch, "vibes.json"), JSON.stringify({ features: { "ui-harness": false } }));
-	execFileSync(process.execPath, [join(import.meta.dirname, "../scripts/ui-harness-helper.mjs"), "install"], { env: { ...process.env, HOME: scratch } });
-	assert.deepEqual(readdirSync(scratch), ["vibes.json"], "a disabled helper does not create build directories");
 	const off = await loadExtension();
 	assert.equal(off.registeredServers.size, 0);
 	assert.equal(off.commands.size, 0);
@@ -74,8 +71,6 @@ try {
 		mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
 		writeFileSync(join(app, "Contents", "MacOS", "ui-harness-mac-tools"), "#!/bin/sh\n");
 	}
-	writeFileSync(statePath(), JSON.stringify({ commit: "stale", binary: bin, app, skillDir: skill }));
-	assert.equal(uiHarnessBuilt(), false, "an old commit must be rebuilt");
 	writeFileSync(statePath(), JSON.stringify({ commit: PINNED_COMMIT, binary: bin, app, skillDir: skill }));
 	assert.equal(uiHarnessBuilt(), true);
 

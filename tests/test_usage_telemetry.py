@@ -428,8 +428,8 @@ else:
         mcp = self.root / "mcp-package"
         snapshot = dict(generatedAt="2026-01-01T00:00:00Z", extensions=[
             dict(path=str(wrapper), enabled=True, bundles=dict(package="pi-subagents"))],
-            packages=[dict(source="npm:@example/web-tools@1.0.0", installedPath=str(web)),
-                      dict(source="git:https://github.com/example/mcp-tools.git#main", installedPath=str(mcp))],
+            packages=[dict(source="npm:@acme/web-tools@1.0.0", installedPath=str(web)),
+                      dict(source="git:https://github.com/acme/mcp-tools.git#main", installedPath=str(mcp))],
             skills=[dict(path=str(skill), name="unslop")], tools=[
                 dict(name="subagent", path=str(wrapper)), dict(name="web_enable", path=str(web / "index.ts")),
                 dict(name="fetch_content", path=str(web / "index.ts")),
@@ -445,7 +445,7 @@ else:
         bucket = self.bucket()
         self.assertEqual(bucket["skills"], {"unslop": 1})
         self.assertEqual({t["tool"] for t in bucket["tools"]}, set(names))
-        self.assertEqual(bucket["extensions"], {"builtin": 1, "pi-subagents": 1, "@example/web-tools": 2, "github:example/mcp-tools": 1})
+        self.assertEqual(bucket["extensions"], {"builtin": 1, "pi-subagents": 1, "@acme/web-tools": 2, "github:acme/mcp-tools": 1})
         self.assertEqual(bucket["models"][0]["model"], "claude-fable-5-1")
         self.assertEqual(bucket["models"][0]["responseModel"], "anthropic/claude-fable-5-1")
         sent = json.dumps(self.collector.collect())

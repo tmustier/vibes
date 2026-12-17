@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 try {
-  const [root, dir, name, choice] = process.argv.slice(2);
-  const library = join(root, 'lib/features.ts');
+  const [dir, name, choice] = process.argv.slice(2);
+  const library = join(dir, 'git/github.com/tmustier/vibes/lib/features.ts');
   const { featureDefaults, isFeature, isFeatureEnabled, readFeatureConfig } =
     await import(pathToFileURL(library));
   const config = join(dir, 'vibes.json');
@@ -28,7 +28,7 @@ try {
     const { [id]: override, ...defaults } = features;
     return {
       id, choice: override === undefined ? 'default' : override ? 'on' : 'off',
-      bundleEnabled: isFeatureEnabled(id, {}),
+      teamEnabled: isFeatureEnabled(id, {}),
       defaultEnabled: isFeatureEnabled(id, defaults),
     };
   });

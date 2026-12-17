@@ -17,10 +17,8 @@ const settings = (reserveTokens) =>
 	);
 settings(16384);
 const claude = method === "claude";
-if (!claude) {
-	fs.writeFileSync(path.join(agentDir, "vibes.json"), JSON.stringify({ features: { "codex-provider": true } }));
+if (!claude)
 	fs.writeFileSync(path.join(agentDir, "pi-codex-provider.json"), JSON.stringify({ compaction: { method } }));
-}
 const { createAgentSession, DefaultResourceLoader, initTheme, SessionManager } =
 	await import("@earendil-works/pi-coding-agent");
 initTheme("dark", false);

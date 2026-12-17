@@ -4,7 +4,7 @@ import Foundation
     let manager = FileManager.default
     let root = manager.temporaryDirectory.appending(path: UUID().uuidString).resolvingSymlinksInPath()
     defer { try? manager.removeItem(at: root) }
-    let directory = root.appending(path: ".pi/agent")
+    let directory = root.appending(path: "agent")
     let personal = InstructionFile.personal(directory)
     let empty = try InstructionDraft(personal)
     assert(empty.missing && !empty.changed)

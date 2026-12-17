@@ -214,7 +214,7 @@ assert(sockets.at(-1).closed, "moving to a branch without tracking stops observe
 	await handlers2.get("session_shutdown")({}, ctx2);
 }
 
-// While Pi worked, every orb update could join Pi's follow-up queue; once Pi's model
+// The 21 October storm: while Pi worked, every orb update joined Pi's follow-up queue; once Pi's model
 // hit a rate limit, each queued update started its own failing turn. Updates now wait in the
 // extension, go out together when Pi is idle, skip what Pi already read, and hold after a model error.
 {

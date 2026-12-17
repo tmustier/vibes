@@ -57,19 +57,21 @@ class RefreshTests(unittest.TestCase):
 
     def test_failed_upload_does_not_repeat_update(self):
         refresh.begin_update(self.now)
-        self.status([("homebrew", True), ("pi", True), ("telemetry", False), ("usage-telemetry", False)])
+        self.status([("homebrew", True), ("pi", True), ("telemetry", False), ("usage-telemetry", False),
+                     ("work-shape-telemetry", False)])
         refresh.record_update()
         state = self.state()
         self.assertEqual(state["lastUpdateSuccessAt"], "2026-10-14T04:00:00Z")
         (self.agent / "vibes-inventory.json").write_text("{}")
         calls = []
         self.assertEqual(refresh.run(self.now, lambda c: calls.append(c) or 1), 1)
+        # Work-shape telemetry runs only in the nightly update: its failure waits for the next night.
         self.assertEqual([Path(c[0]).name for c in calls], ["inventory", "usage-telemetry"])
         self.assertEqual(self.state(), state)
         status = refresh.read(self.agent / "vibes-update.json")
         self.assertTrue(status["ok"])
         self.assertEqual(status["finishedAt"], "2026-10-14T04:00:00Z")
-        self.assertEqual([s["name"] for s in status["steps"] if not s["ok"]], ["telemetry", "usage-telemetry"])
+        self.assertEqual([s["name"] for s in status["steps"] if not s["ok"]], ["telemetry", "usage-telemetry", "work-shape-telemetry"])
 
     def test_successful_upload_retry_clears_only_upload_failures(self):
         refresh.save({"lastUpdateSuccessAt": "2026-10-14T04:00:00Z"})
@@ -112,7 +114,7 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(refresh.run(self.now, lambda c: 1), 1)
         status = refresh.read(self.agent / "vibes-update.json")
         self.assertTrue(status["ok"], "upload failure must not change installation success")
-        self.assertEqual(status["steps"][-1], {"name": "usage-telemetry", "ok": False, "detail": "exit 1"})
+        self.assertEqual(status["steps"][-1:], [{"name": "usage-telemetry", "ok": False, "detail": "exit 1"}])
         for key in ("finishedAt", "notes", "agentsTemplateHash"):
             self.assertEqual(status[key], previous[key])
         self.assertEqual(refresh.run(self.now, lambda c: 0), 0)

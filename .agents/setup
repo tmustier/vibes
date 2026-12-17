@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Amp orb setup. Orbs run Linux, but Vibes' dependency tree has a macOS-only package
+# (codex-computer-use-mcp, see docs/ci.md), so a plain `npm ci` fails here with EBADPLATFORM.
+# --force installs the locked tree anyway, for `npm run typecheck` and quick JavaScript tests on the
+# orb. It is not a Mac install: `scripts/bump`, installs and real tests run on a macOS Satellite
+# (docs/nightly-update.md).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+major=$(tr -d '[:space:]v' <.node-version)
+[ "$(node -p 'process.versions.node.split(".")[0]')" = "$major" ] || echo "Warning: node is $(node -v); Vibes pins Node $major (.node-version)." >&2
+
+# The lockfile fetches pi-claude-code over SSH, and orbs have no SSH key. Setup gets no GitHub
+# credentials either (they arrive after activation, docs: ampcode.com/docs/orbs/customizing), so a
+# private fork must be one of the Amp project's additional repositories, which Amp clones into
+# ../repos/ before setup. Use that clone when it is there; otherwise fetch over HTTPS, which works
+# for a public fork (both checked on 17 December 2026).
+clone="$(cd .. && pwd)/repos/pi-claude-code"
+if [ -d "$clone/.git" ]; then
+  export GIT_CONFIG_COUNT=2 \
+    GIT_CONFIG_KEY_0="url.$clone.insteadOf" GIT_CONFIG_VALUE_0=ssh://git@github.com/tmustier/pi-claude-code.git \
+    GIT_CONFIG_KEY_1="url.$clone.insteadOf" GIT_CONFIG_VALUE_1=https://github.com/tmustier/pi-claude-code.git
+else
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=ssh://git@github.com/
+fi
+
+start=$(date +%s)
+npm ci --force --no-audit --no-fund --loglevel=error
+echo "npm ci --force: $(($(date +%s) - start))s"
