@@ -5,7 +5,9 @@
  * 1. A message typed mid-run (steering or follow-up) starts a side request on the main model. It
  *    carries the conversation so far plus instructions to reply in a sentence or two, as the agent
  *    doing the work, and to say that anything asked for happens at the next step.
- * 2. The reply appears in the transcript at once, outside the model's context.
+ * 2. The reply appears at once in a widget under the queued message (extension widgets are not folded by
+ *    traceline). When the message is delivered, the reply moves into the transcript, outside the model's
+ *    context, with `summary` set so traceline's folded line shows the reply itself.
  * 3. When Pi hands the message to the working agent, the reply goes with it in a note, so the agent
  *    neither repeats it nor misses what it asked for. A reply still being written then is dropped.
  *
@@ -22,11 +24,12 @@
 
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Box, Markdown, Text } from "@earendil-works/pi-tui";
-import { convertToLlm, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Box, Text } from "@earendil-works/pi-tui";
+import { convertToLlm } from "@earendil-works/pi-coding-agent";
 import { beginSideCall } from "./side-call.ts";
 
-export const ENTRY_TYPE = "aside-reply";
+export const ENTRY_TYPE = "quick-reply";
+const WIDGET_KEY = "aside";
 export const NOTE_OPEN = "<aside-reply-note>";
 export const NOTE_CLOSE = "</aside-reply-note>";
 const NOTE_PATTERN = /\s*<aside-reply-note>[\s\S]*?<\/aside-reply-note>\s*/g;
@@ -194,6 +197,8 @@ type Pending = {
 	lane: Lane;
 	controller: AbortController;
 	reply?: string;
+	/** A run ended with the message still waiting (Escape pauses queue-steer's queue). */
+	outlivedRun?: boolean;
 };
 
 export type AsideEvent =
@@ -213,16 +218,55 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 		const ownPayloads = new WeakSet<object>();
 		let epoch = 0;
 
+		let ui: ExtensionContext["ui"] | undefined;
+		// Replies whose messages were delivered, kept for the transcript once Pi has shown the message.
+		let toRecord: Pending[] = [];
+
+		/** Show each reply under its waiting message until the agent receives it. */
+		const showWaiting = () => {
+			const ready = pending.filter((p) => p.reply);
+			if (!ui) return;
+			if (!ready.length) { ui.setWidget(WIDGET_KEY, undefined); return; }
+			ui.setWidget(WIDGET_KEY, (_tui, theme) => {
+				const box = new Box(1, 0);
+				// With more than one waiting, say which message each reply answers.
+				const quote = (text: string) => { const t = text.replace(/\s+/g, " ").trim(); return `“${t.length > 40 ? `${t.slice(0, 39)}…` : t}” `; };
+				for (const p of ready) box.addChild(new Text(`${theme.fg("dim", `↳ ${ready.length > 1 ? quote(p.text) : ""}`)}${p.reply}`, 0, 0));
+				return box;
+			});
+		};
+		const record = () => {
+			for (const p of toRecord) pi.appendEntry(ENTRY_TYPE, { text: p.text, reply: p.reply, lane: p.lane, summary: p.reply });
+			toRecord = [];
+		};
 		const cancel = (entry: Pending, why: string) => {
 			entry.controller.abort();
 			pending.splice(pending.indexOf(entry), 1);
+			// A reply the person has already seen stays in the transcript.
+			if (entry.reply) toRecord.push(entry);
 			observe?.({ type: "cancelled", text: entry.text, why });
 		};
 		const cancelAll = (why: string) => { for (const entry of [...pending]) cancel(entry, why); };
 
-		pi.on("session_start", () => { epoch++; cancelAll("session changed"); requestMessages = []; since = []; mainPayload = undefined; });
-		pi.on("session_shutdown", () => { epoch++; cancelAll("session ended"); });
-		pi.on("agent_settled", () => cancelAll("run ended before the message was delivered"));
+		pi.on("session_start", (_event, ctx) => {
+			epoch++; cancelAll("session changed"); toRecord = []; requestMessages = []; since = []; mainPayload = undefined;
+			ui = ctx.hasUI ? ctx.ui : undefined;
+			showWaiting();
+		});
+		pi.on("session_shutdown", () => { epoch++; cancelAll("session ended"); toRecord = []; showWaiting(); });
+		// A reply already shown waits through one stopped run, so the note still goes with the message
+		// if the person resumes the queue. A request still running, or a reply that outlived a second
+		// run, is dropped; a dropped reply the person saw is kept in the transcript.
+		pi.on("agent_settled", () => {
+			for (const entry of [...pending]) {
+				if (entry.reply && !entry.outlivedRun) entry.outlivedRun = true;
+				else cancel(entry, "run ended before the message was delivered");
+			}
+			record();
+			showWaiting();
+		});
+		// Record a delivered message's reply after Pi has added the message, so it reads as the answer to it.
+		pi.on("message_start", (event) => { if (event.message.role !== "user") record(); });
 
 		// What the working agent last saw, kept current as its replies and tool results arrive.
 		pi.on("context_with_system", (event) => { requestMessages = convertToLlm(event.messages); since = []; });
@@ -241,9 +285,11 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 			const text = textOf(message.content).trim();
 			const entry = pending.find((p) => p.text.trim() === text);
 			if (!entry) return;
-			if (!entry.reply) { cancel(entry, "delivered before the reply was ready"); return; }
+			if (!entry.reply) { cancel(entry, "delivered before the reply was ready"); showWaiting(); return; }
 			pending.splice(pending.indexOf(entry), 1);
 			entry.controller.abort();
+			toRecord.push(entry);
+			showWaiting();
 			observe?.({ type: "delivered", text: entry.text, withReply: true });
 			const note = { type: "text" as const, text: noteFor(entry.reply) };
 			const content = typeof message.content === "string" ? [{ type: "text" as const, text: message.content }, note] : [...message.content, note];
@@ -256,6 +302,7 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 			if (lane !== "steer" && lane !== "followUp") return { action: "continue" };
 			const text = event.text.trim();
 			if (!text || text.startsWith("/") || text.startsWith("!") || !ctx.model) return { action: "continue" };
+			if (ctx.hasUI) ui = ctx.ui;
 			void answer(ctx, event.text, lane);
 			return { action: "continue" };
 		});
@@ -303,7 +350,7 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 				if (response.stopReason === "error" || !reply) throw new Error(response.errorMessage || "no reply");
 				if (!pending.includes(entry)) return;
 				entry.reply = reply;
-				pi.appendEntry(ENTRY_TYPE, { text, reply, lane });
+				showWaiting();
 				observe?.({ type: "replied", text, reply, usage: response.usage, alignment, latencyMs: Math.round(performance.now() - t0) });
 			} catch (error) {
 				if (entry.controller.signal.aborted || started !== epoch) return;
@@ -315,12 +362,11 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 
 		pi.registerMarkdownTransformer((markdown) => stripNotes(markdown), { messageTypes: ["user"] });
 
+		// Recorded right after the message it answers, so it shows only the reply.
 		pi.registerEntryRenderer(ENTRY_TYPE, (entry, _options, theme) => {
-			const data = entry.data as { text?: string; reply?: string } | undefined;
+			const data = entry.data as { reply?: string } | undefined;
 			const box = new Box(1, 0);
-			const asked = (data?.text ?? "").replace(/\s+/g, " ").trim();
-			box.addChild(new Text(theme.fg("dim", `↳ ${asked.length > 80 ? `${asked.slice(0, 79)}…` : asked}`), 0, 0));
-			box.addChild(new Markdown(data?.reply ?? "", 2, 0, getMarkdownTheme()));
+			box.addChild(new Text(`${theme.fg("dim", "↳ ")}${data?.reply ?? ""}`, 0, 0));
 			return box;
 		});
 	};

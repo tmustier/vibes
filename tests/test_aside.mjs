@@ -84,7 +84,7 @@ assert.match(progress, /read returned: file/);
 // The flow, with a fake Pi and provider.
 function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {}) {
 	const handlers = new Map();
-	const entries = [], usage = [], calls = [], observed = [];
+	const entries = [], usage = [], calls = [], observed = [], widgets = [];
 	let release;
 	const pi = {
 		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -104,6 +104,8 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 		});
 	};
 	const ctx = {
+		hasUI: true,
+		ui: { setWidget: (key, content) => widgets.push(content ? content(null, { fg: (_c, t) => t }).render(200).map((l) => l.trim()).filter(Boolean).join("\n") : undefined) },
 		model: { provider: "p", id: "m", api },
 		sessionManager: { getSessionId: () => "s", getBranch: () => [], getLeafId: () => "leaf" },
 		modelRegistry: {
@@ -116,7 +118,7 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 		for (const handler of handlers.get(event) ?? []) result = (await handler({ type: event, ...payload }, ctx)) ?? result;
 		return result;
 	};
-	return { emit, entries, usage, calls, observed, release: () => release?.() };
+	return { emit, entries, usage, calls, observed, widgets, release: () => release?.() };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const user = (text) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
@@ -139,10 +141,15 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 	const question = call.context.messages[2].content[0].text;
 	assert.match(question, /You called bash\(\{"command":"make"\}\)\. It is still running/);
 	assert.match(question, /<message>\nhow's it going\?\n<\/message>/);
-	assert.deepEqual(h.entries.map((e) => e.type), ["side-call", ENTRY_TYPE]);
-	assert.equal(h.entries[1].data.reply, "On it.");
+	assert.deepEqual(h.entries.map((e) => e.type), ["side-call"], "the reply waits in the widget, not the transcript");
+	assert.equal(h.widgets.at(-1), "↳ On it.", "the reply shows under the queued message at once");
 	assert.equal(h.usage[0].kind, "aside_reply");
 	const delivered = await h.emit("message_end", { message: user("how's it going?") });
+	assert.equal(h.widgets.at(-1), undefined, "the widget clears once the agent has the message");
+	assert.deepEqual(h.entries.map((e) => e.type), ["side-call"], "recorded only after Pi shows the message");
+	await h.emit("message_start", { message: { role: "assistant", content: [] } });
+	assert.deepEqual(h.entries.map((e) => e.type), ["side-call", ENTRY_TYPE]);
+	assert.deepEqual(h.entries[1].data, { text: "how's it going?", reply: "On it.", lane: "steer", summary: "On it." }, "summary is what traceline's folded line shows");
 	assert.equal(delivered.message.content.length, 2);
 	assert.ok(delivered.message.content[1].text.startsWith(NOTE_OPEN));
 	assert.match(delivered.message.content[1].text, /"On it\."/);
@@ -173,7 +180,7 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 }
 
 {
-	// The run ends with the message never delivered (for example after Escape): nothing is kept.
+	// The run ends with the message never delivered (for example after Escape): a pending request is dropped.
 	const h = harness({ delay: 1 });
 	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "wait" });
 	await tick();
@@ -181,6 +188,37 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 	h.release();
 	await tick(); await tick();
 	assert.deepEqual(h.observed.map((e) => e.type), ["started", "cancelled"]);
+	assert.deepEqual(h.entries.filter((e) => e.type === ENTRY_TYPE), []);
+}
+
+{
+	// A reply already shown waits through a stopped run (queue-steer pauses the message), and the
+	// note still goes with the message when the person resumes.
+	const h = harness();
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "stop please" });
+	await tick(); await tick();
+	assert.equal(h.widgets.at(-1), "↳ On it.");
+	await h.emit("agent_settled", {});
+	assert.equal(h.widgets.at(-1), "↳ On it.", "still shown under the paused queue");
+	const resumed = await h.emit("message_end", { message: user("stop please") });
+	assert.ok(resumed.message.content[1].text.startsWith(NOTE_OPEN));
+
+	// Not delivered by the end of the next run either (the person deleted it): kept in the transcript, then dropped.
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "never sent" });
+	await tick(); await tick();
+	await h.emit("agent_settled", {});
+	await h.emit("agent_settled", {});
+	assert.equal(h.widgets.at(-1), undefined);
+	assert.deepEqual(h.entries.filter((e) => e.type === ENTRY_TYPE).map((e) => e.data.text), ["stop please", "never sent"]);
+}
+
+{
+	// Two waiting replies each say which message they answer.
+	const h = harness();
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "how's it going?" });
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "then list the files you made" });
+	await tick(); await tick();
+	assert.equal(h.widgets.at(-1), "↳ “how's it going?” On it.\n↳ “then list the files you made” On it.");
 }
 
 // Pi's input event stops at the first extension that handles a message, and queue-steer handles
