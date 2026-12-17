@@ -22,7 +22,8 @@ if grep -Fq "\"$label\" => disabled" <<<"$disabled"; then
 fi
 # Preserve an existing schedule. Never unload the job running this update.
 if [ ! -e "$plist" ]; then
-  python3 - "$plist" "$label" "$repo/scripts/home-update" "$HOME/Library/Logs/pi-personal-update.log" <<'PY'
+  # Apple's Python: a Homebrew Python built for a newer macOS cannot load the XML parser plistlib needs.
+  /usr/bin/python3 - "$plist" "$label" "$repo/scripts/home-update" "$HOME/Library/Logs/pi-personal-update.log" <<'PY'
 import plistlib, sys
 path, label, command, log = sys.argv[1:]
 with open(path, "xb") as file:
