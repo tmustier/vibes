@@ -37,7 +37,7 @@ class ParkTerminalTest(unittest.TestCase):
         (self.root / ".zshrc").write_text("exit 99\n")
         (self.root / ".zprofile").write_text("exit 99\n")
         fake = self.root / "pi"
-        fake.write_text(f"#!{sys.executable}\n" + '''import json, os, signal, sys, termios, time, tty
+        fake.write_text(f"#!{sys.executable}\n" + '''import fcntl, json, os, select, signal, struct, sys, termios, time, tty
 from pathlib import Path
 log = Path(os.environ["PARK_TEST_LOG"])
 if os.environ.get("PARK_TEST_FAIL"):
@@ -65,6 +65,14 @@ print("\\033]0;pi - transparent-test\\007", end="", flush=True)
 if os.environ.get("PARK_TEST_STDERR"):
     print("RUNTIME-STDERR", file=sys.stderr, flush=True)
 try:
+    # Like Pi's event loop, never block in read: now and then Python runs the SIGCONT handler only
+    # once a blocking read returns, so PI-CONTINUED would wait for the next key.
+    # select alone is not enough: after a resume it reports the terminal readable once with no input.
+    def key_waiting():
+        readable = select.select([0], [], [], 0.05)[0]
+        return readable and struct.unpack("i", fcntl.ioctl(0, termios.FIONREAD, bytes(4)))[0]
+    while not key_waiting():
+        pass
     key = os.read(0, 1)
 finally:
     termios.tcsetattr(0, termios.TCSANOW, old)
@@ -105,8 +113,10 @@ elif key == b"e":
 
     def launched(self):
         """Output since the last launch, without the shell's echo of the command line."""
+        # zsh redraws a command line that wraps at COLUMNS without newlines, so the echo can split
+        # any text in it (how depends on the checkout path); its first newline ends the echo.
         output = self.output[self.mark:]
-        return output[output.find(b"WRAPPER-EXIT:$?") + len(b"WRAPPER-EXIT:$?"):]
+        return output[output.find(b"\n") + 1:]
 
     def runs(self):
         if not self.log.exists():
@@ -171,8 +181,9 @@ elif key == b"e":
             self.send(b"p")
             previous = self.output.count(b"parked ")
             self.wait_for(lambda: self.output.count(b"parked ") > previous)
-            wrapper = int(self.runs()[-1]["wrapper"])
-            self.assertEqual(os.tcgetpgrp(self.fd), wrapper, "wrapper owns terminal only while parked")
+            # The launcher announces the park, then hands the terminal to its waiter.
+            waiter, _ = self.waiter()
+            self.wait_for(lambda: os.tcgetpgrp(self.fd) == waiter)
             if wake == "key":
                 self.send(b"x")
             else:
