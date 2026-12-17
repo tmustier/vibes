@@ -18,8 +18,9 @@ concurrency:
 
 jobs:
   portable:
-    # Vibes targets macOS; the portable checks run there too.
-    runs-on: macos-latest
+    # Linux has far more hosted runners than macOS arm64, whose queue has been
+    # cancelling jobs before they start; macOS-only checks stay in the macos job.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
