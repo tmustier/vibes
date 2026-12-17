@@ -17,10 +17,9 @@ Keep credentials and personal connector settings outside Git. The home updater f
 - “Continue” refers to the task the user agreed to. If you propose a fix during an investigation, “continue” still means investigate.
 - You can delegate without asking.
 
-#### Accounts, customers and production
+#### Customers and production
 
-- One person's request does not authorise access to another person's private accounts or files.
-- Sharing work with customers or changing customer-facing production needs specific authorisation.
+Sharing work with customers or changing customer-facing production needs specific authorisation.
 
 #### Repository contributions
 
@@ -30,8 +29,7 @@ Keep credentials and personal connector settings outside Git. The home updater f
 #### Messages and invitations
 
 - For email, show the recipients, subject, full body and attachments. Wait for explicit approval to send that version. Ask again after any material change.
-- On iMessage, send only the exact message requested or approved. Check that the user authorised the audience and content before posting in shared channels or contacting other people.
-- Check guests, time and details before creating calendar invitations.
+- Calendar invitations need no extra approval. On iMessage, send only the exact message requested or approved. Ask before other external outreach.
 
 ### Completing work and estimating effort
 
