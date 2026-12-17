@@ -17,6 +17,7 @@ extension Feature {
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")
         case "fast-mode": ("Fast mode", "Control response speed with /fast. Usage costs can change.")
         case "goal": ("Goals", "Set an objective with /goal. Pi keeps working across turns until it finishes or needs your help.")
+        case "aside": ("Replies while working", "Get a short answer at once when you message Pi mid-task. Pi still acts on the message at its next step.")
         case "imagegen": ("Image generation", "Turn a description into an image, or edit an existing image with OpenAI.")
         case "inventory": ("Setup inventory", "Report loaded tools during checks. This is not the telemetry opt-out.")
         case "mcp-broker": ("Shared MCP servers", "Trial. Run local MCP servers once for all Pi windows, starting each on first use. Move servers with vibes mcp-broker on.")
@@ -68,7 +69,7 @@ extension Page {
         ]
         case .mainAgent: [(rawValue, ["read-agent-instructions"])]
         case .delegation: [(rawValue, ["subagents", "amp-orbs"])]
-        case .autonomy: [(rawValue, ["goal", "wake", "queue-steer", "wut", "you-should-know", "send-approval"])]
+        case .autonomy: [(rawValue, ["goal", "wake", "queue-steer", "aside", "wut", "you-should-know", "send-approval"])]
         case .shortcuts: [("Pi commands", ["code-actions", "raw-paste", "open", "usage"])]
         case .skills: [
             ("Bundled skills", ["radius-api", "tmux", "extending-pi"]),

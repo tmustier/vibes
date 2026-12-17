@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 export const featureDefaults = {
 	// agent-default (not a user rule): 2026-10-16. Compress eligible Anthropic uploads.
 	"anthropic-gzip": true,
+	// agent-default (not a user rule): 2026-12-17. Answers messages typed mid-run at once, as Claude Code does.
+	aside: true,
 	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
 	"agent-skills": true,
 	// Not a Pi extension: vibes update builds ~/Applications/Vibes.app when it is missing and keeps
@@ -65,6 +67,7 @@ export type FeatureName = keyof typeof featureDefaults;
  * draw something: session-hud's subscription-limit retry, wut's watchdog, send-approval, voice's transcription tool.
  */
 export const INTERACTIVE_ONLY_FEATURES = [
+	"aside",
 	"cachemire",
 	"code-actions",
 	"composer-predictions",

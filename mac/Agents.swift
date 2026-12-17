@@ -117,6 +117,8 @@ struct Agents: View {
         group("Supervision") {
             feature("queue-steer", "text.bubble")
             Rule()
+            feature("aside", "arrowshape.turn.up.left")
+            Rule()
             feature("wut", "waveform.path.ecg", "Activity and stuck work")
             Rule()
             feature("you-should-know", "lightbulb")

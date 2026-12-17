@@ -42,6 +42,7 @@ SUITES = {
         "node tests/test_mcp_broker_recovery.mjs",
         "node tests/test_cache_safe_prompts.mjs",
         "node tests/test_wut.mjs",
+        "npx --no-install jiti tests/test_aside.mjs",
         "node tests/test_fast_mode.mjs",
         "node --test tests/test_background_compaction.mjs",
         "npx --no-install jiti tests/test_codex_provider.mjs",

@@ -1,0 +1,191 @@
+// Aside: unit tests for the cache alignment and the message flow, with a fake provider.
+// Run with `npx jiti tests/test_aside.mjs`. The live check is tests/aside_acceptance.mjs.
+import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { alignWithMain, asidePrompt, createAside, ENTRY_TYPE, NOTE_OPEN, noteFor, progressSince, stripNotes } from "../lib/aside.ts";
+
+const mark = { type: "ephemeral" };
+const markers = (messages) => messages.flatMap((m, i) => (Array.isArray(m.content) ? m.content : []).flatMap((b, j) => (b.cache_control ? [[i, j]] : [])));
+
+// Anthropic-style: main's own messages and marker are kept; the question is added unmarked.
+{
+	const main = { model: "m", thinking: { type: "adaptive" }, tools: [{ name: "t" }], system: [{ type: "text", text: "S", cache_control: mark }], messages: [
+		{ role: "user", content: [{ type: "text", text: "do it" }] },
+		{ role: "assistant", content: [{ type: "thinking", thinking: "x" }, { type: "tool_use", id: "1" }] },
+		{ role: "user", content: [{ type: "tool_result", tool_use_id: "1", cache_control: mark }] },
+	] };
+	const fork = { model: "m", thinking: { type: "disabled" }, messages: [
+		{ role: "user", content: [{ type: "text", text: "do it" }] },
+		{ role: "assistant", content: [{ type: "thinking", thinking: "x" }, { type: "tool_use", id: "1" }] },
+		{ role: "user", content: [{ type: "tool_result", tool_use_id: "1" }] },
+		{ role: "user", content: [{ type: "text", text: "Q", cache_control: mark }] },
+	] };
+	const { payload, alignment } = alignWithMain(main, fork);
+	assert.deepEqual(payload.thinking, main.thinking, "main's settings are kept, so the cache key matches");
+	assert.equal(payload.tools, main.tools);
+	assert.equal(payload.messages.length, 4);
+	assert.deepEqual(markers(payload.messages), [[2, 0]], "only main's marker remains: the question writes nothing");
+	assert.deepEqual(alignment, { copiedMain: true, lead: 0, common: 3, mainLength: 3, forkLength: 4 });
+
+	// A provider that merges consecutive user turns puts the question in main's last message.
+	const merged = { ...fork, messages: [...fork.messages.slice(0, 2), { role: "user", content: [{ type: "tool_result", tool_use_id: "1" }, { type: "text", text: "Q", cache_control: mark }] }] };
+	const m2 = alignWithMain(main, merged).payload;
+	assert.equal(m2.messages.length, 3);
+	assert.deepEqual(m2.messages[2].content, [{ type: "tool_result", tool_use_id: "1", cache_control: mark }, { type: "text", text: "Q" }]);
+
+	// Main carries a leading message the side conversion does not make.
+	const led = { ...main, messages: [{ role: "user", content: [{ type: "text", text: "system as message" }] }, ...main.messages] };
+	const m3 = alignWithMain(led, fork);
+	assert.equal(m3.alignment.lead, 1);
+	assert.equal(m3.payload.messages[0].content[0].text, "system as message");
+	assert.deepEqual(markers(m3.payload.messages), [[3, 0]]);
+
+	// Main has moved on past the side request's prefix: its marker is copied to the shared end.
+	const ahead = { ...main, messages: [...main.messages.map((m) => ({ ...m, content: m.content.map(({ cache_control, ...b }) => b) })),
+		{ role: "assistant", content: [{ type: "text", text: "more" }] }, { role: "user", content: [{ type: "text", text: "next", cache_control: { type: "ephemeral", ttl: "1h" } }] }] };
+	const m4 = alignWithMain(ahead, fork).payload;
+	assert.deepEqual(markers(m4.messages), [[2, 0]]);
+	assert.deepEqual(m4.messages[2].content[0].cache_control, { type: "ephemeral", ttl: "1h" });
+
+	// No main payload (another model): one marker at the end of the shared prefix, none on the question.
+	const alone = alignWithMain(undefined, fork);
+	assert.equal(alone.alignment.copiedMain, false);
+	assert.deepEqual(markers(alone.payload.messages), [[2, 0]]);
+	assert.deepEqual(markers(alignWithMain({ ...main, model: "other" }, fork).payload.messages), [[2, 0]]);
+}
+
+// Responses-style: main's leading tool item and fields are kept, then the side input follows.
+{
+	const main = { model: "g", reasoning: { effort: "medium" }, input: [{ type: "additional_tools" }, { role: "developer", c: 1 }, { role: "user", c: 2 }, { type: "function_call_output", c: 3 }] };
+	const fork = { model: "g", tools: [{}], input: [{ role: "developer", c: 1 }, { role: "user", c: 2 }, { type: "function_call_output", c: 3 }, { role: "user", c: "Q" }] };
+	const { payload, alignment } = alignWithMain(main, fork);
+	assert.deepEqual(payload.input, [...main.input, { role: "user", c: "Q" }]);
+	assert.equal(payload.tools, undefined);
+	assert.deepEqual(payload.reasoning, main.reasoning);
+	assert.deepEqual(alignment, { copiedMain: true, lead: 1, common: 3, mainLength: 4, forkLength: 4 });
+}
+
+// Prompts and progress.
+assert.match(asidePrompt("hi", "steer"), /at your next step/);
+assert.match(asidePrompt("hi", "followUp"), /once the current work is finished/);
+assert.match(asidePrompt("hi", "steer"), /<message>\nhi\n<\/message>/);
+assert.equal(stripNotes(`hello\n\n${noteFor("ok")}`), "hello");
+assert.equal(progressSince([]), "");
+const progress = progressSince([
+	{ role: "assistant", content: [{ type: "text", text: "Building." }, { type: "toolCall", id: "a", name: "bash", arguments: { command: "make" } }, { type: "toolCall", id: "b", name: "read", arguments: {} }] },
+	{ role: "toolResult", toolCallId: "b", toolName: "read", isError: false, content: [{ type: "text", text: "file" }] },
+]);
+assert.match(progress, /You wrote: Building\./);
+assert.match(progress, /You called bash\(\{"command":"make"\}\)\. It is still running/);
+assert.match(progress, /You called read\(\{\}\)\n/);
+assert.match(progress, /read returned: file/);
+
+// The flow, with a fake Pi and provider.
+function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {}) {
+	const handlers = new Map();
+	const entries = [], usage = [], calls = [], observed = [];
+	let release;
+	const pi = {
+		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+		registerMarkdownTransformer() {}, registerEntryRenderer() {},
+		appendEntry: (type, data) => entries.push({ type, data }),
+		appendUsage: (u) => usage.push(u),
+		getThinkingLevel: () => "medium",
+	};
+	createAside((event) => observed.push(event))(pi);
+	const respond = (signal) => {
+		const answer = { role: "assistant", provider: "p", model: "m", stopReason: "stop", content: [{ type: "text", text: reply }],
+			usage: { input: 1, output: 1, cacheRead: 9, cacheWrite: 0, totalTokens: 11, cost: { total: 0 } } };
+		if (!delay) return Promise.resolve(answer);
+		return new Promise((resolve) => {
+			release = () => resolve(answer);
+			signal.addEventListener("abort", () => resolve({ ...answer, stopReason: "aborted", content: [] }));
+		});
+	};
+	const ctx = {
+		model: { provider: "p", id: "m", api },
+		sessionManager: { getSessionId: () => "s", getBranch: () => [], getLeafId: () => "leaf" },
+		modelRegistry: {
+			complete: (model, context, options) => { calls.push({ kind: "complete", context, options }); return respond(options.signal); },
+			streamSimple: (model, context, options) => { calls.push({ kind: "streamSimple", context, options }); return { result: () => respond(options.signal) }; },
+		},
+	};
+	const emit = async (event, payload) => {
+		let result;
+		for (const handler of handlers.get(event) ?? []) result = (await handler({ type: event, ...payload }, ctx)) ?? result;
+		return result;
+	};
+	return { emit, entries, usage, calls, observed, release: () => release?.() };
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const user = (text) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
+
+{
+	const h = harness();
+	await h.emit("context_with_system", { messages: [{ role: "system", content: "S", timestamp: 0 }, user("build it")] });
+	await h.emit("message_end", { message: { role: "assistant", content: [{ type: "toolCall", id: "1", name: "bash", arguments: { command: "make" } }], stopReason: "toolUse" } });
+	for (const [source, lane, text] of [["interactive", undefined, "idle"], ["extension", "steer", "from an extension"], ["interactive", "steer", "/compact"], ["interactive", "steer", "!ls"]]) {
+		assert.deepEqual(await h.emit("input", { source, streamingBehavior: lane, text }), { action: "continue" });
+	}
+	assert.equal(h.calls.length, 0, "only a person's own message typed mid-run gets a reply");
+	assert.deepEqual(await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "how's it going?" }), { action: "continue" });
+	await tick(); await tick();
+	assert.equal(h.calls.length, 1);
+	const [call] = h.calls;
+	assert.equal(call.kind, "complete");
+	assert.equal(call.options.disableContinuation, true);
+	assert.equal(call.context.messages.length, 3, "the latest main request, then the question");
+	const question = call.context.messages[2].content[0].text;
+	assert.match(question, /You called bash\(\{"command":"make"\}\)\. It is still running/);
+	assert.match(question, /<message>\nhow's it going\?\n<\/message>/);
+	assert.deepEqual(h.entries.map((e) => e.type), ["side-call", ENTRY_TYPE]);
+	assert.equal(h.entries[1].data.reply, "On it.");
+	assert.equal(h.usage[0].kind, "aside_reply");
+	const delivered = await h.emit("message_end", { message: user("how's it going?") });
+	assert.equal(delivered.message.content.length, 2);
+	assert.ok(delivered.message.content[1].text.startsWith(NOTE_OPEN));
+	assert.match(delivered.message.content[1].text, /"On it\."/);
+	assert.equal(await h.emit("message_end", { message: user("how's it going?") }), undefined, "the note goes with the message once");
+}
+
+{
+	// Delivered before the reply is ready: the request is cancelled and nothing is shown or noted.
+	const h = harness({ delay: 1 });
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "also add tests" });
+	await tick();
+	assert.match(h.calls[0].context.messages.at(-1).content[0].text, /once the current work is finished/);
+	assert.equal(await h.emit("message_end", { message: user("also add tests") }), undefined);
+	h.release();
+	await tick(); await tick();
+	assert.deepEqual(h.entries.filter((e) => e.type === ENTRY_TYPE), []);
+	assert.deepEqual(h.observed.map((e) => e.type), ["started", "cancelled"]);
+}
+
+{
+	// Claude Code builds its own request: it reads the parent's cached prefix, at main's thinking level.
+	const h = harness({ api: "claude-code-stream-json" });
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "status?" });
+	await tick();
+	assert.equal(h.calls[0].kind, "streamSimple");
+	assert.equal(h.calls[0].options.cacheReadPrefix, true);
+	assert.equal(h.calls[0].options.reasoning, "medium");
+}
+
+{
+	// The run ends with the message never delivered (for example after Escape): nothing is kept.
+	const h = harness({ delay: 1 });
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "wait" });
+	await tick();
+	await h.emit("agent_settled", {});
+	h.release();
+	await tick(); await tick();
+	assert.deepEqual(h.observed.map((e) => e.type), ["started", "cancelled"]);
+}
+
+// Pi's input event stops at the first extension that handles a message, and queue-steer handles
+// every message typed mid-run, so the aside wrapper must load first.
+const wrappers = readdirSync(fileURLToPath(new URL("../extensions", import.meta.url))).filter((f) => f.endsWith(".ts")).sort();
+assert.ok(wrappers.indexOf("aside.ts") < wrappers.indexOf("queue-steer.ts"), "aside loads before queue-steer");
+
+console.log("aside tests passed");

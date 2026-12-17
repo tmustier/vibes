@@ -95,6 +95,7 @@ Run `/onboard` again whenever you want your setup to catch up with the shared on
 - **Control + P** switches models: GPT-6.1 Sol for precision, Opus for writing and design taste, Fable for creative exploration.
 - **⇧Tab** toggles deeper thinking.
 - **Subagents** take work off Pi's hands: ask for a worker to build something alongside you, or the oracle for a second opinion. They run in the background, and Pi picks up each result when it's ready.
+- **Messages you send while Pi works get a reply at once.** Ask how it is going, or add a request, and a one- or two-sentence answer appears straight away without interrupting the work; the agent sees your message and that answer at its next step and does what you asked. It reuses the conversation's prompt cache and writes nothing to it. Turn it off with the `aside` feature.
 - **`/wut`** tells you in plain language what Pi has been doing, without interrupting it. Its watchdog nudges an agent that keeps going in circles, and stops a tool call that has blocked the agent for 10 minutes and looks hung, such as a wait that can never finish. `/wut auto off` turns the watchdog off.
 - **`/fast`** toggles faster OpenAI responses. **`/fast ultrafast`** requests Ultrafast on Astra or GPT-6.1 Sol for eligible accounts; compaction summaries run at Fast by default, **`/fast compaction ultrafast`** makes them Ultrafast; **`/fast status`** shows the selected tiers. See [fast mode](docs/fast-mode.md) for access and usage costs.
 - Large direct Claude requests use gzip to reduce upload size. It works with or without `pi-oauth` and does not reduce token usage. See [Anthropic request gzip](packages/pi-anthropic-gzip/README.md) for scope and the `anthropic-gzip` opt-out.
@@ -112,7 +113,7 @@ Emails always need your approval: Superhuman sends ask you first and wait 60 sec
 
 ## Customising
 
-Vibes is a Pi distro manager and the default source for the starter set of extensions: MCP connectors, web access, UI Harness (your logged-in Chrome and native Mac apps), the session HUD, queue steering, fast mode, contextimate, traceline, realtime voice, whimsical messages, repo-aware instructions, background subagents (pi-subagents), `/wut`, `/paste`, `/code`, `/usage`, `/open`, image generation, local speech-to-text, desktop notifications when Pi finishes, and a guard that stops git and pagers from hanging Pi. Each extension is exposed under a stable name in `extensions/`.
+Vibes is a Pi distro manager and the default source for the starter set of extensions: MCP connectors, web access, UI Harness (your logged-in Chrome and native Mac apps), the session HUD, queue steering, replies to messages sent mid-run, fast mode, contextimate, traceline, realtime voice, whimsical messages, repo-aware instructions, background subagents (pi-subagents), `/wut`, `/paste`, `/code`, `/usage`, `/open`, image generation, local speech-to-text, desktop notifications when Pi finishes, and a guard that stops git and pagers from hanging Pi. Each extension is exposed under a stable name in `extensions/`.
 
 - **Agent instructions**: edit your own `~/.pi/agent/AGENTS.md` in the Mac app under **Agents → Main agent**. To change the shared starting point, see [how to review the shared template](docs/agents-review.md).
 - **Choose Vibes features** in one personal file, `~/.pi/agent/vibes.json`:

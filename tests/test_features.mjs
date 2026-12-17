@@ -35,6 +35,7 @@ try {
 	assert.match(cli(), /park: on \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);
 	assert.match(cli(), /claude-code: on \(default\)/);
+	assert.match(cli(), /aside: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false, "codex-provider": false } }));
 	assert.match(cli(), /codex-provider: off \(personal\)/);
 	assert.match(cli(), /composer-predictions: off \(personal\)/);

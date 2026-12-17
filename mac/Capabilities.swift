@@ -84,6 +84,9 @@ struct LocalTools: Equatable {
             return Capability(prompt: "/compact   ⌥ Return", example: "Pi finishes the run, compacts the chat, then delivers the next follow-up.",
                 instructions: "Pi already lets you steer with Return and send a follow-up with Option + Return. This adds two editable lists. You can also queue prompts, skills, /compact and /reload. Other extension commands can block the queue.",
                 keys: [("⌥ ↑ / ↓", "Select a message and edit it"), ("⌥ T", "Move it between lists"), ("⌥ X", "Mark it for removal"), ("Return / Esc", "Save or cancel edits")])
+        case "aside":
+            return Capability(prompt: "How’s it going? Also make the button green.", example: "The tests are still running. I’ll make the button green at my next step.",
+                instructions: "Send a message while Pi is working, with Return or Option + Return. The answer appears at once and Pi carries on. It uses one extra model request per message and reads the conversation’s prompt cache.")
         case "you-should-know":
             return Capability(prompt: "The two reports use different dates.", example: "Open the note to see the source lines. Ask Pi to check the dates or dismiss the note.",
                 instructions: "Use /ysk to open the first note. Pick Explain for more context or Ask agent to send the evidence to Pi. Run /ysk status to check how often it has looked.", command: "/ysk")
