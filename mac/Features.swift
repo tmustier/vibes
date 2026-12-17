@@ -7,14 +7,12 @@ extension Feature {
         case "amp-orbs": ("Amp orbs", "Send a task to a cloud agent with Amp. Follow its progress and steer it from Pi.")
         case "anthropic-gzip": ("Claude compression", "Compress large requests sent directly to Anthropic.")
         case "background-compaction": ("Background compaction", "Prepare a summary while Pi keeps working. This can use extra quota if the session ends before Pi needs it.")
-        case "browser": ("Browser", "Give Pi its own browser profile, separate from your signed-in Chrome tabs.")
         case "cachemire": ("Cachemire", "Inspect prompt caching with /cache.")
         case "claude-artifacts": ("Claude artifacts", "Turn a brief into a slide deck, interactive page or dashboard you can share on claude.ai.")
         case "claude-code": ("Claude Code", "Use your Claude subscription. Sign in with claude auth login.")
         case "code-actions": ("Reuse code and paths", "Find a command, path or code block in recent replies. Copy it or put it back in the editor.")
         case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /codex-provider usage.")
         case "composer-predictions": ("Composer predictions", "Suggest a follow-up with one extra model request. Press Tab to insert it.")
-        case "computer-use": ("Computer Use", "Control Mac apps through ChatGPT for Work.")
         case "contextimate": ("Context usage", "See what fills the context window at startup.")
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")
         case "fast-mode": ("Fast mode", "Control response speed with /fast. Usage costs can change.")
@@ -28,8 +26,6 @@ extension Feature {
         case "open": ("Open a file or folder", "Open the last file Pi worked on, or give /open a file or folder path.")
         case "papercut": ("Papercuts", "Record small workflow problems locally by default.")
         case "park": ("Park sessions", "Free memory while keeping the transcript on screen. Use /park to pause and press any key to resume.")
-        case "pi-computer-use": ("Pi Computer Use", "Try the native helper for background desktop control.")
-        case "pi-computer-use-mcp": ("Pi Computer Use for Claude", "Experimental. Also turn on Pi Computer Use.")
         case "queue-steer": ("Message queues", "Edit queued messages in place. Queue /compact or /reload to run when Pi finishes.")
         case "radius-api": ("Radius", "Work with Radius tools and organisation settings.")
         case "raw-paste": ("Edit a large paste", "Keep the next paste visible and editable instead of collapsing it into a marker.")
@@ -38,7 +34,6 @@ extension Feature {
         case "send-approval": ("Send approval", "Ask before sending through Superhuman and Front.")
         case "session-hud": ("Session HUD", "Put the model in the input border and condense the footer.")
         case "subagents": ("Subagents", "Let Pi give a task to a background worker or ask another model for a second opinion.")
-        case "surf": ("Surf", "Work in Chrome through the Surf extension.")
         case "tips": ("Setup tips", "Show migration advice for older Pi setups.")
         case "tmux": ("tmux", "Teach Pi to run programs in terminal sessions it can revisit. This skill does not install or remove tmux.")
         case "traceline": ("Traceline", "Condense each tool call to a single line. Control + T expands it.")
@@ -66,7 +61,7 @@ extension Page {
         case .models: [("Providers and speed", ["claude-code", "codex-provider", "fast-mode", "anthropic-gzip"])]
         case .system: [(rawValue, ["park", "background-compaction", "mcp-broker", "notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"])]
         case .capabilities: [
-            ("Browser and desktop", ["ui-harness", "browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"]),
+            ("Browser and desktop", ["ui-harness"]),
             ("Voice", ["voice", "realtime-voice"]),
             ("Research and creation", ["web-access", "imagegen", "claude-artifacts"])
         ]
@@ -159,7 +154,7 @@ extension Feature {
 extension Setup {
     func guide(for item: Feature) -> Capability? {
         guard item.hasGuide else { return nil }
-        return tools?.details(item.id, piComputerEnabled: feature("pi-computer-use")?.enabled == true)
+        return tools?.details(item.id)
     }
 
     func browserSections(on page: Page, query: String) -> [BrowserSection] {
@@ -206,7 +201,7 @@ struct Features: View {
         let query = index ? $browser.featureQuery : $search
         let sections = setup.browserSections(on: page, query: query.wrappedValue)
         let preferred = page == .capabilities ? sections.flatMap(\.rows).first {
-            $0.feature?.enabled == true && ["ui-harness", "pi-computer-use", "computer-use"].contains($0.id)
+            $0.feature?.enabled == true && $0.id == "ui-harness"
         }?.id : nil
         BrowserPage(page: page, sections: sections, query: query,
                     list: $list, preferred: preferred,

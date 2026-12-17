@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     assert "cache" not in default and "pace" not in default
     assert not {"goal", "create-goal", "readfiles"} & default
     assert {"code", "paste", "usage"} <= default, "other pi-extensions modules remain bundled"
-    config.write_text(json.dumps({"features": {"continue-shortcut": True, "files-widget": True}}))
+    config.write_text(json.dumps({"features": {"continue-shortcut": True, "files-widget": True, "browser": True, "surf": True,
+                                              "computer-use": True, "pi-computer-use": True, "pi-computer-use-mcp": True}}))
     assert commands(agent, project) == default, "retired opt-ins are inert, not startup errors"
     config.write_text(json.dumps({"features": {"goal": True}}))
     assert commands(agent, project) == default | {"goal", "create-goal"}, "goal opt-in loads its extension and prompt"
@@ -72,14 +73,15 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     config.write_text(json.dumps({"features": {"claude-artifacts": False}}))
     assert not {"skill:artifact-design", "skill:artifact-capabilities"} & commands(agent, project), "the feature opt-out also removes its skills"
     config.unlink()
-    assert {"predictions", "skill:amp-orbs", "skill:surf", "open", "ysk", "claude-code-status"} <= default
+    assert {"predictions", "skill:amp-orbs", "skill:tmux", "open", "ysk", "claude-code-status"} <= default
+    assert not {"skill:surf", "computer-use-status", "browser-status"} & default, "the tools UI Harness replaced are gone"
     settings.write_text(json.dumps({"packages": [str(ROOT), str(ROOT / "node_modules/pi-you-should-know")]}))
     assert "ysk" in commands(agent, project), "a separately installed copy must not register /ysk twice"
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False, "codex-provider": False}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "tmux": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False, "codex-provider": False}}))
     opted = commands(agent, project)
     assert not {"persistent", "codex-provider", "predictions"} & opted
-    assert "cache" in opted and "pace" not in opted and "skill:surf" not in opted, "Vibes must not bypass the Meantime experimental flag"
+    assert "cache" in opted and "pace" not in opted and "skill:tmux" not in opted, "Vibes must not bypass the Meantime experimental flag"
     assert "open" not in opted and "ysk" not in opted, "named opt-outs also disable Vibes-owned extensions"
     assert "claude-code-status" not in opted, "personal opt-out disables the Claude Code provider"
     config.write_text(json.dumps({"features": {"typo": True}}))
@@ -89,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
         assert "Unknown Vibes feature 'typo'" in str(error)
     else:
         raise AssertionError("Pi accepted an unknown feature")
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "surf": False, "goal": True}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "tmux": False, "goal": True}}))
     native_config = agent / "pi-meantime.json"
     native_config.write_text(json.dumps({"enabled": True}))
     activated = commands(agent, project)
@@ -105,17 +107,17 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
 
     # Actual scratch personal migration, then Pi loads the same installed Vibes copy.
     config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True}}))
-    settings.write_text(json.dumps({"packages": [{"source": str(ROOT), "extensions": ["!extensions/surf.ts"]}]}))
+    settings.write_text(json.dumps({"packages": [{"source": str(ROOT), "extensions": ["!extensions/tmux.ts"]}]}))
     before = commands(agent, project)
     env = {**os.environ, "PI_CODING_AGENT_DIR": str(agent)}
     result = subprocess.run(["bash", str(ROOT / "scripts/vibes"), "features", "migrate", "--source", str(ROOT), "--apply"],
                             env=env, text=True, capture_output=True, check=True)
     assert "Applied. Backups:" in result.stdout
-    assert json.loads(config.read_text())["features"]["surf"] is False
+    assert json.loads(config.read_text())["features"]["tmux"] is False
     assert json.loads(settings.read_text())["packages"] == [{"source": str(ROOT)}]
     after = commands(agent, project)
     assert before == after, "migration must preserve actual Pi command/resource selection"
-    assert {"cache", "pace"} <= after and "skill:surf" not in after
+    assert {"cache", "pace"} <= after and "skill:tmux" not in after
     native_config.unlink()
     # A previous separate selected copy keeps ownership. Meantime selection alone was inert.
     observers = {"source": str(ROOT / "node_modules/pine-of-glass"),
@@ -125,7 +127,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     assert "cache" in previous and "pace" not in previous, "separate copy retains its own default-off Meantime gate"
     # Explicit reviewed migration: keep old inert Meantime choice; remove only redundant observers.
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
-    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": False, "surf": False}}))
+    config.write_text(json.dumps({"features": {"cachemire": True, "meantime": False, "tmux": False}}))
     reviewed = commands(agent, project)
     assert previous == reviewed, "reviewed separate-resource migration preserves actual command selection"
     print(f"ok: real Pi defaults ({len(default)} commands), opt-ins, native precedence, scratch migration ({len(after)} commands), reviewed observer migration")

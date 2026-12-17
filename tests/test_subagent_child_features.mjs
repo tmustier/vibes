@@ -15,7 +15,7 @@ const project = mkdtempSync(join(tmpdir(), "vibes-child-features-project-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 // Every wrapper on, so the child's choice is the only difference between the two loads.
 writeFileSync(join(agentDir, "vibes.json"), JSON.stringify({ features: Object.fromEntries(
-	Object.keys(featureDefaults).map((name) => [name, !["ui-harness", "pi-computer-use", "pi-computer-use-mcp"].includes(name)]),
+	Object.keys(featureDefaults).map((name) => [name, name !== "ui-harness"]),
 ) }));
 const wrappers = readdirSync(extensions).filter((file) => file.endsWith(".ts")).map((file) => join(extensions, file));
 const factories = [];

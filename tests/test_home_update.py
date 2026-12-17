@@ -96,16 +96,17 @@ esac
             'import { readdirSync, writeFileSync } from "node:fs";\n'
             'writeFileSync(process.argv[4] + "/sync-proof", "ok");\n'
             'writeFileSync(process.argv[4] + "/previous-templates", readdirSync(process.argv[2]).sort().join("\\n"));\n')
-        # The real script needs Surf installed; this one records that it ran and leaves a note.
-        (seed / "scripts/surf-runtime.mjs").write_text(
+        # The real script removes what Vibes installed for retired tools; this one records that it ran and leaves a note.
+        (seed / "scripts/retired-tools.mjs").write_text(
             'import { appendFileSync } from "node:fs";\n'
-            'appendFileSync(process.env.PI_CODING_AGENT_DIR + "/vibes-update-notes", "Surf was updated.\\n");\n')
+            'appendFileSync(process.env.TEST_TRACE, ["retired-tools", ...process.argv.slice(2)].join(" ") + "\\n");\n'
+            'appendFileSync(process.env.PI_CODING_AGENT_DIR + "/vibes-update-notes", "Retired tools were removed.\\n");\n')
         # The real script may install Claude Code; this one records that it ran.
         (seed / "scripts/ensure-claude-code.mjs").write_text(
             'import { writeFileSync } from "node:fs";\n'
             'writeFileSync(process.env.PI_CODING_AGENT_DIR + "/claude-code-proof", "ok");\n')
         # Record helper calls without installing CLIs, building apps or sharing skills on this Mac.
-        for helper in ("ensure-amp", "ui-harness-helper", "pi-computer-use-helper", "agent-skills"):
+        for helper in ("ensure-amp", "ui-harness-helper", "agent-skills"):
             (seed / f"scripts/{helper}.mjs").write_text(
                 'import { appendFileSync } from "node:fs";\n'
                 f'appendFileSync(process.env.TEST_TRACE, ["{helper}", ...process.argv.slice(2)].join(" ") + "\\n");\n')
@@ -147,7 +148,7 @@ esac
         # The templates from before the update, so a voice delegation model the user chose stays theirs.
         self.assertIn("pi-live-voice.template.json", (self.agent / "previous-templates").read_text().splitlines())
         names = [step["name"] for step in status["steps"]]
-        self.assertLess(names.index("packages"), names.index("surf"))
+        self.assertLess(names.index("packages"), names.index("retired-tools"))
         self.assertLess(names.index("packages"), names.index("claude-code"))
         self.assertEqual((self.agent / "claude-code-proof").read_text(), "ok")
         # Only the model registry is refreshed, from HOME rather than the checkout, once Pi is pinned.
@@ -160,7 +161,7 @@ esac
         trace = (self.root / "trace").read_text().splitlines()
         self.assertIn("terminal-browser --version", trace)
         self.assertEqual([line for line in trace if line.startswith("brew")], ["brew list --cask terminal-browser"])
-        self.assertEqual(status["notes"], ["Surf was updated."])
+        self.assertEqual(status["notes"], ["Retired tools were removed."])
         self.assertFalse((self.agent / "vibes-update-notes").exists())
         self.assertEqual(self.git(self.repo, "status", "--porcelain"), "")
         cli = subprocess.run(["bash", str(self.repo / "scripts/home-vibes"), "status"],
@@ -178,13 +179,13 @@ esac
         self.assertEqual(self.update().returncode, 0)
         self.assertEqual(config.read_text(), choices)
         names = [step["name"] for step in self.status()["steps"]]
-        for name in ("amp", "ui-harness", "pi-computer-use", "agent-skills"):
+        for name in ("amp", "ui-harness", "agent-skills", "retired-tools"):
             self.assertLess(names.index("packages"), names.index(name))
             self.assertLess(names.index(name), names.index("startup"))
         self.assertLess(names.index("pi"), names.index("agent-skills"))
         self.assertLess(names.index("ui-harness"), names.index("agent-skills"))
         trace = (self.root / "trace").read_text().splitlines()
-        for call in ("ensure-amp", "ui-harness-helper install", "pi-computer-use-helper install", "agent-skills sync"):
+        for call in ("ensure-amp", "ui-harness-helper install", "agent-skills sync", "retired-tools remove"):
             self.assertEqual(trace.count(call), 1)
         jobs = self.home / "Library/LaunchAgents"
         self.assertEqual([job.name for job in jobs.iterdir()], ["ai.personal.pi-update.plist"])

@@ -22,8 +22,8 @@ for (const [era, settings] of [
 // The current template and its opt-outs.
 for (const [form, settings] of [
 	["plain source", { packages: ["git:github.com/tmustier/vibes"] }],
-	["exclusions", vibes({ extensions: ["!extensions/surf.ts"], prompts: ["!prompts/papercuts-review.md"] })],
-	["force include and exclude", vibes({ extensions: ["+extensions/surf.ts", "-extensions/tmux.ts"] })],
+	["exclusions", vibes({ extensions: ["!extensions/open.ts"], prompts: ["!prompts/papercuts-review.md"] })],
+	["force include and exclude", vibes({ extensions: ["+extensions/open.ts", "-extensions/tmux.ts"] })],
 	["everything off", vibes({ skills: [] })],
 	["another package's list", { packages: [{ source: "git:github.com/tmustier/vibes-extra", skills: ["a"] }, "git:github.com/tmustier/vibes"] }],
 	["no packages", {}],

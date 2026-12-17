@@ -9,7 +9,7 @@ trap 'rm -rf "$PI_CODING_AGENT_DIR"' EXIT
 for repo in tmustier/vibes tmustier/pi-extensions; do mkdir -p "$PI_CODING_AGENT_DIR/git/github.com/$repo"; done
 cat >"$PI_CODING_AGENT_DIR/settings.json" <<'JSON'
 {"packages": [
-	{"source": "git:github.com/tmustier/vibes@release/test", "extensions": ["!extensions/surf.ts"]},
+	{"source": "git:github.com/tmustier/vibes@release/test", "extensions": ["!extensions/tips.ts"]},
 	"ssh://git@github.com/anthropics/skills",
 	{"source": "git:github.com/typesafe-ai/skills", "skills": ["skills/typesafe-ai/SKILL.md"]},
 	"git:github.com/tmustier/pi-extensions"

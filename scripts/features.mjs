@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { featureDefaults, isFeature, isFeatureEnabled, isReplacedByUiHarness, readFeatureConfig } from "../lib/features.ts";
+import { featureDefaults, isFeature, isFeatureEnabled, readFeatureConfig } from "../lib/features.ts";
 
 const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi", "agent");
 const configPath = join(agentDir, "vibes.json");
@@ -16,9 +16,7 @@ try {
 	if (!command) {
 		console.log(`${configPath} (Pi filters and separate copies still apply)`);
 		for (const name of Object.keys(featureDefaults).sort()) {
-			const source = Object.hasOwn(choices, name)
-				? "personal"
-				: isReplacedByUiHarness(name, choices) ? "replaced by ui-harness" : "default";
+			const source = Object.hasOwn(choices, name) ? "personal" : "default";
 			console.log(`${name}: ${isFeatureEnabled(name, choices) ? "on" : "off"} (${source})`);
 		}
 		process.exit(0);

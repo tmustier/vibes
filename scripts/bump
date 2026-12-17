@@ -1,9 +1,9 @@
 #!/bin/bash
-# Move Pi and bundled registry packages to latest; preserve reviewed Git refs and rolling defaults.
+# Move Pi and bundled registry packages to latest; preserve reviewed Git refs and the rolling default.
 #
 # Maintainer workflow: run this, use the result on your own laptop
 # (`pi install <this checkout>` or the branch), then open a PR. CI checks that Pi starts;
-# after merge, laptops install these versions on `vibes update`, except the two owned rolling defaults.
+# after merge, Macs install these versions on `vibes update`, except the owned rolling default (Session HUD).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

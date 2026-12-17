@@ -54,7 +54,7 @@ def run_case(case, evidence):
             "fixturePersonalSetting": "keep",
         }
         (agent / "settings.json").write_text(json.dumps(settings, indent=2))
-        (agent / "vibes.json").write_text('{"features":{"surf":false}}\n')
+        (agent / "vibes.json").write_text('{"features":{"tips":false}}\n')
         bindir = home / ".local/bin"
         bindir.mkdir(parents=True)
         # Real checking/inventory; deliberately no machine upgrades or remote reports in a fixture.
@@ -92,7 +92,7 @@ esac
             assert (home / "migration-done").read_text().strip() == "MIGRATION_DONE", screen[-4000:]
             changed = json.loads((agent / "settings.json").read_text())
             assert changed["fixturePersonalSetting"] == "keep"
-            assert json.loads((agent / "vibes.json").read_text()) == {"features": {"surf": False}}
+            assert json.loads((agent / "vibes.json").read_text()) == {"features": {"tips": False}}
             assert hashlib.sha256(duplicate.read_bytes()).hexdigest() == original, "source edits must remain recoverable"
             assert any(p.get("source") == str(kit) for p in changed["packages"] if isinstance(p, dict)), "mixed package retained"
             kit_entry = next(p for p in changed["packages"] if isinstance(p, dict) and p.get("source") == str(kit))

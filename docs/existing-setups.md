@@ -16,7 +16,7 @@ If a personal starter kit and Vibes both provide `ask-granola`, migrate the dupl
 Use `~/.pi/agent/vibes.json` for ordinary Vibes feature choices:
 
 ```json
-{ "features": { "surf": false, "cachemire": true, "meantime": true } }
+{ "features": { "whimsical": false, "cachemire": true, "meantime": true } }
 ```
 
 Names match `extensions/<name>.ts`; `vibes features` lists choices and defaults. Cachemire and Meantime default off. Amp orbs, Pi Codex Provider and [skill sharing](other-agents.md) default on. Vibes controls loading, not extension-specific flags: Meantime also needs `"enabled": true` in `~/.pi/agent/pi-meantime.json` (project config can override it). Opt-ins use the installed Vibes copy.
@@ -28,7 +28,7 @@ For an existing personal setup:
 3. Review the preview. Close Pi, then rerun the same command with `--apply`. It backs up both files under `~/.pi/agent/vibes-feature-backup-<time>/` and writes feature choices before removing the corresponding native filters. Existing feature choices are preserved; a conflicting `true` stops migration without writing. To restore, copy both backups back; if `vibes.json.absent` is present, remove the newly created `vibes.json` instead.
 4. Review retained filters separately: globs, positive lists, `[]`, unknown paths and non-extension filters are unchanged. Native Pi exclusions still win over feature choices, including in projects.
 5. Keep unrelated extras and deliberate forks. Matching separate copies still take precedence; compare them before removing redundant selections.
-6. Add any desired opt-ins to `vibes.json`, then restart Pi and follow [checking your work](#checking-your-work). `/cache` and `/pace` should appear only when enabled, and Surf's skill should disappear when `surf` is false.
+6. Add any desired opt-ins to `vibes.json`, then restart Pi and follow [checking your work](#checking-your-work). `/cache` and `/pace` should appear only when enabled, and a feature set to false should no longer load.
 
 ### Previously selected Cachemire/Meantime package resources
 
@@ -98,34 +98,20 @@ An older curl installation reported "terminal-browser cannot control this termin
 
 Run `terminal-browser --version` to initialise the upstream skill in `~/.agents/skills/terminal-browser`, then `/reload`. Do not copy a second skill into Pi's skills folder. If the user previously declined upstream skill installation, preserve that choice; `terminal-browser setup` lets them change it. Check `terminal-browser open https://example.com --split right`, `terminal-browser ls` and `terminal-browser action -- snapshot`. Use `ls --all` and `action --browser <key> -- snapshot` when checking a browser in another terminal tab. Quit a disposable test pane with Ctrl+Q; keep the user's other browsers open.
 
-## Surf commands are unknown or Surf is missing
+## Vibes removed the browser, Surf and Computer Use tools
 
-`Unknown tool: session.ensure`, an unknown `doctor`, or `js "return …"` failing with `Unexpected token 'return'` can mean the shell CLI, Chrome native host and unpacked extension are older than Vibes' Surf skill. Thomas's laptop had a global 2.9.0 runtime while Vibes loaded 2.25.0. Installing Vibes supplies the Pi resources (including upstream's Pi tools), not a global CLI or Chrome registration.
+On 17 December 2026 Vibes removed the `browser`, `surf`, `computer-use`, `pi-computer-use` and `pi-computer-use-mcp` features: the persistent `browser` tool (`/browser-import`, `/browser-status`, `/browser-reset`), Surf's Pi tools and its `surf` and `deep-x-research` skills, Codex Computer Use (`/computer-use-status`), pi-computer-use, and `vibes surf-setup`. UI Harness (`ui-harness`, on by default) is the only browser and desktop tool: Pi has its `ui_harness` MCP tools through codemode, Claude Code gets it as `vibes-computer-use` once built, and the `ui-harness` skill is shared in `~/.agents/skills`. Old choices for the removed names in `vibes.json` are accepted and ignored; `"ui-harness": false` now means no browser or desktop tools at all. Leftover native exclusions such as `!extensions/surf.ts` are harmless.
 
-`vibes update` and actual hotfix installs now upgrade existing global npm Surf copies found on PATH or in the registered host wrapper to the exact `package.json` pin, in their original prefixes. The extension's `dist/` files update in place. The stock native host is re-registered with the active CLI's host and current Node explicitly, rather than upstream's preference for another npm global root or Homebrew Node. Existing extension IDs and manifest fields survive; changed registration files get adjacent `.vibes-backup-<time>` copies. Failures are recorded as the `surf` update step. Nightly handover uses the new script immediately; a hotfix applied by an older script gains this step on its next nightly update.
-
-Surf 2.26 adds a manifest key, so Chrome assigns the same extension ID (`oaclimdkkglbnpekeignmjenkodkaaka`) to every unpacked install after reload. Vibes authorizes that ID in each existing managed browser's native-host manifest, preserving old IDs and other fields with backups. `vibes check` detects missing authorization even when the versions and wrapper already match. Registration uses the upstream native-host helpers without linking another copy of the agent skill.
-
-**Chrome keeps the old extension until Surf is reloaded.** Until then Surf keeps working on its old code; after Chrome next restarts, every command fails with `extension_identity_missing`, and restarting again does not help (tested on a real Chrome on 3 Nov 2026). Clicking Reload on Surf at `chrome://extensions` fixes it. Vibes' Surf wrapper adds that instruction to any tool result reporting `extension_identity_missing` or `Unknown tool: session.…`, so Pi reloads the extension itself with Computer Use and asks the user only if it cannot reach Chrome. The update note says the same. Vibes does not edit Chrome profile preferences or restart Chrome, and a disk version does not prove what Chrome has loaded. `vibes check` fails on installed-version or host-registration mismatches while still reporting Pi startup problems; a missing runtime or unfinished browser setup is reported with setup instructions, not a Pi startup failure.
-
-For a fresh installation, run `vibes surf-setup`, load the printed path unpacked in Chrome following the pinned package's `node_modules/surf-cli/README.md`, then run `vibes surf-setup <extension-id>` with the ID Chrome shows. Ensure `~/.local/bin` is on PATH. Fresh installs use `~/.local` for a stable extension path across Node upgrades (# agent-default (not a user rule): 2026-11-03). An update never installs an absent runtime. Until setup finishes, use the separate `browser` tool or the project's browser tests for visual verification; neither needs Surf's socket. Do not import cookies without approval.
-
-Set `features.surf` to `false` in `vibes.json` to leave the runtime alone as well as disable its resources. Native Pi filters still control resource loading only; if keeping a deliberately maintained Surf fork, also set this feature false before automatic updates. Custom command wrappers, source/package-manager installs, remote/socket overrides and customised host wrappers are reported for manual review rather than overwritten. Preserve their settings and deliberate forks; do not clear overrides just to make the check pass. Vibes' automatic registration supports native macOS/Linux browsers, not Windows/WSL.
-
-After the upgrade, check on the laptop:
-
-1. `type -a surf`, `surf --version`, and `vibes check`: CLI/host/extension files must match the pin. Inspect the native manifest and wrapper: the allowed extension ID must match Chrome, and the Node and host paths must exist. In `chrome://extensions`, check **both version and unpacked path**, then click Reload on Surf.
-2. Run `surf doctor` and `surf tab.list`. Doctor diagnoses paths/socket connectivity; it does not prove browser command compatibility.
-3. Create a uniquely named owned session with `surf session.ensure <unique-name> <local-test-page-url>`; inspect `surf session.info <unique-name> --refresh`. Switch Chrome focus to an unrelated tab, then use `surf --session <unique-name> js "return document.title"`. It must read the test page without touching that unrelated tab. If session creation fails, stop; never drop targeting flags as a workaround.
-4. In that session, run the visual-verify context scan, `surf --session <unique-name> console`, and type `test.123@example.com` into a disposable input with `type ... --into <selector>`; read back the exact value. Use `console`, not `devtools.console`.
-5. Capture a viewport and a selector screenshot of a small known element, inspect both and compare their dimensions. A pin match is not proof that cropping works. Close only the owned session with `surf session.close <unique-name>`. For an explicitly owned window, use the positional `surf window.close <window-id>`, not `--window-id` alone. Confirm the unrelated tab/window remains unchanged.
-6. Repeat `vibes update`: no redundant npm Surf installation or registration should occur. A Node-path change should repair registration and add another update note. Confirm `vibes status` and a fresh Pi session show the update result; run the same browser smoke checks after future Surf bumps.
-
-Surf 2.25.0 explicitly accepts a function body with `return` for `js`; keep the visual-verify example. These checks do not establish that every other reported browser defect is fixed by the version upgrade.
-
-## Local `pi-browser` conflicts with Vibes' `browser` tool
-
-A locally installed `~/.pi/agent/extensions/pi-browser/` registers the same `browser` tool and `/browser-import`, `/browser-status`, and `/browser-reset` commands. Compare its source with Vibes' `packages/pi-browser/` first. If it is the same implementation, move the local extension directory to the Trash; leave `~/.pi/agent/browser/chrome-profile` untouched so its imported cookies remain available. If it has unique edits, back them up and migrate to Vibes anyway; keep the local variant, with `extensions/browser.ts` excluded, only if the user has explicitly chosen to maintain it.
+- **UI Harness isn't built**: `vibes update`, or the first interactive Pi session, builds it. If `ui_harness` tools are missing, run `node scripts/ui-harness-helper.mjs install` in the Vibes folder to see why. It needs Go (installed with Homebrew when missing; otherwise `brew install go`) and Apple's Command Line Tools (`xcode-select --install`). Then `/reload`.
+- **Permissions**: run `/ui-harness-setup`. Turn on Accessibility and Screen & System Audio Recording for the terminal app you run Pi in; UI Harness uses its access. For Pi without a terminal (scheduled or remote runs), add `UI Harness Mac Tools.app` to both lists instead. Codex Computer Use's grants were for the ChatGPT app and do not carry over. For Chrome, tick "Allow remote debugging" at `chrome://inspect/#remote-debugging` and click Allow when Chrome first asks.
+- **What `vibes update` cleans up**: it removes the pi-computer-use helper Vibes built (the app recorded in `~/.pi/agent/vibes-computer-use.json`, usually `~/Applications/pi-computer-use.app`, and the `~/.pi/agent/vibes-computer-use` build folder), unless the user's own pi-computer-use package uses the app. Claude Code's `vibes-computer-use` server and the `surf` and `deep-x-research` skill links Vibes made go with the next skills sync.
+- **What stays for the user to remove**: Vibes never recorded what it installed for Surf or the browser tool, so it leaves these alone. Remove them only once the user confirms they don't use them separately:
+  - Surf's Chrome extension: remove the unpacked Surf card at `chrome://extensions`.
+  - Surf's command line and native host: `npm uninstall -g surf-cli` with the prefix `type -a surf` shows (Vibes' default was `npm uninstall -g --prefix ~/.local surf-cli`), then Trash `~/Library/Application Support/surf-cli/` and the native host manifest `surf.browser.host.json` in `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/` (and the same folder of any other Chromium browser), after checking that its `path` points at Surf's `host-wrapper.sh`.
+  - The browser tool's profile, which holds the Chrome cookies imported with `/browser-import`: Trash `~/.pi/agent/browser/`. Playwright's Chrome for Testing download in `~/Library/Caches/ms-playwright/` is shared with other Playwright users; leave it unless nothing else uses it.
+  - Codex Computer Use's audit logs and settings in `~/.pi/agent/background-computer-use/` and `~/.pi/agent/direct-computer-use/`.
+  - pi-computer-use's signing certificate (`pi-computer-use Local Signing` in Keychain Access) and its entries in System Settings → Privacy & Security → Accessibility and Screen Recording.
+- **Keeping a removed tool**: install it yourself as a separate Pi package and maintain it; Vibes no longer updates or checks it.
 
 ## Shortcut conflicts
 
@@ -143,7 +129,7 @@ The bundled copy steps aside for matching resources a separately installed packa
 
 Back up settings and remove the redundant package entry, or exclude only its overlapping resources when the package also supplies unrelated ones; its source stays. Do not exclude Vibes to clear the warning. Then confirm in `vibes inventory` that the Vibes resource loads: a clean start alone does not show which copy won.
 
-Computer Use and Session HUD are rolling defaults inside Vibes: remove redundant separate entries after comparing them, then run `vibes update` to fetch their published npm `latest`. All other bundled versions and Pi remain pinned. The home updater refreshes these packages during manual and nightly updates.
+Session HUD is the rolling default inside Vibes: remove a redundant separate entry after comparing it, then run `vibes update` to fetch its published npm `latest`. All other bundled versions and Pi remain pinned. The home updater refreshes it during manual and nightly updates.
 
 ### Pinet declares the same npm name as pi-extensions
 
@@ -170,6 +156,12 @@ alias pi="$HOME/projects/vibes/scripts/pi-park"
 Open a new terminal and run `pi --help`. It should list `--park-after`. Restart existing Pi sessions through the alias; `/reload` cannot add the missing launcher to a running process. `/park` now explains the launcher requirement when Pi was started directly.
 
 Parking remains opt-in. Do not replace the npm `pi` executable or change PATH ordering for other programs. Slack and Pinet connections still prevent automatic parking.
+
+### Rex restores parked sessions as plain shells
+
+Parking quits Pi, and Pi tells the terminal to forget its session when it quits, so Rex used to bring a parked pane back as an empty shell after a restart. While a session is parked, the launcher now reports `pi --session <id>` itself, from a waiter process that Rex trusts as Pi. For Rex to reopen the session through the launcher, so it keeps parking, the `pi` found first on the shell's PATH must be the launcher: `shell/zshrc.vibes` puts `scripts/park-bin` first for anyone with the alias or a link to `scripts/pi-park`.
+
+Check with `whence -p pi` in a new terminal: it should print a path ending in `scripts/park-bin/pi`. If it prints Pi's own path, make sure `~/.zshrc` sources `shell/zshrc.vibes` from your Vibes clone. Open a new terminal, then restart Pi sessions through it; panes started before the change still come back, but without the launcher. To see what a pane would resume, run `rex block call -b "$REX_BLOCK" program_resume_records`.
 
 ### Rex shows the shell icon and title for Pi
 
@@ -323,11 +315,9 @@ Telemetry defaults to `null` (local-only). Choose a private destination explicit
 
 The home updater downloads the new checkout and installs its dependencies in a staging directory. A failed fetch, merge or package install leaves the current files in place. Check `vibes status`, resolve any local changes and retry `vibes update`. A direct `npm ci` in the live checkout does not provide this protection.
 
-### ChatGPT native updates
+### Vibes no longer updates ChatGPT for Work
 
-`vibes chatgpt-update` is an explicit opt-in command; the home updater does not run or schedule it. It installs ChatGPT for Work with Homebrew when it is missing, replaces the older ChatGPT app (which has no Computer Use) after a 10-minute warning if it is open, and otherwise stages updates with ChatGPT's native Sparkle updater. Read it before running or scheduling it.
-
-If `vibes chatgpt-update --status` shows `retry-pending`, read the error in `~/Library/Logs/pi-update.log`. Offline, permission, notification and reopen failures do not complete the Saturday deadline. A scheduled job retries every 5 minutes, and gives a new 10-minute warning before restarting an open app after sleep, shutdown or a lost connection. Do not replace an installed ChatGPT with Homebrew. Install the Xcode Command Line Tools if `xcrun clang` is missing. The updater uses the publisher feed packaged in the app; it may not reproduce ChatGPT's internal release-policy choices.
+On 17 December 2026 Vibes dropped `vibes chatgpt-update` and its Sparkle updater. If an older Vibes scheduled the `ai.vibes.chatgpt-update` job, the next `vibes update` (or the old job's own next run) unloads and deletes the job's plist and removes `~/.pi/agent/vibes-chatgpt-update.json` and the Sparkle build in `~/.pi/agent/chatgpt-updater/`. The ChatGPT for Work app stays installed and updates itself as any Mac app does; nothing is uninstalled with Homebrew.
 
 ## Prompt templates that fail to parse
 
@@ -345,14 +335,14 @@ The frontmatter is YAML, and a `description` that contains `: ` must be quoted: 
 
 ## Turning off one Vibes resource
 
-For a whole named feature, prefer `"surf": false` in `vibes.json` (see above). It disables the wrapper and the skills/prompts it brings. Use native Pi filters for individual resources or project-specific exclusions. Existing exclusions remain valid and always win over `vibes.json`.
+For a whole named feature, prefer `"whimsical": false` in `vibes.json` (see above). It disables the wrapper and the skills/prompts it brings. Use native Pi filters for individual resources or project-specific exclusions. Existing exclusions remain valid and always win over `vibes.json`.
 
 Add an exclusion to the Vibes entry in `~/.pi/agent/settings.json`. Excluding a wrapper also turns off the skills and prompts it brings:
 
 ```json
 {
   "source": "git:github.com/tmustier/vibes",
-  "extensions": ["!extensions/surf.ts"],
+  "extensions": ["!extensions/whimsical.ts"],
   "prompts": ["!prompts/papercuts-review.md"]
 }
 ```

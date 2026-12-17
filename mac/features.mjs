@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 try {
   const [root, dir, name, choice] = process.argv.slice(2);
   const library = join(root, 'lib/features.ts');
-  const { featureDefaults, isFeature, isFeatureEnabled, isReplacedByUiHarness, readFeatureConfig } =
+  const { featureDefaults, isFeature, isFeatureEnabled, readFeatureConfig } =
     await import(pathToFileURL(library));
   const config = join(dir, 'vibes.json');
   const path = existsSync(config) ? realpathSync(config) : config;
@@ -30,7 +30,6 @@ try {
       id, choice: override === undefined ? 'default' : override ? 'on' : 'off',
       bundleEnabled: isFeatureEnabled(id, {}),
       defaultEnabled: isFeatureEnabled(id, defaults),
-      replacedByHarness: isReplacedByUiHarness(id, defaults),
     };
   });
   console.log(JSON.stringify(rows));

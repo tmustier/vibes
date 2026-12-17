@@ -16,9 +16,10 @@ import { feature } from "../lib/feature.ts";
  * confirmation on /park: parked, they look disconnected to the broker.
  */
 
-import { parseArgs, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { getAgentDir, parseArgs, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // slack-bridge activates these only while connected (slack-bridge/tool-registration-runtime.ts).
@@ -97,6 +98,33 @@ export function relaunchArgs(
 	return argv;
 }
 
+export interface ResumeSession {
+	cwd: string;
+	sessionFile: string;
+	sessionId: string;
+	sessionDir: string;
+	agentDir: string;
+}
+
+/**
+ * The command a terminal runs to reopen the parked session after it restarts (OSC 7577), as
+ * Pi reports it while running (interactive-mode's getProgramResumeCommand): Pi's own
+ * `pi --session <id>`, which terminals such as Rex trust, plus the restriction and resource
+ * flags Pi was started with. Undefined when Pi would report none: with such flags typed in
+ * another directory, a relative path in them would point elsewhere.
+ */
+export function resumeCommand(rawArgs: string[], session: ResumeSession, processCwd: string): string[] | undefined {
+	const parsed = parseArgs(rawArgs);
+	if (parsed.resumeFlags.length > 0 && resolve(session.cwd) !== resolve(processCwd)) return undefined;
+	const argv = ["pi"];
+	if (resolve(session.agentDir) !== join(homedir(), ".pi", "agent")) argv.push("--agent-dir", resolve(session.agentDir));
+	if (parsed.sessionDir) argv.push("--session-dir", resolve(processCwd, parsed.sessionDir));
+	// An ID only finds files in the session directory; a file opened from elsewhere goes by its path.
+	const inSessionDir = resolve(dirname(session.sessionFile)) === resolve(session.sessionDir);
+	argv.push("--session", inSessionDir ? session.sessionId : session.sessionFile, ...parsed.resumeFlags);
+	return argv;
+}
+
 /** NUL-separated, no trailing NUL: cwd, title, sessionFile, argv... (see bin/pi-wrapper). */
 export function encodeParkRecord(record: ParkRecord): string {
 	return [record.cwd, record.title, record.sessionFile, ...record.argv].join("\0");
@@ -107,8 +135,77 @@ export function decodeParkRecord(text: string): ParkRecord {
 	return { cwd, title, sessionFile, argv };
 }
 
+const ENTER_ALT_SCREEN = "\x1b[?1049h";
+const BEGIN_SYNC = "\x1b[?2026h";
+const END_SYNC = "\x1b[?2026l";
+// agent-default (not a user rule): 2026-12-15. Shows Pi's screen anyway if session_start is
+// slow; Ghostty also ends synchronized output on its own after about a second.
+const HOLD_LIMIT_MS = 1_000;
+
+export interface FrameHold {
+	/** Let the next frame Pi finishes through, then stop holding. */
+	releaseAfterNextFrame(): void;
+	/** Stop holding now. */
+	release(): void;
+}
+
+/**
+ * Keeps the launcher's placeholder on screen until Pi's screen is finished. Pi clears the
+ * alternate screen when its TUI starts, outside synchronized output, then draws its bare editor
+ * before extensions such as session-hud replace it in session_start. Both showed as a flash
+ * between the placeholder and the real editor. This starts synchronized output (DEC mode 2026)
+ * just before Pi's alternate-screen entry and drops the mode's end from Pi's own frames until
+ * released, so the terminal shows the placeholder until the released frame. Terminals without
+ * the mode ignore it. Only the bytes Pi writes are changed, and only until release.
+ */
+export function holdFirstFrames(
+	stream: { write: (...args: any[]) => boolean },
+	limitMs = HOLD_LIMIT_MS,
+): FrameHold {
+	const write = stream.write;
+	let state: "waiting" | "holding" | "releasing" | "done" = "waiting";
+	let limit: ReturnType<typeof setTimeout> | undefined;
+	const finish = (): void => {
+		if (limit !== undefined) clearTimeout(limit);
+		if (stream.write === filtered) stream.write = write;
+		state = "done";
+	};
+	const release = (): void => {
+		const holding = state === "holding" || state === "releasing";
+		finish();
+		if (holding) write.call(stream, END_SYNC);
+	};
+	const filtered = function (this: unknown, chunk: unknown, ...rest: unknown[]): boolean {
+		if (typeof chunk === "string") {
+			if (state === "waiting" && chunk.includes(ENTER_ALT_SCREEN)) {
+				state = "holding";
+				chunk = BEGIN_SYNC + chunk;
+				limit = setTimeout(release, limitMs);
+				limit.unref?.();
+			} else if (state === "releasing" && chunk.includes(END_SYNC)) {
+				finish();
+			} else if (state === "holding" || state === "releasing") {
+				chunk = chunk.replaceAll(END_SYNC, "");
+			}
+		}
+		return write.call(stream, chunk, ...rest);
+	};
+	stream.write = filtered;
+	return {
+		releaseAfterNextFrame: () => {
+			if (state === "holding") state = "releasing";
+			else if (state === "waiting") finish();
+		},
+		release,
+	};
+}
+
 export default feature(import.meta.url, (pi: ExtensionAPI) => {
 	const parkFile = process.env.PI_PARK_FILE;
+	// Set by the launcher only for the first Pi after it painted its placeholder. Removed so
+	// processes Pi starts do not see it.
+	const holdRequested = process.env.PI_PARK_HOLD === "1";
+	delete process.env.PI_PARK_HOLD;
 	// Only the pi the wrapper launched may write the wrapper's record: nested pi processes
 	// inherit the environment but have a different parent.
 	if (parkFile === undefined || process.env.PI_PARK_WRAPPER_PID !== String(process.ppid)) {
@@ -121,10 +218,14 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		});
 		return;
 	}
+	const hold = holdRequested && process.stdout.isTTY ? holdFirstFrames(process.stdout) : undefined;
 	const draftFile = `${parkFile}.draft`;
 	// Tells the launcher Pi got as far as its first session, so an exit with an error after
 	// this point does not need the launcher's "Press any key" pause to stay readable.
 	const startedFile = `${parkFile}.started`;
+	// The command the launcher reports while parked, so a terminal restart reopens the session
+	// (scripts/lib/pi-park-wait.zsh): cwd, then argv, NUL-separated.
+	const resumeFile = `${parkFile}.resume`;
 
 	pi.registerFlag("park-after", {
 		description: `Park automatically after this many idle minutes (default ${DEFAULT_PARK_AFTER_MINUTES}, 0 disables)`,
@@ -158,6 +259,15 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		};
 		const draft = ctx.ui.getEditorText();
 		if (draft) writeFileSync(draftFile, draft);
+		const resume = resumeCommand(process.argv.slice(2), {
+			cwd: ctx.cwd,
+			sessionFile,
+			sessionId: ctx.sessionManager.getSessionId(),
+			sessionDir: ctx.sessionManager.getSessionDir(),
+			agentDir: getAgentDir(),
+		}, process.cwd());
+		if (resume) writeFileSync(resumeFile, [ctx.cwd, ...resume].join("\0"));
+		else rmSync(resumeFile, { force: true });
 		writeFileSync(parkFile, encodeParkRecord(record));
 		ctx.shutdown();
 	};
@@ -214,7 +324,13 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		stopWatching();
 		parking = false;
 		touch();
-		if (ctx.mode !== "tui") return;
+		if (ctx.mode !== "tui") {
+			hold?.release();
+			return;
+		}
+		// Other extensions replace the editor and footer in their own session_start handlers;
+		// the first frame drawn after those have run is the finished screen.
+		if (hold) setTimeout(() => hold.releaseAfterNextFrame(), 0);
 		writeFileSync(startedFile, "");
 		if (existsSync(draftFile)) {
 			ctx.ui.setEditorText(readFileSync(draftFile, "utf8"));
@@ -229,7 +345,10 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 			timer = setInterval(() => tick(ctx, minutes * 60_000), AUTO_PARK_TICK_MS);
 		}
 	});
-	pi.on("session_shutdown", () => stopWatching());
+	pi.on("session_shutdown", () => {
+		hold?.release();
+		stopWatching();
+	});
 	pi.on("input", () => touch());
 	pi.on("agent_start", () => {
 		agentRunning = true;

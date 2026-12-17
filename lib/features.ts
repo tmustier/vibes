@@ -7,12 +7,10 @@ export const featureDefaults = {
 	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
 	"agent-skills": true,
 	"background-compaction": false,
-	browser: true,
 	"claude-code": true,
 	"code-actions": true,
 	"codex-provider": true,
 	"composer-predictions": true,
-	"computer-use": true,
 	contextimate: true,
 	"extending-pi": true,
 	"fast-mode": true,
@@ -32,7 +30,6 @@ export const featureDefaults = {
 	"send-approval": true,
 	"session-hud": true,
 	subagents: true,
-	surf: true,
 	tips: true,
 	tmux: true,
 	traceline: true,
@@ -52,13 +49,8 @@ export const featureDefaults = {
 	// agent-default (not a user rule): 2026-12-14. Trial: runs local MCP servers once, on first use, for every Pi process.
 	"mcp-broker": false,
 	meantime: false,
-	// agent-default (not a user rule): 2026-12-02. Trial alternative to Codex Computer Use; opt in.
-	"pi-computer-use": false,
-	// Not a Pi extension: an experimental hack that gives Claude Code pi-computer-use's tools through
-	// scripts/pi-computer-use-mcp.mjs, in place of Codex Computer Use. Needs pi-computer-use on too.
-	"pi-computer-use-mcp": false,
-	// Opt-in browser + desktop MCP replacing browser, surf, computer-use, pi-computer-use, pi-computer-use-mcp.
-	"ui-harness": false,
+	// The browser (logged-in Chrome over CDP) and desktop MCP: Vibes' only browser and desktop control.
+	"ui-harness": true,
 } as const;
 
 export type FeatureName = keyof typeof featureDefaults;
@@ -97,34 +89,28 @@ export function skippedInSubagentChild(name: FeatureName, env: NodeJS.ProcessEnv
 	return env.PI_SUBAGENT_RUNNER_PID === String(pid) && INTERACTIVE_ONLY_SET.has(name);
 }
 
-export const UI_HARNESS_REPLACED_FEATURES = [
+/**
+ * Retired wrappers: still accepted in vibes.json, even with an old opt-in, but inert and not offered.
+ * browser, surf, computer-use, pi-computer-use and pi-computer-use-mcp were removed for ui-harness.
+ */
+const RETIRED_FEATURES: ReadonlySet<string> = new Set([
+	"continue-shortcut",
+	"files-widget",
 	"browser",
 	"surf",
 	"computer-use",
 	"pi-computer-use",
 	"pi-computer-use-mcp",
-] as const satisfies readonly FeatureName[];
-
-const UI_HARNESS_REPLACED_SET: ReadonlySet<string> = new Set(UI_HARNESS_REPLACED_FEATURES);
+]);
 
 export function isFeature(name: string): name is FeatureName {
 	return Object.hasOwn(featureDefaults, name);
 }
 
-/** Whether a feature is on, taking personal choices and ui-harness's default replacements into account. */
+/** Whether a feature is on, taking personal choices into account. */
 export function isFeatureEnabled(name: FeatureName, choices: Partial<Record<FeatureName, boolean>>): boolean {
 	if (Object.hasOwn(choices, name) && choices[name] !== undefined) return choices[name];
-	if (name !== "ui-harness" && (choices["ui-harness"] ?? featureDefaults["ui-harness"]) && UI_HARNESS_REPLACED_SET.has(name)) {
-		return false;
-	}
 	return featureDefaults[name];
-}
-
-export function isReplacedByUiHarness(name: FeatureName, choices: Partial<Record<FeatureName, boolean>>): boolean {
-	return !Object.hasOwn(choices, name)
-		&& name !== "ui-harness"
-		&& (choices["ui-harness"] ?? featureDefaults["ui-harness"])
-		&& UI_HARNESS_REPLACED_SET.has(name);
 }
 
 export function readFeatureConfig(path: string): Partial<Record<FeatureName, boolean>> {
@@ -137,9 +123,7 @@ export function readFeatureConfig(path: string): Partial<Record<FeatureName, boo
 		assert(features && typeof features === "object" && !Array.isArray(features), "features must be a boolean map");
 		const choices: Partial<Record<FeatureName, boolean>> = {};
 		for (const [name, enabled] of Object.entries(features)) {
-			// Retired wrappers must not break an installed config, even with an old opt-in.
-			const retired = name === "continue-shortcut" || name === "files-widget";
-			assert(isFeature(name) || retired, `Unknown Vibes feature '${name}'; run vibes features to list names`);
+			assert(isFeature(name) || RETIRED_FEATURES.has(name), `Unknown Vibes feature '${name}'; run vibes features to list names`);
 			assert(typeof enabled === "boolean", `Vibes feature '${name}' must be true or false`);
 			if (isFeature(name)) choices[name] = enabled;
 		}

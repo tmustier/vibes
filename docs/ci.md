@@ -1,8 +1,7 @@
 # CI checks
 
 The `startup` workflow runs portable checks and macOS integration checks in parallel.
-Both test jobs use macOS because the locked dependency tree includes a macOS-only
-Computer Use package. No dependencies are removed or bypassed to run on another OS.
+Both test jobs run on macOS, the platform Vibes targets.
 
 The portable job installs the locked development dependencies once, then checks types,
 extensions, configuration, publication privacy and the home updater. The macOS job

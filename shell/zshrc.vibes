@@ -31,3 +31,19 @@ alias yolo='pi --approve'
 
 # `vibes update` installs the pinned Pi version, so don't prompt to update Pi separately.
 export PI_SKIP_VERSION_CHECK=1
+
+# Idle parking (scripts/pi-park): put the launcher's own `pi` first on PATH, after the rest of
+# ~/.zshrc has run, for anyone who opted in (an alias or a link to pi-park). Terminals that
+# reopen programs after a restart, such as Rex, run `pi --session <id>` by PATH, so a session
+# restored this way keeps parking. The launcher still finds the real Pi further down PATH.
+if [ -n "${ZSH_VERSION:-}" ]; then
+  _vibes_park_bin="${${(%):-%x}:A:h:h}/scripts/park-bin"
+  _vibes_park_path() {
+    [[ -x $_vibes_park_bin/pi && $path[1] != $_vibes_park_bin ]] || return 0
+    if [[ ${aliases[pi]:-} == *scripts/pi-park* || ${commands[pi]:A} == */scripts/pi-park ]]; then
+      path=("$_vibes_park_bin" ${path:#$_vibes_park_bin})
+    fi
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _vibes_park_path
+fi

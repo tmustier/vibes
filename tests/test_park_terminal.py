@@ -1,6 +1,9 @@
 """Real-PTY launcher checks. Run with python3 -m unittest discover -s tests -p test_park_terminal.py."""
+import base64
 import fcntl
+import hashlib
 import json
+import re
 import os
 from pathlib import Path
 import pty
@@ -15,9 +18,13 @@ import time
 import unittest
 
 WRAPPER = Path(__file__).resolve().parents[1] / "scripts/pi-park"
+PARK_BIN = WRAPPER.parent / "park-bin"
 ROWS, COLUMNS = 24, 60
 ENTER_ALT, LEAVE_ALT = b"\x1b[?1049h", b"\x1b[?1049l"
+RESUME_TOKEN = "park-terminal-test-token-0123456789"
+RESUME_REPORT = re.compile(rb"\x1b\]7577;([^\x1b]*):mac=([0-9a-f]{64})\x1b\\")
 EDITOR_TOP = ("╭" + "─" * (COLUMNS - 2) + "╮").encode()
+# The fake Pi records whether the launcher asked the park extension to hold its first frames.
 
 
 class ParkTerminalTest(unittest.TestCase):
@@ -51,7 +58,8 @@ Path(os.environ["PI_PARK_FILE"] + ".started").write_text("")
 with log.open("a") as f:
     f.write(json.dumps(dict(pid=os.getpid(), ppid=os.getppid(), group=os.getpgrp(),
         foreground=os.tcgetpgrp(0), wrapper=os.environ["PI_PARK_WRAPPER_PID"],
-        park=os.environ["PI_PARK_FILE"], args=sys.argv[1:], cwd=os.getcwd())) + "\\n")
+        park=os.environ["PI_PARK_FILE"], args=sys.argv[1:], cwd=os.getcwd(),
+        hold=os.environ.get("PI_PARK_HOLD"))) + "\\n")
 print("\\033]0;pi - transparent-test\\007", end="", flush=True)
 if os.environ.get("PARK_TEST_STDERR"):
     print("RUNTIME-STDERR", file=sys.stderr, flush=True)
@@ -63,6 +71,9 @@ finally:
     if os.environ.get("PARK_TEST_FULLSCREEN"):
         print("\\033[?1049l", end="", flush=True)
 if key == b"p":
+    # Like the park extension: the command a terminal restart resumes, cwd first.
+    Path(os.environ["PI_PARK_FILE"] + ".resume").write_bytes(b"\\0".join(
+        s.encode() for s in [os.getcwd(), "pi", "--session", "01a27f32-6112-7474-8223-0e9535c14a64"]))
     Path(os.environ["PI_PARK_FILE"]).write_bytes(b"\\0".join(
         s.encode() for s in [os.getcwd(), "transparent-test", "/test-session.jsonl",
                             "--session", "/test-session.jsonl"]))
@@ -79,7 +90,7 @@ elif key == b"e":
             env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}",
                    "PARK_TEST_LOG": str(self.log), "ZDOTDIR": str(self.root),
                    "PI_CODING_AGENT_DIR": str(self.agent_dir),
-                   "TERM": "xterm", "PS1": "PARK-TEST> "}
+                   "TERM": "xterm", "PS1": "PARK-TEST> ", "OSC7577_TOKEN": RESUME_TOKEN}
             env.pop("PI_PARK_PLACEHOLDER", None)
             os.execve("/bin/zsh", ["zsh", "-d", "-f", "-i"], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
@@ -93,8 +104,10 @@ elif key == b"e":
 
     def launched(self):
         """Output since the last launch, without the shell's echo of the command line."""
+        # zsh redraws a command line that wraps at COLUMNS without newlines, so the echo can split
+        # any text in it (how depends on the checkout path); its first newline ends the echo.
         output = self.output[self.mark:]
-        return output[output.find(b"WRAPPER-EXIT:$?") + len(b"WRAPPER-EXIT:$?"):]
+        return output[output.find(b"\n") + 1:]
 
     def runs(self):
         if not self.log.exists():
@@ -124,7 +137,7 @@ elif key == b"e":
                     os.kill(pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-            for suffix in ("", ".wake", ".draft"):
+            for suffix in ("", ".wake", ".draft", ".started", ".resume", ".waiter"):
                 Path(run["park"] + suffix).unlink(missing_ok=True)
         try:
             os.kill(self.shell, signal.SIGKILL)
@@ -171,6 +184,72 @@ elif key == b"e":
         self.send(b"e")
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
 
+    def resume_reports(self):
+        """Program Resume reports since the last launch, as dicts, after checking each mac."""
+        reports = []
+        for body, mac in RESUME_REPORT.findall(self.launched()):
+            self.assertEqual(hashlib.sha256(body + b":" + RESUME_TOKEN.encode()).hexdigest(), mac.decode())
+            fields = dict(pair.split("=", 1) for pair in body.decode().split(":"))
+            if "argv" in fields:
+                fields["argv"] = [base64.b64decode(arg).decode() for arg in fields["argv"].split(",")]
+                fields["cwd"] = base64.b64decode(fields["cwd"]).decode()
+            reports.append(fields)
+        return reports
+
+    def waiter(self):
+        """PID and command line of the parked launcher's waiter, once it is running."""
+        path = Path(self.runs()[-1]["park"] + ".waiter")
+        self.wait_for(lambda: path.exists() and path.read_text())
+        pid = int(path.read_text())
+        with os.popen(f"ps -o args= -p {pid}") as ps:
+            return pid, ps.read().strip()
+
+    def test_parked_session_reports_how_to_resume_it(self):
+        self.start()
+        self.assertEqual(self.resume_reports(), [], "the launcher reports nothing while Pi runs")
+        self.send(b"p")
+        self.wait_for(lambda: len(self.resume_reports()) == 1)
+        waiter, command = self.waiter()
+        # Rex trusts the report only from zsh running the file pi finds on PATH, without flags.
+        self.assertEqual(command, f"/bin/zsh {PARK_BIN / 'pi'} --pi-park-wait")
+        report = self.resume_reports()[0]
+        self.assertEqual(report["pid"], str(waiter))
+        self.assertLessEqual(abs(int(report["time"]) - time.time()), 60)
+        self.assertEqual(report["argv"], ["pi", "--session", "01a27f32-6112-7474-8223-0e9535c14a64"])
+        self.assertEqual(Path(report["cwd"]).resolve(), self.root.resolve())
+        # Waking clears the record before the relaunched Pi reports its own.
+        self.send(b"x")
+        self.wait_for(lambda: len(self.runs()) == 2)
+        self.assert_foreground(self.runs()[-1])
+        self.assertEqual([r.get("clear") for r in self.resume_reports()], [None, "1"])
+        self.assertEqual(self.resume_reports()[1]["pid"], str(waiter))
+        # Ending the parked session on purpose clears the record too.
+        self.send(b"p")
+        self.wait_for(lambda: len(self.resume_reports()) == 3)
+        self.send(b"\x03")
+        self.wait_for(lambda: b"WRAPPER-EXIT:130" in self.output)
+        self.assertEqual([r.get("clear") for r in self.resume_reports()], [None, "1", None, "1"])
+
+    def test_park_bin_holds_only_a_pi_link_to_the_launcher(self):
+        # shell/zshrc.vibes puts it first on PATH, so `pi --session <id>` from a terminal
+        # restart reopens through the launcher.
+        self.assertEqual(os.readlink(PARK_BIN / "pi"), "../pi-park")
+        self.assertEqual(os.listdir(PARK_BIN), ["pi"])
+
+    def test_terminal_hangup_keeps_the_parked_record(self):
+        self.start()
+        wrapper = int(self.runs()[0]["wrapper"])
+        self.send(b"p")
+        self.wait_for(lambda: len(self.resume_reports()) == 1)
+        waiter, _ = self.waiter()
+        # Like a terminal hangup: the kernel signals the foreground group (the waiter), and the
+        # user's shell signals its job (the launcher).
+        os.killpg(os.tcgetpgrp(self.fd), signal.SIGHUP)
+        os.kill(wrapper, signal.SIGHUP)
+        self.wait_for(lambda: b"WRAPPER-EXIT:" in self.launched())
+        self.wait_for(lambda: os.system(f"kill -0 {waiter} 2>/dev/null") != 0)
+        self.assertEqual([r.get("clear") for r in self.resume_reports()], [None])
+
     def test_control_c_reaches_pi(self):
         self.start()
         self.assert_foreground(self.runs()[0])
@@ -196,13 +275,17 @@ elif key == b"e":
         self.wait_for(lambda: f"\x1b[{ROWS - 2};3H".encode() in self.launched())
         # The cursor waits inside the editor box, on the row below its top border.
         self.assertIn(EDITOR_TOP, self.launched())
-        self.assertIn(b"/park-terminal-", self.launched(), "footer shows the folder")
+        self.assertIn(b"\x1b[2m\xe2\x95\xad", self.launched(), "the border is faint text in the terminal's colours")
+        self.assertNotIn(b"/park-terminal-", self.launched(), "the footer row stays empty")
+        self.assertIn(f"\x1b[{ROWS - 2};3H\x1b[7m \x1b[27m\x1b[?25l".encode(), self.launched(),
+                      "like Pi, a reverse-video block stands in for the hidden terminal cursor")
         self.assertLess(self.launched().find(ENTER_ALT), self.launched().find(EDITOR_TOP))
         # Typed while Pi loads: the terminal shows it in the box, and Pi reads it once ready.
         self.send(b"e")
         self.wait_for(lambda: f"\x1b[{ROWS - 2};3He".encode() in self.launched())
         self.assertEqual(self.runs(), [], "the key must arrive before Pi has started")
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
+        self.assertEqual(self.runs()[0]["hold"], "1", "Pi is asked to hold its first frames")
         after = self.launched()
         # Pi left the alternate screen itself; leaving it again would put the cursor back over
         # the transcript Pi printed.
@@ -222,6 +305,7 @@ elif key == b"e":
         self.wait_for(lambda: b"WRAPPER-EXIT:1" in self.launched())
         after = self.launched()
         self.assertLess(after.find(b"Press any key."), after.rfind(LEAVE_ALT))
+        self.assertIn(b"\x1b[?25h" + LEAVE_ALT, after, "the terminal cursor comes back")
         self.assertLess(after.rfind(LEAVE_ALT), after.find(b"WRAPPER-EXIT:1"))
         self.assertEqual(list(self.root.glob("pi-park.*")), [])
 
@@ -261,7 +345,9 @@ elif key == b"e":
                 self.assertNotIn(ENTER_ALT, self.launched())
 
     def test_relaunch_after_park_paints_no_placeholder(self):
-        self.start()
+        self.launch(args="")
+        self.wait_for(lambda: len(self.runs()) == 1)
+        self.assertIn(EDITOR_TOP, self.launched())
         self.send(b"p")
         self.wait_for(lambda: b"parked " in self.launched())
         before = len(self.output)
@@ -270,6 +356,7 @@ elif key == b"e":
         self.send(b"e")
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
         self.assertNotIn(EDITOR_TOP, self.output[before:])
+        self.assertEqual([run["hold"] for run in self.runs()], ["1", None], "only the first Pi holds its frames")
 
 
 if __name__ == "__main__":

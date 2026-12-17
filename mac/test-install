@@ -73,6 +73,4 @@ launch Persistent
 mv "$repo" "$home/other checkout"
 ln -s "$home/other checkout/scripts/home-vibes" "$bin/vibes"
 [[ $(launch Update) == 'home-vibes update' ]]
-[[ $(launch Surf) == 'home-vibes surf-setup' ]]
-[[ $(launch ChatGPT) == 'home-vibes chatgpt-update' ]]
 echo 'Personal install, retry and Terminal action tests passed'

@@ -137,7 +137,7 @@ save_templates() {
   [ ! -f "$repo/pi-live-voice.template.json" ] || cp "$repo/pi-live-voice.template.json" "$previous/"
 }
 packages() {
-  (cd "$staged" && npm ci --omit=dev --ignore-scripts && npm install --no-save --omit=dev codex-computer-use-mcp@latest @tmustier/pi-session-hud@latest)
+  (cd "$staged" && npm ci --omit=dev --ignore-scripts && npm install --no-save --omit=dev @tmustier/pi-session-hud@latest)
 }
 install_pi() {
   local pinned cutoff bin
@@ -188,15 +188,16 @@ if command -v launchctl >/dev/null; then
 fi
 maintenance_step claude-code node "$repo/scripts/ensure-claude-code.mjs"
 maintenance_step amp node "$repo/scripts/ensure-amp.mjs"
-maintenance_step surf node "$repo/scripts/surf-runtime.mjs" update
 maintenance_step settings node "$repo/scripts/sync-settings.mjs" "$previous" "$repo" "$AGENT_DIR"
 run_step pi install_pi
 maintenance_step models refresh_models
 maintenance_step terminal-browser update_terminal_browser
 # Each helper reads the user's feature choices. Sync also retires its own links on opt-out.
 maintenance_step ui-harness node "$repo/scripts/ui-harness-helper.mjs" install
-maintenance_step pi-computer-use node "$repo/scripts/pi-computer-use-helper.mjs" install
 maintenance_step agent-skills node "$repo/scripts/agent-skills.mjs" sync
+# Remove what Vibes recorded installing for the retired browser and desktop tools, and the ChatGPT
+# update job (scripts/retired-tools.mjs).
+maintenance_step retired-tools node "$repo/scripts/retired-tools.mjs" remove
 run_step startup startup_check
 run_step checkout-clean check_clean
 app_path=${VIBES_APP_PATH:-"$HOME/Applications/Vibes.app"}

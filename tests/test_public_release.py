@@ -54,7 +54,7 @@ class PublicReleaseTests(unittest.TestCase):
         lock = json.loads((ROOT / "package-lock.json").read_text())
         self.assertEqual(manifest["name"], "personal-vibes")
         self.assertEqual(lock["name"], manifest["name"])
-        for name in ("pi-browser", "pi-anthropic-gzip"):
+        for name in ("pi-anthropic-gzip",):
             package = json.loads((ROOT / "packages" / name / "package.json").read_text())
             self.assertEqual(package["name"], f"@tmustier/{name}")
             self.assertEqual(manifest["dependencies"][package["name"]], f"file:packages/{name}")

@@ -13,5 +13,4 @@ async function checkHelper(name, check) {
 
 console.log(JSON.stringify({
   uiHarness: await checkHelper('ui-harness', 'uiHarnessBuilt'),
-  piComputerUse: await checkHelper('pi-computer-use', 'helperBuilt'),
 }));

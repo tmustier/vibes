@@ -66,7 +66,7 @@ In `servers.json`, each entry has the `mcp.json` shape plus an optional `broker`
 
 ## Not yet
 
-- macOS permission servers (Computer Use, ui-harness, Messages) are untested behind the broker: macOS may attribute
+- macOS permission servers (ui-harness, Messages) are untested behind the broker: macOS may attribute
   their Accessibility and Screen Recording access to the broker instead of the terminal. Leave them in `mcp.json`.
 - Resources and prompts are not passed through, only tools. Pi's resource tools do not reach brokered servers.
 - Servers that ask for roots get none; Pi does not support elicitation or sampling, so nothing else changes.

@@ -15,17 +15,17 @@ try {
 	const extras = { source: "git/github.com/tmustier/vibes/node_modules/pi-extensions", extensions: ["desktop/index.ts"], skills: [] };
 	const observers = { source: "git/github.com/tmustier/vibes/node_modules/pine-of-glass", extensions: ["extensions/pi-cachemire/index.ts", "extensions/pi-meantime/index.ts"] };
 	const settings = { defaultModel: "personal", packages: [
-		{ source, extensions: ["!extensions/surf.ts", "-extensions/session-hud.ts", "!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] },
+		{ source, extensions: ["!extensions/tips.ts", "-extensions/session-hud.ts", "!extensions/future*.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] },
 		extras, observers, "git:github.com/me/fork",
 	] };
-	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true, "continue-shortcut": true, "files-widget": false } };
+	const retired = ["continue-shortcut", "files-widget", "browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"];
+	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true, "continue-shortcut": true, "files-widget": false, browser: true, surf: false, "computer-use": true, "pi-computer-use": true, "pi-computer-use-mcp": false } };
 	fs.writeFileSync(settingsPath, JSON.stringify(settings));
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /cachemire: on \(personal\)/);
 	assert.match(cli(), /amp-orbs: on \(default\)/);
-	assert.doesNotMatch(cli(), /continue-shortcut:|files-widget:/);
-	assert.match(cli(), /pi-computer-use: off \(default\)/);
-	assert.match(cli(), /ui-harness: off \(default\)/);
+	for (const name of retired) assert.doesNotMatch(cli(), new RegExp(`^${name}:`, "m"), `retired ${name} is accepted but not offered as a feature`);
+	assert.match(cli(), /ui-harness: on \(default\)/);
 	assert.match(cli(), /codex-provider: on \(default\)/);
 	assert.match(cli(), /goal: off \(default\)/);
 	assert.match(cli(), /mcp-broker: off \(default\)/);
@@ -44,14 +44,12 @@ try {
 	assert.match(cli(), /claude-code: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false } }));
 	assert.match(cli(), /composer-predictions: off \(personal\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "ui-harness": true } }));
-	const uiHarnessOut = cli();
-	assert.match(uiHarnessOut, /ui-harness: on \(personal\)/);
-	for (const replaced of ["browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"]) {
-		assert.match(uiHarnessOut, new RegExp(`${replaced}: off \\(replaced by ui-harness\\)`));
-	}
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "ui-harness": true, browser: true } }));
-	assert.match(cli(), /browser: on \(personal\)/);
+	// ui-harness is on by default and is the only browser and desktop control; retired opt-ins change nothing.
+	fs.writeFileSync(configPath, JSON.stringify({ features: { browser: true, surf: true, "computer-use": true } }));
+	assert.match(cli(), /ui-harness: on \(default\)/);
+	assert.doesNotMatch(cli(), /replaced by ui-harness|until ui-harness is built/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "ui-harness": false } }));
+	assert.match(cli(), /ui-harness: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-code": false } }));
 	assert.match(cli(), /claude-code: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify(config));
@@ -65,9 +63,9 @@ try {
 	assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath)), settings);
 	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), config);
 	assert.match(cli("migrate", "--source", source, "--apply"), /Applied\. Backups:/);
-	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { ...config.features, surf: false, "session-hud": false } });
+	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { ...config.features, tips: false, "session-hud": false } });
 	const migrated = JSON.parse(fs.readFileSync(settingsPath));
-	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts"], prompts: ["!prompts/onboard.md"] });
+	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] });
 	assert.deepEqual(migrated.packages.slice(1), settings.packages.slice(1));
 	assert.equal(migrated.defaultModel, "personal");
 	const backup = fs.readdirSync(scratch).find((name) => name.startsWith("vibes-feature-backup-"));
@@ -75,7 +73,7 @@ try {
 	assert.deepEqual(JSON.parse(fs.readFileSync(path.join(scratch, backup, "vibes.json"))), config);
 	assert.match(cli("migrate", "--source", source, "--apply"), /Nothing to migrate/);
 
-	for (const extensions of [[], ["extensions/surf.ts"], ["+extensions/surf.ts", "!extensions/surf.ts"], ["!extensions/*.ts"]]) {
+	for (const extensions of [[], ["extensions/tips.ts"], ["+extensions/tips.ts", "!extensions/tips.ts"], ["!extensions/*.ts"]]) {
 		const original = { packages: [{ source, extensions }] };
 		fs.writeFileSync(settingsPath, JSON.stringify(original));
 		cli("migrate", "--source", source, "--apply");
@@ -83,15 +81,16 @@ try {
 	}
 
 	fs.writeFileSync(settingsPath, JSON.stringify(settings));
-	fs.writeFileSync(configPath, JSON.stringify({ features: { surf: true } }));
+	fs.writeFileSync(configPath, JSON.stringify({ features: { tips: true } }));
 	const conflict = spawnSync("bash", [path.join(root, "scripts/vibes"), "features", "migrate", "--source", source, "--apply"], { env, encoding: "utf8" });
 	assert.notEqual(conflict.status, 0);
-	assert.match(conflict.stderr, /explicitly enables 'surf'/);
+	assert.match(conflict.stderr, /explicitly enables 'tips'/);
 	assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath)), settings, "a conflict must not write settings");
-	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { features: { surf: true } });
+	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { features: { tips: true } });
 
 	for (const [value, message] of [
 		['{"features":{"cashemire":true}}', /Unknown Vibes feature 'cashemire'/],
+		['{"features":{"tips":"false"}}', /must be true or false/],
 		['{"features":{"surf":"false"}}', /must be true or false/],
 		['{"features":[]}', /boolean map/],
 		['{"feature":{}}', /Only the features and keepModels keys/],

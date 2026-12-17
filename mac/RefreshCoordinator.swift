@@ -98,7 +98,7 @@ struct PreviewInputs: Equatable {
     func loadTools() async {
         let install = installation
         let helpers: HelperChecks = (try? await install.bridge("requirements", [install.root.path]))
-            ?? HelperChecks(uiHarness: .unavailable, piComputerUse: .unavailable)
+            ?? HelperChecks(uiHarness: .unavailable)
         let latest = await Task.detached { LocalTools(install, helpers: helpers) }.value
         if !Task.isCancelled, latest != tools { tools = latest }
     }

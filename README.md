@@ -1,6 +1,6 @@
 # Personal Vibes
 
-A personal [Pi](https://pi.dev) setup with bundled extensions, skills and prompts. Features include browser tools, background subagents, voice, image generation, fast mode, context tools and Anthropic request compression. [Amp orbs](docs/amp-orbs.md) are on by default. Sign in with `amp login` to use them.
+A personal [Pi](https://pi.dev) setup with bundled extensions, skills and prompts. Features include browser and desktop control through UI Harness, background subagents, voice, image generation, fast mode, context tools and Anthropic request compression. [Amp orbs](docs/amp-orbs.md) are on by default. Sign in with `amp login` to use them.
 
 ## Install on a Mac
 
@@ -26,7 +26,7 @@ Run `/onboard` in Pi. It preserves your settings and credentials, applies the in
 Your choices live in `~/.pi/agent/vibes.json`:
 
 ```json
-{ "features": { "surf": false, "cachemire": true } }
+{ "features": { "whimsical": false, "cachemire": true } }
 ```
 
 Run `vibes features` to list feature names and defaults. The initial home profile is not an overwrite policy: later choices stay yours. Dependencies remain installed when their features are off.
@@ -37,7 +37,11 @@ The optional [iMessage skill](optional-skills/imessage/SKILL.md) searches local 
 
 An optional skill reviews an internal team meeting from its transcript: your own part, where the conversation got stuck and what was left without a decision or an owner. To use it, add the path of `optional-skills/internal-meeting-review` in your clone to `skills` in `~/.pi/agent/settings.json` and run `/reload`. It reads a transcript file or a Granola meeting.
 
-See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) and the package guides for [browser tools](packages/pi-browser/README.md) and [request compression](packages/pi-anthropic-gzip/README.md).
+See [existing setups](docs/existing-setups.md), [fast mode](docs/fast-mode.md) and the package guide for [request compression](packages/pi-anthropic-gzip/README.md).
+
+## Browser and desktop
+
+[UI Harness](https://github.com/browser-use/ui-harness) is on by default and is the only browser and desktop tool: it works in your logged-in Chrome through CDP and controls native Mac apps. `vibes update`, or the first interactive Pi session, builds the pinned binary and a locally signed helper app, installing Go with Homebrew if needed. Run `/ui-harness-setup` to grant Accessibility and Screen Recording to the terminal you run Pi in. `"ui-harness": false` leaves Pi without browser and desktop tools. The earlier `browser`, `surf`, `computer-use`, `pi-computer-use` and `pi-computer-use-mcp` features are gone; old choices for them in `vibes.json` are ignored ([what changed](docs/existing-setups.md#vibes-removed-the-browser-surf-and-computer-use-tools)).
 
 ## Mac app
 
@@ -55,7 +59,7 @@ On macOS 14 or later with Apple’s Command Line Tools installed, run `bash mac/
 - The model list now includes GPT-6.3 Astra. To keep a particular version during updates, put `"keepModels": ["gpt-6-astra"]` alongside `features` in `vibes.json`. The [Codex provider](docs/codex-provider.md) is on by default. It adds audio input and the option to start persistent mode.
 - [Background compaction](docs/background-compaction.md) can prepare a summary while you work and keep later messages and tool results. Set `"background-compaction": true` to try it. Unused summaries still use quota.
 - The optional [MCP broker](docs/mcp-broker.md) starts local servers on demand instead of starting a copy in every Pi process. Read the guide before moving any servers.
-- [Skill sharing](docs/other-agents.md) is on by default. Updates move personal Pi skills to `~/.agents/skills`, leave links in Pi and share skills and enabled Computer Use with Claude Code. To keep Pi skills separate, set `"agent-skills": false` before the first update. UI Harness and Pi Computer Use remain optional.
+- [Skill sharing](docs/other-agents.md) is on by default. Updates move personal Pi skills to `~/.agents/skills`, leave links in Pi and share skills and UI Harness, once built, with Claude Code. To keep Pi skills separate, set `"agent-skills": false` before the first update.
 
 ## Claude artifacts
 
@@ -81,7 +85,7 @@ Parking is optional and needs the launcher as well as the extension. To enable i
 alias pi="$HOME/projects/vibes/scripts/pi-park"
 ```
 
-Open a new terminal and run `pi --help` to check for `--park-after`. `/park` parks a session, and a keypress resumes it. `/reload` cannot add the launcher to an existing session. In fullscreen mode you can start typing into the editor while Pi loads. Set `PI_PARK_PLACEHOLDER=0` to turn off this preview.
+Open a new terminal and run `pi --help` to check for `--park-after`. `/park` parks a session, and a keypress resumes it. `/reload` cannot add the launcher to an existing session. In fullscreen mode you can start typing into the editor while Pi loads, and the screen changes to Pi's in one step without going blank. Set `PI_PARK_PLACEHOLDER=0` to turn off this preview. If `~/.zshrc` also sources Vibes' shell extras (`source "$HOME/projects/vibes/shell/zshrc.vibes"`), they put the launcher's own `pi` first on your PATH, so a terminal that reopens programs after a restart, such as Rex, brings sessions back through it, parked ones included.
 
 ## Updates
 
@@ -99,7 +103,7 @@ On macOS, installation and `vibes update` schedule `ai.personal.pi-update` for 0
 
 If you’re updating from a version without automatic scheduling, run `vibes update` again after it downloads the new script. Check the job with `vibes status`.
 
-The home command does not run managed refresh or hotfix jobs, update other workspaces or install upload jobs. `vibes chatgpt-update` is a separate opt-in command for the ChatGPT for Work app that Computer Use needs; see [existing setups](docs/existing-setups.md#chatgpt-native-updates) before running it.
+The home command does not run managed refresh or hotfix jobs, update other workspaces or install upload jobs. `vibes update` removes the ChatGPT for Work update job an older Vibes could schedule, and the helper it built for Pi Computer Use; see [existing setups](docs/existing-setups.md#vibes-no-longer-updates-chatgpt-for-work).
 
 `vibes check` starts Pi in a hidden tmux session. Behaviour changes also need a real prompt and tool call. If Granola times out despite a valid login, see the [compatibility fix](docs/granola-mcp.md).
 

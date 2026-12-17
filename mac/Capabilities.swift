@@ -19,7 +19,7 @@ enum HelperState: Decodable, Equatable {
 }
 
 struct HelperChecks: Decodable, Equatable {
-    let uiHarness, piComputerUse: HelperState
+    let uiHarness: HelperState
 }
 
 struct Capability {
@@ -41,25 +41,20 @@ struct LocalTools: Equatable {
     init(_ installation: Installation, helpers: HelperChecks) {
         self.helpers = helpers
         let path = (installation.environment["PATH"] ?? "").components(separatedBy: ":")
-        binaries = Set(["go", "claude", "ffmpeg", "surf", "amp", "tmux"].filter { binary in
+        binaries = Set(["go", "claude", "ffmpeg", "amp", "tmux"].filter { binary in
             path.contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(binary)") }
         })
         var found = Set<String>()
         let folders = [URL(filePath: "/Applications"), FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications")]
         for folder in folders {
-            for name in ["ChatGPT", "Codex", "Google Chrome"] {
-                let app = folder.appending(path: "\(name).app")
-                guard let bundle = Bundle(url: app) else { continue }
-                if bundle.bundleIdentifier == "com.openai.codex" { found.insert("computer-use") }
-                if name == "Google Chrome" { found.insert("chrome") }
-            }
+            if Bundle(url: folder.appending(path: "Google Chrome.app")) != nil { found.insert("chrome") }
         }
         apps = found
     }
 
     func installed(_ binary: String) -> Bool { binaries.contains(binary) }
 
-    func details(_ id: String, piComputerEnabled: Bool) -> Capability {
+    func details(_ id: String) -> Capability {
         let chrome = Prerequisite("Google Chrome", apps.contains("chrome"), "Chrome")
         let screen: [PrivacyPane] = [.accessibility, .screen]
         switch id {
@@ -75,20 +70,6 @@ struct LocalTools: Equatable {
                 example: "I’ll read the signed-in page, then check the dates in Calendar.",
                 instructions: "After both permissions are on, run /reload and /ui-harness-setup in Pi to finish connecting Chrome.",
                 prerequisites: needs, permissions: screen, helper: helper, command: "/ui-harness-setup")
-        case "pi-computer-use":
-            let helper = helpers.piComputerUse
-            return Capability(prompt: "Arrange my notes beside the spreadsheet.", example: "Move the two Mac windows.",
-                instructions: "Once the helper is installed, review both permissions, then run /reload and /computer-use in Pi.",
-                prerequisites: helper == .unavailable ? [] : [Prerequisite("Pi Computer Use helper", helper.app != nil, "PiDesktop")],
-                permissions: screen, helper: helper, command: "/computer-use")
-        case "computer-use":
-            return Capability(prompt: "Check this spreadsheet in Excel.", example: "Inspect the open workbook.",
-                instructions: "Open ChatGPT for Work and sign in. Run /computer-use-status in Pi and follow the permission prompts for the app macOS names.",
-                prerequisites: [Prerequisite("ChatGPT for Work", apps.contains(id), "ChatGPT")], permissions: screen, command: "/computer-use-status")
-        case "pi-computer-use-mcp":
-            return Capability(prompt: "Use the Mac from Claude Code.", example: "Connect to Pi Computer Use.",
-                instructions: "Experimental. Finish Pi Computer Use setup and enable Shared skills in Skills & Prompts. Run a Vibes update to share the tool with Claude Code.",
-                prerequisites: [Prerequisite("Pi Computer Use switched on", piComputerEnabled), Prerequisite("Claude Code", installed("claude"), "Claude")])
         case "voice":
             return Capability(prompt: "Remind me to send the notes. Actually, make that tomorrow.",
                 example: "Your words appear as a draft. Edit the text, then send it.",
@@ -97,12 +78,6 @@ struct LocalTools: Equatable {
         case "realtime-voice":
             return Capability(prompt: "Quiz me on the proposal, one question at a time.", example: "Let’s start with price. What would you say if they ask for a discount?",
                 instructions: "Connect your ChatGPT account in Pi. Use /live-voice to choose a microphone and test a call.", permissions: [.microphone], command: "/live-voice")
-        case "surf":
-            return Capability(prompt: "Summarise the page open in Chrome.", example: "Read the active tab with Surf.",
-                instructions: "Run Surf setup to print the extension path. Follow /onboard to load it into Chrome and verify the connection.",
-                prerequisites: [chrome, Prerequisite("Surf command", installed("surf"), "Surf")], command: "/onboard")
-        case "browser":
-            return Capability(prompt: "Check this page at mobile width.", example: "Open a separate browser.", instructions: "Pi installs Chrome for Testing on first use. No personal Chrome profile is needed.")
         case "amp-orbs":
             return Capability(prompt: "Start an orb to review these changes.", example: "Run a remote Amp thread.", instructions: "Run amp login in Terminal, then /reload in Pi.", prerequisites: [Prerequisite("Amp CLI", installed("amp"), "Amp")], command: "amp login")
         case "queue-steer":
@@ -169,11 +144,6 @@ extension Feature {
     var action: String {
         switch id {
         case "ui-harness": "Control Chrome and Mac"
-        case "browser": "Use a separate browser"
-        case "surf": "Use Chrome with Surf"
-        case "computer-use": "Use Mac with ChatGPT"
-        case "pi-computer-use": "Use Pi’s Mac helper"
-        case "pi-computer-use-mcp": "Share helper with Claude"
         case "voice": "Dictate a message"
         case "realtime-voice": "Talk in real time"
         case "web-access": "Search the web"
@@ -241,7 +211,7 @@ struct FeatureDetail: View {
             Button("Cancel", role: .cancel) {}
             Button("Install") { prerequisite.launch(item, open: setup.open) }
         } message: { item in
-            Text(item.installer == "ChatGPT" ? "The Vibes updater may quit and replace the older ChatGPT app. Save your work first." : "Install \(item.id) on this Mac. Follow the prompts in Terminal, then return here to recheck.")
+            Text("Install \(item.id) on this Mac. Follow the prompts in Terminal, then return here to recheck.")
         }
     }
 }
@@ -254,7 +224,7 @@ private struct FeatureGuide: View {
 
     var body: some View {
         if item.id == "ui-harness" {
-            Label("Use Browser for a separate profile. Your signed-in tabs may contain private information and session data.", systemImage: "person.crop.circle")
+            Label("Pi works in your signed-in Chrome, which may contain private information and session data. Ask for a separate logged-out window when a task shouldn’t use your accounts.", systemImage: "person.crop.circle")
                 .foregroundStyle(Color.bodyText).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         let live = item.id == "realtime-voice"
@@ -278,7 +248,6 @@ private struct FeatureGuide: View {
                 Text(action).font(.callout).foregroundStyle(Color.bodyText)
             }
         }
-        if item.replaced { Text("Off by default while UI Harness is on.").foregroundStyle(Color.action) }
         if info.helper == .unavailable || !info.prerequisites.isEmpty {
             HStack {
                 Text("On this Mac").sectionTitle()

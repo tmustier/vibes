@@ -89,7 +89,7 @@ private struct PermissionSteps: View {
             } else if pane == .microphone {
                 Text("Start voice in Pi to request access. Allow the app named by macOS, then check its switch here. If it isn’t listed, start a recording first.")
             } else {
-                Text("Start Computer Use in Pi. In System Settings, turn on the app named in the macOS prompt. Check the result with /computer-use-status in Pi.")
+                Text("Run /ui-harness-setup in Pi. In System Settings, turn on the terminal app you run Pi in, then /reload in Pi.")
             }
             Text("If macOS asks, quit and reopen the app you just allowed.").foregroundStyle(Color.muted)
             Button("Back to Vibes", action: done).buttonStyle(ActionButton(primary: true))

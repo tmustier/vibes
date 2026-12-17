@@ -1,8 +1,11 @@
 # Sourced by scripts/pi-park. Pi needs about half a second to load before it draws anything, so
-# the launcher paints the bottom of Pi's screen straight away: the editor box with the cursor in
-# it and the folder below. While Pi loads, the terminal echoes what the user types into that
-# box; Pi already reads input typed before it was ready, so the same text appears in its real
-# editor when it takes over the screen.
+# the launcher paints a skeleton of the bottom of Pi's screen straight away: the editor box with
+# the cursor in it, where session-hud's box sits, and an empty footer row below. The border is
+# faint text in the terminal's own colours, so it follows the user's terminal theme. While Pi
+# loads, the terminal echoes what the user types into that box; Pi already reads input typed
+# before it was ready, so the same text appears in its real editor when it takes over the
+# screen. The park extension holds Pi's first frames until the finished screen is ready
+# (PI_PARK_HOLD), so the skeleton is replaced in one step instead of blanking first.
 #
 # The placeholder goes on the terminal's alternate screen, where fullscreen Pi draws, so the
 # user's shell screen is untouched when Pi exits. It is painted only when the start is certain
@@ -57,15 +60,16 @@ pi_park_wants_placeholder() {
 }
 
 pi_park_paint_placeholder() {
-	local rows=${LINES:-0} cols=${COLUMNS:-0} bar folder
+	local rows=${LINES:-0} cols=${COLUMNS:-0} bar
 	(( rows > 4 && cols > 10 )) || return 1
 	bar=${(pl:cols-2::─:)}
-	folder=${PWD/#$HOME/~}
-	(( ${#folder} > cols - 2 )) && folder="…${folder: -$(( cols - 3 ))}"
-	# Switch to the alternate screen, draw the editor box on the bottom rows above a dim footer,
-	# and leave the cursor inside the box, as Pi's own editor does.
-	printf '\e[?1049h\e[H\e[2J\e[%d;1H╭%s╮\r\n│%*s│\r\n╰%s╯\r\n\e[2m %s\e[0m\e[%d;3H' \
-		$(( rows - 3 )) "$bar" $(( cols - 2 )) '' "$bar" "$folder" $(( rows - 2 ))
+	# Switch to the alternate screen, draw a faint editor box above the bottom row, and put the
+	# cursor inside the box. Pi hides the terminal's cursor and draws its own block in reverse
+	# video, which can differ from the terminal's cursor in colour, shape and blinking, so the
+	# placeholder does the same. Typed text echoes over the block; Pi draws its cursor again
+	# when it takes over. Pi shows the terminal's cursor again on exit.
+	printf '\e[?1049h\e[H\e[2J\e[%d;1H\e[2m╭%s╮\r\n│%*s│\r\n╰%s╯\e[0m\e[%d;3H\e[7m \e[27m\e[?25l\e[%d;3H' \
+		$(( rows - 3 )) "$bar" $(( cols - 2 )) '' "$bar" $(( rows - 2 )) $(( rows - 2 ))
 }
 
 # Returns to the shell screen when the first Pi stopped before its first session started (the
@@ -81,5 +85,5 @@ pi_park_leave_placeholder() {
 		printf '\r\n\e[2mPi exited (status %d). Press any key.\e[0m' "$code"
 		read -s -k 1
 	fi
-	printf '\e[?1049l'
+	printf '\e[?25h\e[?1049l'
 }

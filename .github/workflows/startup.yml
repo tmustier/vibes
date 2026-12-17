@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   portable:
-    # The locked dependency tree includes a macOS-only Computer Use package.
+    # Vibes targets macOS; the portable checks run there too.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

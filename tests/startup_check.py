@@ -18,12 +18,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = {
-    "onboard", "mcp", "search", "computer-use-status", "fast", "hud",
+    "onboard", "mcp", "search", "fast", "hud",
     "contextimate", "drill", "live-voice", "predictions", "read-agent-instructions:stats",
-    "papercuts-review", "do-less", "skill:bro", "skill:surf", "skill:extending-pi", "skill:google-workspace-stack",
+    "papercuts-review", "do-less", "skill:bro", "skill:extending-pi", "skill:google-workspace-stack",
     "skill:linkedin-lookup", "skill:unslop", "skill:visual-verify", "skill:tmux",
     "subagents", "wakes", "wut", "paste", "code", "usage", "ysk",
-    "browser-import", "browser-status", "browser-reset",
     "persistent", "codex-provider", "skill:amp-orbs", "open", "voice-settings", "skill:chrome-cookies",
     "skill:radius-api", "skill:ask-granola", "skill:socratic-tutor", "skill:theory-of-mind", "claude-code-status",
 }

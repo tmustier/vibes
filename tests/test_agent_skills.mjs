@@ -16,7 +16,7 @@ const skill = (dir, name) => {
 };
 const isLink = (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 // The user's setup: a plain Pi skill, a linked one, one inside a repository, one whose name is taken
-// in ~/.agents/skills, a Claude Code skill named like a Vibes one, and Vibes' surf switched off.
+// in ~/.agents/skills, a Claude Code skill named like a Vibes one, and a retired surf choice.
 skill(join(agent, "skills/mine"), "mine");
 skill(join(home, "projects/linked"), "linked");
 mkdirSync(join(agent, "skills"), { recursive: true });
@@ -64,7 +64,16 @@ try {
 	assert.ok(!existsSync(join(agent, "vibes-agent-skills.json")) && !existsSync(join(home, "claude-calls")));
 	assert.ok(!isLink(shared("pi")) && !isLink(claude("chrome-cookies")));
 
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { surf: false } }));
+	// What an earlier Vibes recorded: links to Surf's skills, which are gone with surf-cli, and Codex
+	// Computer Use as Claude Code's server.
+	const oldSurf = join(root, "node_modules/surf-cli/skills/surf");
+	const oldCodex = { command: process.execPath, args: [join(root, "node_modules/codex-computer-use-mcp/dist/mcp-server.js")] };
+	execFileSync("ln", ["-s", oldSurf, join(home, ".agents/skills/surf")]);
+	execFileSync("ln", ["-s", join(home, ".agents/skills/surf"), join(home, ".claude/skills/surf")]);
+	writeFileSync(join(agent, "vibes-agent-skills.json"), JSON.stringify({ shared: { surf: oldSurf }, claude: { surf: join(home, ".agents/skills/surf") }, moved: [], computerUse: oldCodex }));
+	writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { "vibes-computer-use": { type: "stdio", ...oldCodex } } }));
+
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: {} }));
 	sync();
 	// Vibes skills are linked into the shared folder; Pi-only ones and switched-off ones are not.
 	assert.equal(readlinkSync(shared("amp-orbs")), join(root, "skills/amp-orbs"));
@@ -74,7 +83,7 @@ try {
 	assert.equal(readlinkSync(shared("theory-of-mind")), join(root, "skills/theory-of-mind"));
 	assert.equal(readlinkSync(shared("pi")), join(root, "agent-skills/pi"));
 	assert.ok(!existsSync(shared("unslop")) && !existsSync(shared("extending-pi")));
-	assert.ok(!existsSync(shared("surf")) && !existsSync(shared("deep-x-research")), "surf is switched off");
+	assert.ok(!isLink(shared("surf")) && !isLink(claude("surf")), "the recorded links to Surf's removed skills go");
 
 	// The user's own skills: a plain one moves and leaves a link; linked and repository ones stay put.
 	assert.ok(!isLink(shared("mine")) && isLink(join(agent, "skills/mine")));
@@ -89,7 +98,9 @@ try {
 	assert.equal(readlinkSync(claude("ask-granola")), shared("ask-granola"));
 	assert.equal(readlinkSync(claude("mine")), shared("mine"));
 	assert.ok(!isLink(claude("visual-verify")), "Claude Code's own visual-verify stays");
-	assert.match(readFileSync(join(home, "claude-calls"), "utf8"), /^mcp add -s user vibes-computer-use -- .*codex-computer-use-mcp/m);
+	// The recorded Codex Computer Use server goes, and nothing replaces it until UI Harness is built.
+	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), "mcp remove vibes-computer-use -s user\n");
+	assert.deepEqual(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers, {});
 
 	// The user's own links to Vibes skills already do the job; they stay theirs and stay put.
 	assert.equal(readlinkSync(shared("chrome-cookies")), join(root, "skills/chrome-cookies"));
@@ -100,41 +111,23 @@ try {
 	// Running again changes nothing.
 	const calls = readFileSync(join(home, "claude-calls"), "utf8");
 	sync();
-	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "Computer Use is added once");
+	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "nothing more to add or remove");
 	assert.ok(!isLink(shared("mine")));
 
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { surf: false, "amp-orbs": false } }));
+	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "amp-orbs": false } }));
 	sync();
 	assert.ok(!isLink(shared("amp-orbs")) && !isLink(claude("amp-orbs")), "Amp opt-out removes shared links");
 
-	// The experimental pi-computer-use bridge replaces Codex Computer Use, run against the `pi` on PATH.
-	const piRoot = join(home, "pi-install/lib/node_modules/@earendil-works/pi-coding-agent");
-	mkdirSync(join(piRoot, "dist"), { recursive: true });
-	writeFileSync(join(piRoot, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent" }));
-	writeFileSync(join(piRoot, "dist/cli.js"), "", { mode: 0o755 });
-	execFileSync("ln", ["-s", join(piRoot, "dist/cli.js"), join(bin, "pi")]);
+	// UI Harness: Claude Code's browser and desktop server, and a shared skill, once built.
 	const server = () => JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers["vibes-computer-use"];
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false, "pi-computer-use-mcp": true } }));
-	sync();
-	assert.match(server().args[0], /codex-computer-use-mcp/, "the bridge needs pi-computer-use on too");
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false, "pi-computer-use": true, "pi-computer-use-mcp": true } }));
-	sync();
-	assert.deepEqual(server().args, [join(root, "scripts/pi-computer-use-mcp.mjs"), "--pi", piRoot]);
-	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "agent-skills": true, surf: false, "pi-computer-use": true } }));
-	sync();
-	assert.match(server().args[0], /codex-computer-use-mcp/, "switching the bridge off restores Codex Computer Use");
-
-	// UI Harness: replaces surf/deep-x-research skills and Claude Code's Computer Use server once built.
 	const uiHarnessRoot = join(agent, "vibes-ui-harness");
 	const uiHarnessBin = join(uiHarnessRoot, "bin/ui-harness");
 	const uiHarnessApp = process.platform === "darwin" ? join(uiHarnessRoot, "UI Harness Mac Tools.app") : null;
 	const uiHarnessSkill = join(uiHarnessRoot, "skill");
 	writeFileSync(join(agent, "vibes.json"), JSON.stringify({ features: { "amp-orbs": false, "ui-harness": true } }));
 	sync();
-	assert.equal(server(), undefined, "unbuilt ui-harness removes old Computer Use server instead of falling back");
-	assert.ok(!isLink(shared("amp-orbs")) && !isLink(claude("amp-orbs")));
+	assert.equal(server(), undefined, "an unbuilt ui-harness adds no Claude Code server");
 	assert.ok(!isLink(shared("ui-harness")), "never link an unbuilt skill");
-	assert.ok(!existsSync(shared("surf")) && !existsSync(shared("deep-x-research")), "ui-harness disables surf skills");
 	mkdirSync(dirname(uiHarnessBin), { recursive: true });
 	writeFileSync(uiHarnessBin, "#!/bin/sh\n");
 	skill(uiHarnessSkill, "ui-harness");

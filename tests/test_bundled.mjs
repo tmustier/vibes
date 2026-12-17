@@ -13,9 +13,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const load = async (name) => (await import(pathToFileURL(path.join(root, "extensions", `${name}.ts`)))).default;
 const extendingPi = await load("extending-pi"); // pi-extensions: skills only
-// Surf retains two skills after pi-extensions retired its nested skill-creator. Exercise
-// partial skill overlap without running Surf's unrelated extension in this unit fixture.
-const surfSkills = bundled(new URL("../extensions/surf.ts", import.meta.url).href, { package: "surf-cli", skills: ["skills/surf/SKILL.md", "skills/deep-x-research/SKILL.md"], noExtensions: true });
+// A real two-skill bundle from mitsupi, to exercise partial skill overlap. It borrows the name of a
+// wrapper this file doesn't otherwise load, because a wrapper must be a Vibes feature.
+const skillPair = bundled(new URL("../extensions/radius-api.ts", import.meta.url).href, { package: "mitsupi", skills: ["skills/tmux/SKILL.md", "skills/uv/SKILL.md"], noExtensions: true });
 const tmux = await load("tmux"); // mitsupi: the tmux skill only
 const whimsical = await load("whimsical"); // mitsupi: one extension entry
 assert.equal(fs.existsSync(path.join(root, "extensions", "notify.ts")), false, "completion popup is not bundled");
@@ -55,15 +55,15 @@ const install = (dir, name = "pi-extensions") => {
 };
 const gitInstall = (repo = "tmustier/pi-extensions", name) => () => install(path.join(agentDir, "git", "github.com", repo), name);
 const projectInstall = () => install(path.join(project, ".pi", "npm", "node_modules", "pi-extensions"));
-const surfSource = "git:github.com/nicobailon/surf-cli";
-const surfInstall = () => {
-	const dir = path.join(agentDir, "git", "github.com", "nicobailon", "surf-cli");
-	for (const name of ["surf", "deep-x-research"]) {
+const pairSource = "git:github.com/mitsuhiko/agent-stuff";
+const pairInstall = () => {
+	const dir = path.join(agentDir, "git", "github.com", "mitsuhiko", "agent-stuff");
+	for (const name of ["tmux", "uv"]) {
 		const skill = path.join(dir, "skills", name, "SKILL.md");
 		fs.mkdirSync(path.dirname(skill), { recursive: true });
 		fs.writeFileSync(skill, `---\nname: ${name}\ndescription: test\n---\n`);
 	}
-	fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "surf-cli", pi: { skills: ["skills"] } }));
+	fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "mitsupi", pi: { skills: ["skills"] } }));
 };
 
 // Loads a wrapper as Pi's pre-trust pass does, with these settings (after `setup` fakes any
@@ -182,9 +182,9 @@ assert.equal((await start(codeActions, { global: [codeCopy] }, codeCopyInstall))
 assert.ok((await start(codeActions, { global: [{ ...codeCopy, extensions: ["!code-actions/index.ts"] }] }, codeCopyInstall)).other > 0, "excluded personal module leaves Vibes in place");
 
 // A copy that loads only some of the bundled skills: the rest still load from the bundle.
-assert.equal((await skills(await start(surfSkills))).length, 2, "Surf supplies a real two-skill bundle");
-const partial = await start(surfSkills, { global: [{ source: surfSource, skills: ["skills/surf/SKILL.md"] }] }, surfInstall);
-assert.deepEqual((await skills(partial)).map((file) => path.relative(path.join(root, "node_modules", "surf-cli"), file)), [path.join("skills", "deep-x-research", "SKILL.md")]);
+assert.equal((await skills(await start(skillPair))).length, 2, "mitsupi supplies a real two-skill bundle");
+const partial = await start(skillPair, { global: [{ source: pairSource, skills: ["skills/tmux/SKILL.md"] }] }, pairInstall);
+assert.deepEqual((await skills(partial)).map((file) => path.relative(path.join(root, "node_modules", "mitsupi"), file)), [path.join("skills", "uv", "SKILL.md")]);
 
 // Resuming a session from another folder loads extensions for the session's folder, not the
 // process's: the bundled copy steps aside there only for that folder's own copy.
@@ -413,15 +413,15 @@ assert.deepEqual(await sessionStart(await reload(extendingPi), true), [], "resol
 // covered. The remaining bundled skills still load. No personal copy means no notice.
 for (const [filter, expectedSkills] of [
 	[undefined, 0],
-	[{ skills: ["skills/surf/SKILL.md"] }, 1],
+	[{ skills: ["skills/tmux/SKILL.md"] }, 1],
 ]) {
 	const notices = [];
-	const registration = await start(surfSkills, { global: [{ source: surfSource, ...filter }] }, surfInstall);
+	const registration = await start(skillPair, { global: [{ source: pairSource, ...filter }] }, pairInstall);
 	const files = await skills(registration, true, notices);
 	assert.equal(files.length, expectedSkills);
-	if (filter) assert.ok(files[0].endsWith("deep-x-research/SKILL.md"));
+	if (filter) assert.ok(files[0].endsWith("uv/SKILL.md"));
 	assert.equal(notices.length, 1);
-	assert.match(notices[0], /Pi is using your own copies of 1 bundled package.*\n<dim>- surf-cli<\/dim>/);
+	assert.match(notices[0], /Pi is using your own copies of 1 bundled package.*\n<dim>- mitsupi<\/dim>/);
 }
 const noCopyNotices = [];
 assert.equal((await skills(await start(extendingPi), true, noCopyNotices)).length, 1);
@@ -451,7 +451,7 @@ const resources = await new DefaultPackageManager({ cwd: outside, agentDir, sett
 // YSK must see requests after the other bundled hooks. Check Pi's resolved load order.
 const extensions = resources.extensions.filter(({ enabled }) => enabled).map(({ path: file }) => path.basename(file));
 assert.equal(extensions.at(-1), "you-should-know.ts", "YSK must load after the bundled request rewriters");
-for (const retired of ["continue-shortcut.ts", "files-widget.ts"]) {
+for (const retired of ["continue-shortcut.ts", "files-widget.ts", "browser.ts", "surf.ts", "computer-use.ts", "pi-computer-use.ts"]) {
 	assert.equal(extensions.includes(retired), false, `${retired} is no longer bundled`);
 }
 

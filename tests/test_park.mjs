@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import park, { decodeParkRecord, encodeParkRecord, relaunchArgs } from "../extensions/park.ts";
+import park, { decodeParkRecord, encodeParkRecord, holdFirstFrames, relaunchArgs, resumeCommand } from "../extensions/park.ts";
+import { homedir } from "node:os";
 
 const WRAPPER = new URL("../scripts/pi-park", import.meta.url).pathname;
 // The park wrapper reads feature choices from the agent directory; keep the host's out of the test.
@@ -65,6 +66,92 @@ test("relaunchArgs pins the parked model instead of the original --model flag", 
 	assert.deepEqual(relaunchArgs([], "/s.jsonl", undefined, undefined), ["--session", "/s.jsonl"]);
 });
 
+function fakeStream() {
+	const written = [];
+	return { written, write(chunk) { written.push(chunk); return true; } };
+}
+
+test("holdFirstFrames keeps the placeholder up from Pi's clear until the frame after release", () => {
+	const stream = fakeStream();
+	const original = stream.write;
+	const hold = holdFirstFrames(stream, 60_000);
+	stream.write("\x1b[?2004h");
+	stream.write("\x1b[?1049h\x1b[2J\x1b[H");
+	stream.write("\x1b[?2026hbare editor\x1b[?2026l");
+	hold.releaseAfterNextFrame();
+	stream.write("\x1b[?2026hhud editor\x1b[?2026l");
+	stream.write("\x1b[?2026hlater\x1b[?2026l");
+	assert.deepEqual(stream.written, [
+		"\x1b[?2004h",
+		"\x1b[?2026h\x1b[?1049h\x1b[2J\x1b[H",
+		"\x1b[?2026hbare editor",
+		"\x1b[?2026hhud editor\x1b[?2026l",
+		"\x1b[?2026hlater\x1b[?2026l",
+	]);
+	assert.equal(stream.write, original, "the stream is restored once released");
+	hold.release();
+	assert.equal(stream.written.length, 5, "a second release writes nothing");
+});
+
+test("holdFirstFrames ends synchronized output itself on release or after its limit", async () => {
+	const stream = fakeStream();
+	holdFirstFrames(stream, 5);
+	stream.write("\x1b[?1049h");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(stream.written.at(-1), "\x1b[?2026l");
+	const early = fakeStream();
+	const hold = holdFirstFrames(early, 60_000);
+	early.write("\x1b[?1049h");
+	early.write("frame\x1b[?2026l");
+	hold.release();
+	assert.deepEqual(early.written, ["\x1b[?2026h\x1b[?1049h", "frame", "\x1b[?2026l"]);
+});
+
+test("holdFirstFrames never starts holding when Pi did not enter the alternate screen first", () => {
+	const stream = fakeStream();
+	const original = stream.write;
+	const hold = holdFirstFrames(stream, 60_000);
+	stream.write("printed output\n");
+	hold.releaseAfterNextFrame();
+	stream.write("\x1b[?1049h");
+	assert.deepEqual(stream.written, ["printed output\n", "\x1b[?1049h"]);
+	assert.equal(stream.write, original);
+});
+
+test("resumeCommand matches the command Pi reports to the terminal while it runs", () => {
+	const session = {
+		cwd: "/work",
+		sessionFile: "/home/agent/sessions/--work--/2026_01a27f32.jsonl",
+		sessionId: "01a27f32-6112-7474-8223-0e9535c14a64",
+		sessionDir: "/home/agent/sessions/--work--",
+		agentDir: join(homedir(), ".pi", "agent"),
+	};
+	// Rex's built-in rule trusts exactly `pi --session <uuid>`.
+	assert.deepEqual(resumeCommand(["--continue", "--model", "a/b", "--park-after", "5"], session, "/work"), [
+		"pi",
+		"--session",
+		"01a27f32-6112-7474-8223-0e9535c14a64",
+	]);
+	// Restrictions come back, as typed, so a session never resumes with fewer of them.
+	assert.deepEqual(resumeCommand(["--no-tools", "-e", "./ext.ts"], session, "/work"), [
+		"pi",
+		"--session",
+		"01a27f32-6112-7474-8223-0e9535c14a64",
+		"--no-tools",
+		"-e",
+		"./ext.ts",
+	]);
+	assert.equal(resumeCommand(["-e", "./ext.ts"], session, "/elsewhere"), undefined);
+	// A file outside the session directory goes by its path; a custom agent dir is named.
+	assert.deepEqual(resumeCommand([], { ...session, sessionFile: "/tmp/s.jsonl", agentDir: "/agent" }, "/work"), [
+		"pi",
+		"--agent-dir",
+		"/agent",
+		"--session",
+		"/tmp/s.jsonl",
+	]);
+});
+
 test("park record survives a NUL-separated round trip", () => {
 	const record = { cwd: "/w", title: "deal x", sessionFile: "/s.jsonl", argv: ["--session", "/s.jsonl"] };
 	const encoded = encodeParkRecord(record);
@@ -117,7 +204,11 @@ function fakeCtx(overrides = {}) {
 		shutdowns: 0,
 		editorText: "",
 		confirmAnswer: true,
-		sessionManager: { getSessionFile: () => "/sessions/s.jsonl" },
+		sessionManager: {
+			getSessionFile: () => "/sessions/s.jsonl",
+			getSessionId: () => "01a27f32-6112-7474-8223-0e9535c14a64",
+			getSessionDir: () => "/sessions",
+		},
 		isIdle: () => true,
 		hasPendingMessages: () => false,
 		waitForIdle: async () => {},
@@ -199,6 +290,14 @@ test("/park writes the record, names the session, and shuts down", async () => {
 		assert.equal(record.sessionFile, "/sessions/s.jsonl");
 		assert.deepEqual(record.argv.slice(-2), ["--session", "/sessions/s.jsonl"]);
 		assert.equal(readFileSync(`${parkFile}.draft`, "utf8"), "half-typed");
+		assert.deepEqual(readFileSync(`${parkFile}.resume`, "utf8").split("\0"), [
+			"/work",
+			"pi",
+			"--agent-dir",
+			process.env.PI_CODING_AGENT_DIR,
+			"--session",
+			"01a27f32-6112-7474-8223-0e9535c14a64",
+		]);
 
 		const restored = {};
 		assert.equal(existsSync(`${parkFile}.started`), false);

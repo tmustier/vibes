@@ -16,7 +16,7 @@ export HOME=$scratch_home
 unset PI_SUBAGENT_CHILD PI_SUBAGENT_PARENT_SESSION PI_SUBAGENT_RUNNER_PID PI_ASYNC_NATIVE_RUNNER
 cat >"$PI_CODING_AGENT_DIR/settings.json" <<JSON
 {"packages": ["$PWD",
-	{"source": "$PWD/node_modules/surf-cli", "extensions": [], "skills": []},
+	{"source": "$PWD/node_modules/mitsupi", "extensions": [], "skills": [], "prompts": [], "themes": []},
 	{"source": "$PWD/node_modules/pine-of-glass", "extensions": ["extensions/pi-traceline/index.ts"], "skills": [], "prompts": []}
 ]}
 JSON
@@ -26,13 +26,13 @@ output=$(scripts/vibes inventory) || { echo "FAIL: vibes inventory exited non-ze
 node -e '
 	const assert = require("node:assert/strict");
 	const inventory = JSON.parse(process.argv[1]);
-	const surf = inventory.skills.find((skill) => skill.name === "surf");
-	assert.ok(surf?.inContext && surf.from === "Vibes (surf-cli)", `surf skill: ${JSON.stringify(surf)}`);
+	const tmux = inventory.skills.find((skill) => skill.name === "tmux");
+	assert.ok(tmux?.inContext && tmux.from === "Vibes (mitsupi)", `tmux skill: ${JSON.stringify(tmux)}`);
 	assert.equal(inventory.tools.find((tool) => tool.name === "subagent")?.from, "Vibes (pi-subagents)");
 	assert.ok(inventory.tools.some((tool) => !tool.active), "no inactive tools reported");
 	const sections = inventory.context.sections.map((section) => section.id);
 	for (const id of ["system", "skills", "tools"]) assert.ok(sections.includes(id), `context section ${id} missing: ${sections}`);
-	for (const [wrapper, steppedAside] of [["surf", false], ["contextimate", false], ["traceline", true]]) {
+	for (const [wrapper, steppedAside] of [["tmux", false], ["whimsical", false], ["contextimate", false], ["traceline", true]]) {
 		const entry = inventory.extensions.find((item) => item.from === "Vibes" && item.path === `extensions/${wrapper}.ts`);
 		assert.equal(entry?.bundles.steppedAside, steppedAside, wrapper);
 	}

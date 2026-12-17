@@ -170,10 +170,10 @@ import SwiftUI
         func feature(_ name: String) -> Feature { setup.feature(name)! }
         await setup.refreshes.loadTools()
         let tools = setup.tools!
-        assert(tools.details("ui-harness", piComputerEnabled: false).helper == .notBuilt)
+        assert(tools.details("ui-harness").helper == .notBuilt)
         for id in Page.capabilities.ids + Page.skills.ids + Page.allCases.filter(\.isAgent).flatMap(\.ids) + Page.shortcuts.ids {
             assert(setup.feature(id) != nil)
-            let capability = tools.details(id, piComputerEnabled: false)
+            let capability = tools.details(id)
             assert(!capability.instructions.isEmpty && !capability.example.isEmpty)
             if Page.shortcuts.ids.contains(id) { assert(capability.command == feature(id).action) }
             if id == "queue-steer" { assert(capability.instructions.contains("/reload") && !capability.keys.isEmpty) }
@@ -184,7 +184,7 @@ import SwiftUI
                 }
             }
         }
-        assert(tools.details("voice", piComputerEnabled: false).permissions == [.microphone])
+        assert(tools.details("voice").permissions == [.microphone])
 
         let partial = Setup(directory: directory.appending(path: "partial/.pi/agent"))
         let lib = partial.installation.root.appending(path: "lib")
@@ -195,13 +195,15 @@ import SwiftUI
         """
         try helper.write(to: lib.appending(path: "ui-harness.ts"), atomically: true, encoding: .utf8)
         await partial.refreshes.loadTools()
-        let harness = partial.tools!.details("ui-harness", piComputerEnabled: false)
+        let harness = partial.tools!.details("ui-harness")
         assert(harness.helper?.app?.path == "/Applications/Example.app" && harness.permissions == [.accessibility, .screen])
-        let unknown = partial.tools!.details("pi-computer-use", piComputerEnabled: false)
+        let missing = Setup(directory: directory.appending(path: "missing"))
+        await missing.refreshes.loadTools()
+        let unknown = missing.tools!.details("ui-harness")
         assert(unknown.helper == .unavailable && unknown.prerequisites.isEmpty)
         assert(!fm.fileExists(atPath: config.path))
         await setup.startup.run {
-            try Data(#"{"features":{"browser":false}}"#.utf8).write(to: config)
+            try Data(#"{"features":{"web-access":false}}"#.utf8).write(to: config)
             await setup.refresh()
             try fm.removeItem(at: config)
             await setup.refresh()
@@ -210,54 +212,49 @@ import SwiftUI
         }
         assert(setup.verification == .invalidated)
         await setup.startup.run { Data() }
-        assert(feature("browser").defaultEnabled && feature("browser").choice == .default)
-        func toggleBrowser(_ value: Bool) async {
-            setup.set(feature("browser"), feature("browser").choice(for: value))
-            assert(feature("browser").enabled == value)
-            assert(feature("browser").replaced == (!value && feature("ui-harness").enabled))
+        // UI Harness is on by default and the only browser and desktop feature; retired names are not offered.
+        assert(feature("ui-harness").enabled && feature("ui-harness").bundleEnabled)
+        for retired in ["browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"] { assert(setup.feature(retired) == nil) }
+        assert(feature("web-access").defaultEnabled && feature("web-access").choice == .default)
+        func toggleWeb(_ value: Bool) async {
+            setup.set(feature("web-access"), feature("web-access").choice(for: value))
+            assert(feature("web-access").enabled == value)
             await setup.refresh()
         }
-        await toggleBrowser(false)
+        await toggleWeb(false)
         assert(setup.verification == .invalidated && setup.featureStore.state == .saved)
-        assert(feature("browser").defaultEnabled && feature("browser").choice == .off)
+        assert(feature("web-access").defaultEnabled && feature("web-access").choice == .off)
         setup.browser.personalOnly = true
-        assert(setup.browserSections(on: .features, query: "").flatMap(\.rows).map(\.id) == ["browser"])
+        assert(setup.browserSections(on: .features, query: "").flatMap(\.rows).map(\.id) == ["web-access"])
         setup.browser.personalOnly = false
-        await toggleBrowser(true)
-        assert(feature("browser").choice == .default)
-        setup.toggle("browser")
-        assert(!feature("browser").enabled && setup.featureStore.state == .saving)
+        await toggleWeb(true)
+        assert(feature("web-access").choice == .default)
+        setup.toggle("web-access")
+        assert(!feature("web-access").enabled && setup.featureStore.state == .saving)
         setup.toggle("voice")
-        setup.toggle("browser")
-        assert(feature("browser").enabled && !feature("voice").enabled)
+        setup.toggle("web-access")
+        assert(feature("web-access").enabled && !feature("voice").enabled)
         await setup.refresh()
         let persistedFeatures = try await setup.installation.features()
         assert(setup.featureStore.state != .saving && setup.features == persistedFeatures)
-        assert(feature("browser").choice == .default && feature("voice").choice == .off)
-        setup.set(feature("ui-harness"), .on)
-        await setup.refresh()
-        assert(feature("browser").replaced && !feature("browser").enabled)
-        await toggleBrowser(true)
-        assert(feature("browser").choice == .on && !feature("browser").defaultEnabled)
-        assert(feature("browser").bundleEnabled && !feature("ui-harness").bundleEnabled)
-        await toggleBrowser(false)
-        assert(feature("browser").replaced && feature("browser").choice == .default)
-        await toggleBrowser(true)
-        let external = #"{"keepModels":["example"],"features":{"browser":true,"ui-harness":true,"voice":false,"files-widget":false}}"#
+        assert(feature("web-access").choice == .default && feature("voice").choice == .off)
+        // Retired names in vibes.json stay as the user left them.
+        await toggleWeb(false)
+        let external = #"{"keepModels":["example"],"features":{"web-access":false,"ui-harness":true,"voice":false,"files-widget":false,"browser":true}}"#
         try Data(external.utf8).write(to: config)
-        setup.set(feature("browser"), .default)
+        setup.set(feature("web-access"), .default)
         await setup.refresh()
-        assert(feature("browser").replaced && !feature("voice").enabled)
+        assert(feature("web-access").enabled && !feature("voice").enabled)
         struct Preferences: Decodable {
             let features: [String: Bool]
             let keepModels: [String]
         }
         let saved = try JSONDecoder().decode(Preferences.self, from: Data(contentsOf: config))
-        assert(saved.features == ["ui-harness": true, "voice": false, "files-widget": false])
+        assert(saved.features == ["ui-harness": true, "voice": false, "files-widget": false, "browser": true])
         assert(saved.keepModels == ["example"])
         let invalid = Data(#"{"features":{"future":true}}"#.utf8)
         try invalid.write(to: config)
-        setup.set(feature("browser"), .off)
+        setup.set(feature("web-access"), .off)
         setup.set(feature("voice"), .on)
         let store = setup.featureStore
         var prompts = 0
@@ -271,7 +268,7 @@ import SwiftUI
         assert(discard)
         let untouched = try Data(contentsOf: config)
         assert(untouched == invalid && setup.featureStore.problem != nil && !setup.features.isEmpty)
-        assert(feature("browser").choice == .off && feature("voice").choice == .on)
+        assert(feature("web-access").choice == .off && feature("voice").choice == .on)
         try Data(external.utf8).write(to: config)
         await setup.refresh()
         let afterReturn = try Data(contentsOf: config)
@@ -284,7 +281,7 @@ import SwiftUI
         assert(retried && !store.hasUnsavedChanges)
         let recovered = try await setup.installation.features()
         assert(setup.featureStore.problem == nil && setup.features == recovered)
-        assert(feature("browser").choice == .off && feature("voice").choice == .on)
+        assert(feature("web-access").choice == .off && feature("voice").choice == .on)
 
         setup.set(feature("voice"), .off)
         assert(store.state == .saving)

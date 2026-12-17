@@ -6,11 +6,10 @@ struct Feature: Decodable, Identifiable, Equatable {
 
     let id: String
     var choice: Choice
-    let defaultEnabled, bundleEnabled, replacedByHarness: Bool
+    let defaultEnabled, bundleEnabled: Bool
 
     var personal: Bool { choice != .default }
     var enabled: Bool { personal ? choice == .on : defaultEnabled }
-    var replaced: Bool { !personal && replacedByHarness }
 
     func choice(for value: Bool) -> Choice {
         value == defaultEnabled ? .default : (value ? .on : .off)

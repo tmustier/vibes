@@ -186,6 +186,11 @@ async function install() {
 			return;
 		}
 		const env = buildEnv();
+		// ui-harness is on by default, so most Macs meet Go here for the first time: install it with Homebrew.
+		if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0
+			&& spawnSync("brew", ["--version"], { env, stdio: "ignore" }).status === 0) {
+			run("brew", ["install", "--formula", "--quiet", "go"]);
+		}
 		if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0) {
 			throw new Error("Building UI Harness needs Go: run `brew install go`.");
 		}

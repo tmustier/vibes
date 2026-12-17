@@ -10,6 +10,11 @@
 emulate -L zsh
 zmodload zsh/datetime
 
+# While a session is parked, the launcher runs this file again to wait (lib/pi-park-wait.zsh).
+if [[ $1 == --pi-park-wait ]]; then
+	source "${0:A:h}/lib/pi-park-wait.zsh"
+fi
+
 # zsh only hands the terminal to foreground jobs in interactive mode. Re-enter
 # without startup files, and enable job control without changing piped calls.
 if [[ -t 0 && -t 1 ]]; then
@@ -28,6 +33,10 @@ for dir in $path; do
 	real_pi="$candidate"
 	break
 done
+# Holds only `pi`, a link to this launcher. Pi and the parked waiter start with it first on
+# PATH, so after a terminal restart (OSC 7577) `pi --session <id>` reopens through the launcher
+# however the user's shell reaches it: an alias, a link, or any PATH order.
+park_bin="${self:h}/park-bin"
 if [[ -z "$real_pi" ]]; then
 	print -u2 -- "pi wrapper: no other pi executable found on PATH"
 	exit 127
@@ -39,6 +48,8 @@ wake_file="$PI_PARK_FILE.wake"
 draft_file="$PI_PARK_FILE.draft"
 wakeon_file="$PI_PARK_FILE.wakeon"
 started_file="$PI_PARK_FILE.started"
+resume_file="$PI_PARK_FILE.resume"
+waiter_file="$PI_PARK_FILE.waiter"
 typeset -a args record
 args=("$@")
 session_file=""
@@ -47,30 +58,21 @@ source "${self:h}/lib/pi-park-placeholder.zsh"
 placeholder=0
 if pi_park_wants_placeholder "$@" && pi_park_paint_placeholder; then
 	placeholder=1
+	# Tells the park extension in this first Pi to hold its first frames (extensions/park.ts).
+	export PI_PARK_HOLD=1
 	# A signal that ends the launcher before Pi starts must not strand the terminal there.
-	trap 'printf "\e[?1049l"; exit 129' HUP
-	trap 'printf "\e[?1049l"; exit 143' TERM
+	trap 'printf "\e[?25h\e[?1049l"; exit 129' HUP
+	trap 'printf "\e[?25h\e[?1049l"; exit 143' TERM
 fi
 
-# True when a wake-up the parked session scheduled is due: "at <epoch s>", "pid <n>" or
-# "path <file>" per line. The relaunched Pi decides which wake-up fired and tells the agent.
-wake_due() {
-	[[ -s "$wakeon_file" ]] || return 1
-	local kind value
-	while IFS=' ' read -r kind value; do
-		case $kind in
-			at) [[ $value == <-> ]] && (( EPOCHSECONDS >= value )) && return 0 ;;
-			pid)
-				[[ $value == <-> ]] || continue
-				kill -0 "$value" 2>/dev/null || [[ $(kill -0 "$value" 2>&1) == *"not permitted"* ]] || return 0 ;;
-			path) [[ -e "$value" ]] && return 0 ;;
-		esac
-	done < "$wakeon_file"
-	return 1
+remove_files() {
+	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file" "$resume_file" "$waiter_file"
 }
 
 cleanup() {
-	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file"
+	# A signal that ends the launcher ends a waiter still running, keeping its resume record.
+	[[ -s "$waiter_file" ]] && kill -HUP "$(<"$waiter_file")" 2>/dev/null
+	remove_files
 	tput cnorm 2>/dev/null
 	printf '\n\e[2mParked session closed. To resume it: pi --session %s\e[0m\n' "${(q)session_file}"
 	exit 130
@@ -82,6 +84,7 @@ while true; do
 		trap - HUP TERM
 		pi_park_leave_placeholder "$status_code" "$started_file"
 		placeholder=0
+		unset PI_PARK_HOLD
 	fi
 	# Let the user's shell suspend/resume the launcher, then resume the same Pi.
 	while [[ ${(j: :)${(v)jobstates}} == *suspended:* ]]; do
@@ -89,7 +92,7 @@ while true; do
 		source "${self:h}/lib/pi-park-run.zsh"
 	done
 	if [[ ! -s "$PI_PARK_FILE" ]]; then
-		rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file"
+		remove_files
 		exit $status_code
 	fi
 
@@ -105,17 +108,12 @@ while true; do
 	printf '\e]0;⏸ %s\a' "$title"
 	printf '\e[2m⏸ parked · any key wakes it\e[0m'
 	trap cleanup INT TERM HUP
-	if [[ -t 0 ]]; then
-		until read -s -k 1 -t 2; do
-			[[ -e "$wake_file" ]] && break
-			wake_due && break
-		done
-	else
-		until [[ -e "$wake_file" ]] || wake_due; do
-			sleep 2
-		done
-	fi
+	# No startup files: the waiter must not run the user's ~/.zshenv on every park.
+	PATH="$park_bin:$PATH" ZDOTDIR=/var/empty /bin/zsh "$park_bin/pi" --pi-park-wait
+	waited=$?
+	(( waited == 0 )) || cleanup
 	trap - INT TERM HUP
+	rm -f -- "$resume_file" "$waiter_file"
 	# The relaunched Pi republishes whatever is still pending.
 	rm -f -- "$wake_file" "$wakeon_file"
 	tput cnorm 2>/dev/null

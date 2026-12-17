@@ -1,6 +1,5 @@
-// ui-harness: opt-in browser + desktop MCP replacing browser, surf, computer-use,
-// pi-computer-use and pi-computer-use-mcp. Off by default; turn on with "ui-harness": true
-// in ~/.pi/agent/vibes.json.
+// ui-harness: browser (logged-in Chrome over CDP) + desktop MCP, on by default and Vibes' only
+// browser and desktop control. Turn off with "ui-harness": false in ~/.pi/agent/vibes.json.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +14,9 @@ let building: Promise<number | null> | undefined;
 export default feature(import.meta.url, async (pi) => {
 	if (!uiHarnessBuilt()) {
 		pi.on("session_start", (_event, ctx) => {
-			if (!ctx.hasUI) return;
+			// Build for the person at an interactive Pi. vibes update builds before its own check, so a
+			// hidden `vibes check` (and every test that starts Pi on a scratch setup) never starts Go.
+			if (!ctx.hasUI || ctx.mode !== "tui" || process.env.VIBES_CHECK_READY) return;
 			ctx.ui.notify("Setting up UI Harness: building the MCP binary and macOS helper from source. This takes about a minute.", "info");
 			building ??= new Promise((resolve) => {
 				const child = spawn(process.execPath, [buildScript, "install"], { stdio: "ignore" });

@@ -49,7 +49,7 @@ rm -rf "$PI_CODING_AGENT_DIR/skills"
 
 mkdir -p "$PI_CODING_AGENT_DIR/extensions" "$PI_CODING_AGENT_DIR/lib"
 cp extensions/papercut.ts "$PI_CODING_AGENT_DIR/extensions/"
-cp lib/feature.ts lib/features.ts "$PI_CODING_AGENT_DIR/lib/"
+cp lib/feature.ts lib/features.ts lib/ui-harness.ts "$PI_CODING_AGENT_DIR/lib/"
 expect_problem "tool conflict" 'Pi exited while starting' 'Tool "papercut" conflicts'
 rm -rf "$PI_CODING_AGENT_DIR/extensions" "$PI_CODING_AGENT_DIR/lib"
 

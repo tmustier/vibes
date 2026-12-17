@@ -10,7 +10,8 @@
 //   2. moves the user's own skills from ~/.pi/agent/skills to ~/.agents/skills, leaving a link
 //      behind so every old path keeps working.
 //   3. links everything in ~/.agents/skills into ~/.claude/skills, because Claude Code doesn't read
-//      ~/.agents/skills, and gives Claude Code the selected Computer Use MCP server, if enabled.
+//      ~/.agents/skills, and gives Claude Code UI Harness as its browser and desktop MCP server once
+//      Vibes has built it (`ui-harness` feature).
 // A name the user already uses, or a skill they have switched off in Pi, stays theirs. Vibes only
 // changes or removes links it made itself (recorded in vibes-agent-skills.json). Turning the
 // feature off removes those links and the MCP server; moved skills stay where they are.
@@ -43,8 +44,6 @@ const SKILLS = {
 	"skills/socratic-tutor": null,
 	"skills/theory-of-mind": null,
 	"skills/visual-verify": null,
-	"node_modules/surf-cli/skills/surf": "surf",
-	"node_modules/surf-cli/skills/deep-x-research": "surf",
 	"node_modules/@earendil-works/pi-radius/skills/radius-api": "radius-api",
 	"node_modules/mitsupi/skills/tmux": "tmux",
 	"agent-skills/pi": null,
@@ -173,30 +172,11 @@ function mirrorToClaude(enabled) {
 	}
 }
 
-/** The Pi package folder of the `pi` on PATH, which the pi-computer-use MCP server runs in. */
-function piPackage() {
-	const found = spawnSync("bash", ["-c", "command -v pi"], { encoding: "utf8" }).stdout.trim();
-	for (let dir = dirname(real(found) ?? "/"); dir !== "/"; dir = dirname(dir)) {
-		if (readJson(join(dir, "package.json"), {}).name === "@earendil-works/pi-coding-agent") return dir;
-	}
-	return undefined;
-}
-
-/** Claude Code's Computer Use server: UI Harness when opted in and built, else pi-computer-use bridge or Codex Computer Use. */
+/** Claude Code's Computer Use server: UI Harness when on and built, otherwise none. */
 function computerUseSpec() {
-	if (on("ui-harness")) {
-		if (!uiHarnessBuilt()) return null;
-		const { command, args, env } = uiHarnessMcpConfig();
-		return { command, args, env, label: "UI Harness" };
-	}
-	const pi = on("pi-computer-use") && on("pi-computer-use-mcp") && piPackage();
-	if (pi) {
-		return { command: process.execPath, args: [join(VIBES, "scripts/pi-computer-use-mcp.mjs"), "--pi", pi], label: "pi-computer-use (experimental)" };
-	}
-	if (on("computer-use")) {
-		return { command: process.execPath, args: [join(VIBES, "node_modules/codex-computer-use-mcp/dist/mcp-server.js")], label: "Computer Use" };
-	}
-	return null;
+	if (!on("ui-harness") || !uiHarnessBuilt()) return null;
+	const { command, args, env } = uiHarnessMcpConfig();
+	return { command, args, env, label: "UI Harness" };
 }
 
 const sameEnv = (a, b) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});

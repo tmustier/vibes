@@ -12,7 +12,7 @@ import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-codin
 const exec = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "vibes-rolling-"));
-const owned = ["codex-computer-use-mcp", "@tmustier/pi-session-hud"];
+const owned = ["@tmustier/pi-session-hud"];
 const names = [...owned, "pinned-fixture", "transitive-fixture", "@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"];
 const versions = ["1.0.0", "1.0.1", "1.0.2"];
 const tarballs = new Map();
@@ -65,7 +65,7 @@ try {
 	const sourceRepo = path.join(scratch, "source");
 	fs.mkdirSync(sourceRepo);
 	const manifest = { name: "vibes-rolling-fixture", private: true, dependencies: {
-		[owned[0]]: "latest", [owned[1]]: "latest", "pinned-fixture": "1.0.0", "local-fixture": "file:packages/local-fixture",
+		[owned[0]]: "latest", "pinned-fixture": "1.0.0", "local-fixture": "file:packages/local-fixture",
 	}, devDependencies: { "@earendil-works/pi-coding-agent": "1.0.0", "@earendil-works/pi-ai": "1.0.0" } };
 	fs.mkdirSync(path.join(sourceRepo, "packages/local-fixture"), { recursive: true });
 	fs.writeFileSync(path.join(sourceRepo, "packages/local-fixture/package.json"), JSON.stringify({ name: "local-fixture", version: versions[0] }));
@@ -112,7 +112,7 @@ try {
 		VIBES=$2 STATUS_FILE=$3/status.json NOTES_FILE=$3/notes LOG_FILE=$3/log PI_1_MARKER=$3/pi-1-verified.json
 		printf '{"version":"1.0.0"}\n' >"$PI_1_MARKER"
 		VIBES_UPDATE_LOCKED=1 VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$4 VIBES_UPDATE_RESULTS=$'packages\\tok\\t'
-		for f in load_nvm ensure_claude_code update_surf sync_settings update_terminal_browser install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job install_chatgpt_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code sync_settings update_terminal_browser remove_retired_tools install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
 		calls=$3/launchctl
 		launchctl() { echo "$*" >>"$calls"; }
 		mkdir -p "$VIBES/scripts"
