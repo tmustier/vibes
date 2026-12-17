@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 [[ $# == 0 ]] || { echo 'usage: scan' >&2; exit 1; }
-pi=$(command -v pi) || { echo 'Pi is not installed.' >&2; exit 1; }
+command -v pi >/dev/null || { echo 'Pi is not installed.' >&2; exit 1; }
 cd "$(dirname "$0")"
 
 work=$(mktemp -d)
@@ -9,14 +9,14 @@ staged=
 trap 'rm -rf "$work"; rm -f "$staged"' EXIT
 staged=$(mktemp "${PI_CODING_AGENT_DIR:?}/.vibes-inventory.XXXXXX")
 export VIBES_INVENTORY="$staged" VIBES_CHECK_READY="$work/ready"
-node --input-type=module - "$pi" "$work" <<'JS'
+node --input-type=module - "$work" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { dist, require } from './pi.mjs';
+import { dist, pi as cliPath, require } from './pi.mjs';
 
 const { RpcClient } = require(join(dist, 'modes/rpc/rpc-client.js'));
-const [cliPath, cwd] = process.argv.slice(2);
+const [cwd] = process.argv.slice(2);
 const { PI_CODING_AGENT_DIR: agent, VIBES_INVENTORY: staged } = process.env;
 const pi = new RpcClient({ cliPath, cwd, args: ['--offline', '--no-session'] });
 let failed = false;

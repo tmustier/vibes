@@ -28,12 +28,14 @@ export default pi => {
 TS
 cd "$work/project"
 run() {
-    env -i HOME="$home" PATH="$PATH" PI_CODING_AGENT_DIR="$agent" "$scan" </dev/null
+    env -i HOME="$home" PATH="${path:-$PATH}" PI_CODING_AGENT_DIR="$agent" "$scan" </dev/null
 }
 
 echo 'previous' > "$cache"
 ln "$cache" "$work/previous"
-run
+# Macs with parking on have its launcher first on PATH (shell/zshrc.vibes); the scan must
+# still find and run the real Pi.
+path="$vibes/scripts/park-bin:$PATH" run
 [[ $(cat "$work/previous") == previous && ! -e "$agent/vibes-update.json" ]]
 node - "$cache" <<'JS'
 const assert = require('node:assert/strict');
