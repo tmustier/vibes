@@ -175,7 +175,7 @@ test("a failed assistant attempt that Amp retries does not wake; one left failed
 	assert.equal(left.status.error, "Amp assistant message failed"); assert(left.markSeen(), "a failure left at idle wakes");
 	assert.equal(left.markSeen(), false, "and only once");
 
-	// An orb can resume after a reported failure and later reply successfully.
+	// Papercut #1403: Amp resumed the orb after a reported failure and its reply succeeded.
 	left.apply(event("agent_state", { state: "running_tools", messageId: "m3" })); left.apply(delta("m4", "complete"));
 	left.apply(event("agent_state", { state: "idle", messageId: "m4" }));
 	assert.equal(left.status.error, undefined, "a later successful reply is completion, not the old failure");
@@ -225,7 +225,7 @@ test("notification: new errors and approvals are independent of existing or rear
 	}
 });
 
-// Replays failed reply attempts retried by Amp
+// Replays the frame shape behind the 21 October rate-limit storm: Amp retried failed reply attempts
 // under new message IDs while streaming, then stopped in its own "error" state.
 test("retried attempts never wake; Amp's error state settles and wakes once per episode", () => {
 	const delta = (messageId, state) => event("delta", { role: "assistant", messageId, blocks: [{ type: "text", text: "x" }], contentMode: "snapshot", state });

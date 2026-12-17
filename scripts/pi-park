@@ -5,8 +5,9 @@
 # before relaunching pi on the parked session. On the first start it paints a placeholder of
 # Pi's editor while Pi loads (scripts/lib/pi-park-placeholder.zsh).
 #
-# Users opt in by aliasing pi to this file in ~/.zshrc (see the README). It finds the first pi
-# on PATH that is not itself, so it survives npm global upgrades.
+# shell/zshrc.vibes puts park-bin/pi, a link to this file, first on PATH unless the `park` feature
+# is off; an alias to this file works too. It finds the first pi on PATH that is not itself, so it
+# survives npm global upgrades.
 emulate -L zsh
 zmodload zsh/datetime
 

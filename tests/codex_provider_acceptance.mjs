@@ -21,7 +21,6 @@ fs.symlinkSync(path.join(process.env.HOME, ".pi/agent/auth.json"), path.join(age
 fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ compaction: { keepRecentTokens: 0 } }));
 fs.writeFileSync(path.join(agentDir, "fast-mode.json"), JSON.stringify({ mode: "fast" }));
 fs.writeFileSync(path.join(agentDir, "pi-codex-provider.json"), JSON.stringify({ compaction: { method: compactionMethod } }));
-fs.writeFileSync(path.join(agentDir, "vibes.json"), JSON.stringify({ features: { "codex-provider": true, "fast-mode": true } }));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 
 // A spoken clip: macOS `say` renders a phrase the model must repeat.

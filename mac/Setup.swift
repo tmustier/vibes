@@ -26,21 +26,13 @@ import Observation
         updating = true
         defer { updating = false }
         startup.invalidate()
-        do {
-            let result = try await installation.run([
-                "HOME=" + installation.home.path, "VIBES_APP_PATH=" + Bundle.main.bundleURL.path,
-                installation.script.path, "update"
-            ])
-            updateMessage = String(decoding: result, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            updateMessage = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+        updateMessage = await installation.runUpdate()
         await refresh()
         await modelStore.refresh()
         refreshes.recheck()
     }
 
-    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".pi/agent", directoryHint: .isDirectory)) {
+    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".pi/agent")) {
         let installation = Installation(directory: directory)
         self.installation = installation
         instructions = InstructionWorkspace(directory: directory)

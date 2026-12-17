@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Per-person work-shape figures for an inclusive UTC period, from a local checkout of the telemetry repository.
+
+  scripts/work-shape-report /path/to/telemetry --from 2026-11-16 --to 2026-12-07
+
+Reads shape/<login>/<installation>/<YYYY-MM>.json only. It does not fetch, push or write files.
+The output format is documented in docs/usage-telemetry.md ("Work-shape report").
+"""
+import argparse
+import copy
+import datetime as dt
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from work_shape import daily, merge  # noqa: E402
+
+RANK = {"read": 3, "partial": 2, "notCollected": 1, "missing": 0}
+WITHOUT_AMP = {"default": "withoutAmp", "main": "mainWithoutAmp", "automation": "automationWithoutAmp",
+               "automationMain": "automationMainWithoutAmp"}
+
+
+def amp_size(record):
+    clock = record.get("clocks", {}).get("default", {}).get("amp", {})
+    return (record.get("sources", {}).get("amp", {}).get("prompts", 0), clock.get("total", 0))
+
+
+def without_amp(record):
+    """The same day with Amp removed, for an installation whose Amp another one already reports."""
+    record = copy.deepcopy(record)
+    sources = record.get("sources", {})
+    sources.pop("amp", None)
+    sources.pop("all", None)
+    total = {}
+    for block in sources.values():
+        merge.add(total, block)
+    if total:
+        sources["all"] = total
+    clocks = record.get("clocks", {})
+    for view, other in WITHOUT_AMP.items():
+        if other in clocks:
+            clocks[view] = {k: v for k, v in clocks[view].items() if k != "amp"} if view in clocks else {}
+            clocks[view]["all"] = clocks[other].get("all")
+            if clocks[view]["all"] is None:
+                del clocks[view]["all"]
+    for field in ("models", "usage", "workers"):
+        record.get(field, {}).pop("amp", None)
+    record["ampTimed"] = record["automationAmpTimed"] = 0
+    record.pop("ampUnresolved", None)
+    record.pop("shapes", None)  # Its prompts include the duplicated Amp threads.
+    return record
+
+
+def combine(records, notes):
+    """One person's day from several installations. Counts add; Amp counts once."""
+    holders = [r for r in records if amp_size(r) != (0, 0)]
+    if len(holders) > 1:
+        primary = max(holders, key=amp_size)
+        records = [r if r is primary or r not in holders else without_amp(r) for r in records]
+        notes.add("ampFromOneInstallation")
+    total, coverage = {}, {}
+    for record in records:
+        for source, state in record.get("coverage", {}).items():
+            if RANK.get(state, -1) > RANK.get(coverage.get(source), -1):
+                coverage[source] = state
+        merge.add(total, {k: v for k, v in record.items() if k != "coverage"})
+    total["coverage"] = coverage
+    return total
+
+
+def report(root, start, end):
+    people = {}
+    seen = set()
+    for path in sorted((root / "shape").glob("*/*/????-??.json")):
+        document = json.loads(path.read_text())
+        if document.get("schema") != daily.SCHEMA:
+            raise ValueError(f"Unsupported work-shape schema in {path.relative_to(root)}")
+        login, installation = path.parent.parent.name, document["installationId"]
+        person = people.setdefault(login, {"days": {}, "installations": set(), "versions": set()})
+        for day, record in document["days"].items():
+            if not start <= dt.date.fromisoformat(day) <= end:
+                continue
+            if (login, installation, day) in seen:
+                raise ValueError("Duplicate installation/day in checkout")
+            seen.add((login, installation, day))
+            person["days"].setdefault(day, []).append(record)
+            person["installations"].add(installation)
+            person["versions"].add(document.get("compilerVersion"))
+    users = {}
+    for login, person in sorted(people.items()):
+        notes = set()
+        days = {day: combine(records, notes) for day, records in person["days"].items()}
+        summary = merge.summarize_range(days, start, end)
+        if summary is None:
+            continue
+        summary.update(installations=len(person["installations"]), compilerVersions=sorted(map(str, person["versions"])),
+                       notes=sorted(notes))
+        users[login] = summary
+    return {"schema": "work-shape-report/1", "from": start.isoformat(), "to": end.isoformat(),
+            "bucket": "daily-UTC", "users": users}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("root", type=Path, help="local telemetry checkout root (contains shape/)")
+    parser.add_argument("--from", dest="start", required=True, type=dt.date.fromisoformat)
+    parser.add_argument("--to", dest="end", required=True, type=dt.date.fromisoformat)
+    args = parser.parse_args()
+    if args.start > args.end:
+        parser.error("--from must not be after --to")
+    if not (args.root / "shape").is_dir():
+        parser.error("checkout root must contain shape/")
+    print(json.dumps(report(args.root, args.start, args.end), sort_keys=True, separators=(",", ":"), allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

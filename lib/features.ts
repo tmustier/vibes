@@ -6,6 +6,9 @@ export const featureDefaults = {
 	"anthropic-gzip": true,
 	// Not a Pi extension: scripts/agent-skills.mjs shares Vibes skills with other agents.
 	"agent-skills": true,
+	// Not a Pi extension: vibes update builds ~/Applications/Vibes.app when it is missing and keeps
+	// a local build current. Off leaves an existing app alone and stops building a new one.
+	"mac-app": true,
 	"background-compaction": false,
 	"claude-code": true,
 	"code-actions": true,

@@ -35,6 +35,9 @@ fi
 mac/test-scan
 
 vibes="$PWD"
+if [[ ! -d "$vibes/node_modules" ]]; then
+    vibes="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/git/github.com/tmustier/vibes"
+fi
 export PI_CODING_AGENT_DIR="$work/agent"
 mkdir "$PI_CODING_AGENT_DIR"
 printf '%s\n' '{"defaultProvider":"example","defaultModel":"local","enabledModels":["example/local:high","example/other"]}' > "$PI_CODING_AGENT_DIR/settings.json"

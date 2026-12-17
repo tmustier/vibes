@@ -3,15 +3,18 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scan="$PWD/mac/scan"
 vibes="$PWD"
+if [[ ! -d "$vibes/node_modules" ]]; then
+    vibes="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/git/github.com/tmustier/vibes"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 home="$work/test home"
 agent="$home/.pi/agent"
-package="$home/projects/vibes"
+package="$agent/git/github.com/tmustier/vibes"
 cache="$agent/vibes-inventory.json"
 mkdir -p "${package%/*}" "$agent/prompts" "$agent/extensions" "$work/project/.pi/prompts"
 ln -s "$vibes" "$package"
-echo '{"packages":["../../projects/vibes"]}' > "$agent/settings.json"
+echo '{"packages":["git:github.com/tmustier/vibes"]}' > "$agent/settings.json"
 echo 'Global prompt.' > "$agent/prompts/global-scan.md"
 echo 'Project prompt.' > "$work/project/.pi/prompts/project-scan.md"
 cat > "$agent/extensions/guard.ts" <<'TS'
@@ -25,7 +28,7 @@ export default pi => {
 TS
 cd "$work/project"
 run() {
-    env -i HOME="$home" PATH="$PATH" PI_CODING_AGENT_DIR="$agent" "$scan" "$package" </dev/null
+    env -i HOME="$home" PATH="$PATH" PI_CODING_AGENT_DIR="$agent" "$scan" </dev/null
 }
 
 echo 'previous' > "$cache"
@@ -63,7 +66,7 @@ export default pi => pi.registerCommand('vibes-inventory', {
   handler: async () => writeFileSync(process.env.VIBES_INVENTORY, '{"schema":1,"context":{"sections":[]}}'),
 });
 TS
-echo '{"extensions":["../../projects/vibes/extensions/inventory.ts"]}' > "$agent/settings.json"
+echo '{"extensions":["./git/github.com/tmustier/vibes/extensions/inventory.ts"]}' > "$agent/settings.json"
 reject 'did not return a valid startup inventory'
 if compgen -G "$agent/.vibes-inventory.*"; then echo 'Leaked staging file' >&2; exit 1; fi
 echo 'Local Pi inventory scan passed'

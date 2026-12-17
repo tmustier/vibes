@@ -256,7 +256,7 @@ private struct StatusPage: View {
                     HStack(spacing: 0) {
                         link("switch.2", "All features", featureSummary) { setup.follow(.features) }
                         Divider().frame(height: 34)
-                        link("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are on by default.") { setup.follow(.maintenance) }
+                        link("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Automatic nightly updates") { setup.follow(.maintenance) }
                     }.panel()
                 }
             }
@@ -279,10 +279,10 @@ private struct StatusPage: View {
             VStack(spacing: 0) {
                 HStack {
                     if setup.updating {
-                        Item("arrow.triangle.2.circlepath", "Updating Personal Vibes…", "You can follow progress in the update log.")
+                        Item("arrow.triangle.2.circlepath", "Updating Vibes…", "You can follow progress in the update log.")
                         ProgressView().controlSize(.small).padding(.trailing)
                     } else {
-                        Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Nightly updates are on by default.")
+                        Item("arrow.triangle.2.circlepath", updateTitle, setup.update?.date ?? "Updates run automatically each night.")
                         Button("Update now…") { confirmUpdate = true }.buttonStyle(KeyButton())
                             .focused($action, equals: "update").disabled(!setup.canUpdate).padding(.trailing)
                     }
@@ -307,15 +307,15 @@ private struct StatusPage: View {
                 Text("Run /reload in any open Pi session to apply your choices.").foregroundStyle(Color.muted)
             }
             Button("Show update log") {
-                let log = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/pi-personal-update.log")
+                let log = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/pi-update.log")
                 if !NSWorkspace.shared.open(log) { setup.launchError = "No update log found at \(log.path)." }
             }.buttonStyle(KeyButton()).focused($action, equals: "log")
             Spacer()
-        }.alert("Update Personal Vibes now?", isPresented: $confirmUpdate) {
+        }.alert("Run the nightly update now?", isPresented: $confirmUpdate) {
             Button("Cancel", role: .cancel) {}
             Button("Update now") { Task { await setup.updateNow() } }
         } message: {
-            Text("Vibes will update your checkout, dependencies, settings and Pi, check startup and rebuild this app if it changed. Review any local changes first.")
+            Text("This updates Pi, Vibes, Homebrew tools and the commercial workspace. It also runs the startup check and follows your telemetry settings. If the app has changed, Vibes rebuilds it.")
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the public tree's branding and local-only publication defaults."""
+"""The public tree: nothing names the company it is exported from, and fleet uploads are off."""
 import json
 from pathlib import Path
 import re
@@ -8,34 +8,31 @@ import sys
 import unittest
 
 ROOT = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1]
+# The same check as the export's. Split so this file does not match itself.
+LEAK = re.compile("|".join([
+    "nex" + "cade", "nex" + "-hr", "vibes" + "-telemetry", "projects/comm" + "ercial", "charl" + "otte",
+    "dljb" + "ailey", "gary" + "506", "may" + "265", "nab" + "eel", "tarun" + "patel", "may['’]" + "s",
+]), re.IGNORECASE)
 
 
 class PublicReleaseTests(unittest.TestCase):
     def test_no_company_references(self):
-        # Split so this test does not match itself.
-        markers = ["nex" + "cade", "nex" + "-hr", "vibes" + "-telemetry", "projects/comm" + "ercial"]
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
         matches = []
-        for name in set(filter(None, paths)):
+        for name in sorted(filter(None, paths)):
             path = ROOT / name
-            text = path.read_text().lower() if path.is_file() else ""
-            if any(marker in name.lower() or marker in text for marker in markers):
+            text = path.read_bytes().decode("utf-8", errors="replace") if path.is_file() else ""
+            if LEAK.search(name) or LEAK.search(text):
                 matches.append(name)
-        self.assertEqual(sorted(matches), [])
+        self.assertEqual(matches, [])
 
-    def test_local_only_defaults(self):
+    def test_fleet_uploads_off_by_default(self):
         settings = json.loads((ROOT / "settings.template.json").read_text())
         self.assertIsNone(settings["telemetryDestination"])
-        extension = (ROOT / "extensions/papercut.ts").read_text()
-        self.assertRegex(extension, r"const AUTO_SUBMIT_REPO: string \| undefined = undefined;")
-
-    def test_no_automatic_source_import_or_push(self):
-        updater = (ROOT / "scripts/home-update").read_text()
-        commands = "\n".join(line for line in updater.splitlines() if not line.startswith("#"))
-        self.assertNotRegex(commands, r"\bgit\b[^\n]*\b(push|upstream)\b")
-        self.assertIn('merge --ff-only origin/main', commands)
-        managed = (ROOT / "scripts/vibes").read_text()
-        self.assertNotRegex(managed, r"step \S+ update_repo\b")
+        self.assertIsNone(settings["papercutRepo"])
+        self.assertIsNone(settings["workspaceRepo"])
+        sources = [entry if isinstance(entry, str) else entry["source"] for entry in settings["packages"]]
+        self.assertIn("git:github.com/tmustier/vibes", sources)
 
     def test_mit_license_and_third_party_notices(self):
         license_text = (ROOT / "LICENSE").read_text()
@@ -49,15 +46,13 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertIn("Matt Shumer", (ROOT / "skills/unslop/LICENSE").read_text())
         self.assertTrue((ROOT / "skills/google-workspace-stack/LICENSE").is_file())
 
-    def test_local_package_identity(self):
+    def test_public_package_identity(self):
         manifest = json.loads((ROOT / "package.json").read_text())
         lock = json.loads((ROOT / "package-lock.json").read_text())
-        self.assertEqual(manifest["name"], "personal-vibes")
         self.assertEqual(lock["name"], manifest["name"])
-        for name in ("pi-anthropic-gzip",):
-            package = json.loads((ROOT / "packages" / name / "package.json").read_text())
-            self.assertEqual(package["name"], f"@tmustier/{name}")
-            self.assertEqual(manifest["dependencies"][package["name"]], f"file:packages/{name}")
+        package = json.loads((ROOT / "packages/pi-anthropic-gzip/package.json").read_text())
+        self.assertEqual(package["name"], "@tmustier/pi-anthropic-gzip")
+        self.assertEqual(manifest["dependencies"][package["name"]], "file:packages/pi-anthropic-gzip")
 
 
 if __name__ == "__main__":

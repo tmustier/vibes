@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 source scripts/vibes
 scratch=$(mktemp -d)
 export PI_CODING_AGENT_DIR=$scratch/agent
+export VIBES_APP_PATH="$scratch/Applications/Vibes.app"
 mkdir -p "$PI_CODING_AGENT_DIR"
 trap 'pkill -f "$scratch/" 2>/dev/null; rm -rf "$scratch"' EXIT
 failures=0
@@ -71,7 +72,7 @@ check "TERM to vibes update stops it" '[ $? -eq 143 ] && sleep 0.5 && ! running'
 mkdir -p "$scratch/handover/scripts"
 cp scripts/refresh "$scratch/handover/scripts/refresh"
 printf '{"toolActivation":"eager"}\n' >"$scratch/handover/web-search.template.json"
-printf '{"voice":{"taskDelegationReasoning":"high"}}\n' >"$scratch/handover/pi-gippity-control.template.json"
+printf '{"openai":{"taskDelegationReasoning":"high"}}\n' >"$scratch/handover/pi-live-voice.template.json"
 (
 	source scripts/vibes
 	VIBES=$scratch/handover LOG_FILE=$scratch/handover-log VIBES_UPDATE_LOCKED=1
@@ -87,7 +88,7 @@ printf '{"voice":{"taskDelegationReasoning":"high"}}\n' >"$scratch/handover/pi-g
 check "handover: runs the new script in the same process" '[ "$(sed -n 1p "$scratch/handover/got")" = "$(cat "$scratch/handover/pid")" ] && [ "$(sed -n 2p "$scratch/handover/got")" = 1 ]'
 check "handover: passes the previous templates" '[ -d "$(sed -n 3p "$scratch/handover/got")" ]'
 check "handover: snapshots the web activation template" 'cmp -s "$scratch/handover/web-search.template.json" "$(sed -n 3p "$scratch/handover/got")/web-search.template.json"'
-check "handover: snapshots the voice delegation template" 'cmp -s "$scratch/handover/pi-gippity-control.template.json" "$(sed -n 3p "$scratch/handover/got")/pi-gippity-control.template.json"'
+check "handover: snapshots the voice delegation template" 'cmp -s "$scratch/handover/pi-live-voice.template.json" "$(sed -n 3p "$scratch/handover/got")/pi-live-voice.template.json"'
 check "handover: passes the steps so far" '[ "$(sed -n "4,\$p" "$scratch/handover/got" | cut -f1,2 | tr "\t\n" ": ")" = "homebrew:ok nvm:ok node:ok npm:ok packages:ok " ]'
 rm -rf "$(sed -n 3p "$scratch/handover/got")"
 # Failed packages must not hand over to the new script or continue into rolling/settings steps.
@@ -108,20 +109,21 @@ previous=$(mktemp -d)
 (
 	source scripts/vibes
 	VIBES=$scratch/handover LOG_FILE=$scratch/handover-log STATUS_FILE=$scratch/status.json NOTES_FILE=$scratch/notes VIBES_UPDATE_LOCKED=1
-	for f in load_nvm ensure_claude_code refresh_rolling_packages sync_settings update_terminal_browser remove_retired_tools install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
+	for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
 	mkdir -p "$VIBES/scripts" && printf '#!/bin/bash\n' >"$VIBES/scripts/inventory" && chmod +x "$VIBES/scripts/inventory"
 	cp "$VIBES/scripts/inventory" "$VIBES/scripts/usage-telemetry"
+	cp "$VIBES/scripts/inventory" "$VIBES/scripts/work-shape-telemetry"
 	export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$previous VIBES_UPDATE_RESULTS=$'homebrew\tok\t\nnpm\tfail\texit 1\n'
 	cmd_update
 ) >/dev/null 2>&1
-check "continued: records the handed-over and new steps" '[ "$(node -e "const s=require(process.argv[1]);console.log(s.steps.map(x=>x.name+(x.ok?\"\":\"!\")).join(\" \"))" "$scratch/status.json")" = "homebrew npm! claude-code rolling-packages settings terminal-browser retired-tools pi models update-job hotfix-job refresh-job startup telemetry usage-telemetry" ]'
+check "continued: records the handed-over and new steps" '[ "$(node -e "const s=require(process.argv[1]);console.log(s.steps.map(x=>x.name+(x.ok?\"\":\"!\")).join(\" \"))" "$scratch/status.json")" = "homebrew npm! claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools pi models update-job hotfix-job refresh-job workspace startup telemetry usage-telemetry work-shape-telemetry" ]'
 rm -rf "$previous"
 
 for stage in handed-over-packages rolling; do
 	(
 		source scripts/vibes
 		VIBES=$scratch/handover STATUS_FILE=$scratch/stop-status.json NOTES_FILE=$scratch/stop-notes VIBES_UPDATE_LOCKED=1
-		for f in load_nvm ensure_claude_code; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code ensure_amp; do eval "$f() { :; }"; done
 		refresh_rolling_packages() { echo rolling >>"$scratch/stop-calls"; return 8; }
 		sync_settings() { echo settings >>"$scratch/stop-calls"; }
 		export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$(mktemp -d) VIBES_UPDATE_RESULTS=$'packages\tok\t'
@@ -142,19 +144,58 @@ printf 'template\n' >"$scratch/migration/AGENTS.template.md"
 printf '#!/bin/bash\n' >"$scratch/migration/scripts/inventory"
 chmod +x "$scratch/migration/scripts/inventory"
 cp "$scratch/migration/scripts/inventory" "$scratch/migration/scripts/usage-telemetry"
+cp "$scratch/migration/scripts/inventory" "$scratch/migration/scripts/work-shape-telemetry"
 migration_update() {
 	(
 		source scripts/vibes
 		VIBES=$scratch/migration LOG_FILE=$scratch/migration-log STATUS_FILE=$scratch/migration-status.json NOTES_FILE=$scratch/migration-notes VIBES_UPDATE_LOCKED=1 PI_1_MARKER=$scratch/migration-marker
-		for f in load_nvm ensure_claude_code refresh_rolling_packages sync_settings update_terminal_browser remove_retired_tools install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript capture_pi_1_baseline; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript capture_pi_1_baseline; do eval "$f() { :; }"; done
+		update_workspace() { return "${WORKSPACE_RESULT:-0}"; }
+		install_pinned_pi() { return "${PI_RESULT:-0}"; }
 		run_pi_1_migration() { touch "$PI_1_MARKER"; }
 		export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$(mktemp -d) VIBES_UPDATE_RESULTS=$'packages\tok\t\n'
 		cmd_update
 	) >/dev/null 2>&1
 	node -e "const s=require(process.argv[1]); console.log(s.steps.map(x=>x.name).join(' '))" "$scratch/migration-status.json"
 }
-check "first 1.0 update: baseline before Pi moves, migration after the startup check" '[ "$(migration_update)" = "packages claude-code rolling-packages settings terminal-browser retired-tools mcp-before pi models update-job hotfix-job refresh-job startup pi-1-migration telemetry usage-telemetry" ]'
-check "verified laptop: no migration steps" '[ "$(migration_update)" = "packages claude-code rolling-packages settings terminal-browser retired-tools pi models update-job hotfix-job refresh-job startup telemetry usage-telemetry" ]'
+check "first 1.0 update: baseline before Pi moves, migration after the startup check" '[ "$(migration_update)" = "packages claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools mcp-before pi models update-job hotfix-job refresh-job workspace startup pi-1-migration telemetry usage-telemetry work-shape-telemetry" ]'
+check "verified laptop: no migration steps" '[ "$(migration_update)" = "packages claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools pi models update-job hotfix-job refresh-job workspace startup telemetry usage-telemetry work-shape-telemetry" ]'
+
+# A local app needs Pi and startup to succeed, not every maintenance task.
+mkdir -p "$scratch/migration/mac" "$VIBES_APP_PATH"
+cat >"$scratch/migration/mac/build" <<'SH'
+#!/bin/bash
+if [[ $1 == "${VIBES_APP_PATH%/*}" ]]; then mkdir -p "$VIBES_APP_PATH"; exit "${APP_RESULT:-0}"; fi
+[[ $1 == --update && $2 == "$VIBES_APP_PATH" ]] || exit 2
+echo 'Vibes.app is up to date.'
+exit "${APP_RESULT:-0}"
+SH
+chmod +x "$scratch/migration/mac/build"
+check "Mac app follows startup" '[[ $(migration_update) == *"startup mac-app telemetry"* ]]'
+check "Mac app result reaches status" 'grep -q "Vibes.app is up to date." "$scratch/migration-status.json"'
+WORKSPACE_RESULT=7 migration_update >/dev/null
+check "workspace failure stays visible but the Mac app updates" 'node -e "const s=require(process.argv[1]); process.exit(!s.ok && s.steps.some(x=>x.name===\"workspace\" && !x.ok) && s.steps.some(x=>x.name===\"mac-app\" && x.ok) ? 0 : 1)" "$scratch/migration-status.json"'
+PI_RESULT=8 migration_update >/dev/null
+check "no Mac app rebuild when Pi installation fails even if the old Pi starts" 'node -e "const s=require(process.argv[1]); process.exit(!s.ok && s.steps.some(x=>x.name===\"pi\" && !x.ok) && !s.steps.some(x=>x.name===\"mac-app\") ? 0 : 1)" "$scratch/migration-status.json"'
+APP_RESULT=23 migration_update >/dev/null
+check "build failure recorded" 'node -e "const s=require(process.argv[1]);process.exit(!s.ok && s.steps.some(x=>x.name===\"mac-app\" && !x.ok) ? 0 : 1)" "$scratch/migration-status.json"'
+
+# A missing app is built unless the mac-app feature is off.
+mkdir -p "$scratch/migration/lib" && cp lib/features.ts "$scratch/migration/lib/"
+rm -rf "$VIBES_APP_PATH"
+migration_update >/dev/null
+check "missing app: built" '[ -d "$VIBES_APP_PATH" ] && grep -q "Built $VIBES_APP_PATH" "$scratch/migration-status.json"'
+rm -rf "$VIBES_APP_PATH"
+printf '{"features":{"mac-app":false}}\n' >"$PI_CODING_AGENT_DIR/vibes.json"
+check "mac-app off: a missing app is not built" '[[ $(migration_update) != *mac-app* ]] && [ ! -d "$VIBES_APP_PATH" ]'
+mkdir -p "$VIBES_APP_PATH"
+check "mac-app off: an existing app is still kept current" '[[ $(migration_update) == *"startup mac-app"* ]]'
+rm -rf "$VIBES_APP_PATH" "$PI_CODING_AGENT_DIR/vibes.json"
+xcrun() { return 1; }
+migration_update >/dev/null
+check "missing app without Command Line Tools: failure says how to fix it" 'grep -q "xcode-select --install" "$scratch/migration-status.json" && [ ! -d "$VIBES_APP_PATH" ]'
+unset -f xcrun
+mkdir -p "$VIBES_APP_PATH"
 
 # Upload-only failures keep the installation successful, but retain a nonzero command exit.
 printf '#!/bin/bash\nexit 1\n' >"$scratch/migration/scripts/usage-telemetry"
@@ -162,7 +203,7 @@ pending_update() {
 	(
 		source scripts/vibes
 		VIBES=$scratch/migration LOG_FILE=$scratch/pending-log STATUS_FILE=$PI_CODING_AGENT_DIR/vibes-update.json NOTES_FILE=$scratch/pending-notes VIBES_UPDATE_LOCKED=1
-		for f in load_nvm ensure_claude_code refresh_rolling_packages sync_settings update_terminal_browser remove_retired_tools install_pinned_pi update_models install_update_job install_hotfix_job install_refresh_job update_repo; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo; do eval "$f() { :; }"; done
 		update_models() { return "$models_code"; }
 		pi_1_migration_needed() { return 1; }
 		cmd_check() { printf '{}\n' >"$INVENTORY"; return "$startup_code"; }
@@ -182,6 +223,7 @@ pending_update
 check "mixed failure: command fails" '[ $? -eq 1 ]'
 check "mixed failure: installation failed, notification retained" 'node -e "process.exit(require(process.argv[1]).ok ? 1 : 0)" "$PI_CODING_AGENT_DIR/vibes-update.json" && [ -s "$scratch/notifications" ]'
 
+check "no Mac app rebuild after a startup failure" '! grep -q mac-app "$PI_CODING_AGENT_DIR/vibes-update.json"'
 startup_code=0 models_code=1
 pending_update
 check "model registry failure: update fails and records the failed step" 'node -e "const s=require(process.argv[1]); process.exit(!s.ok && s.steps.some(x=>x.name===\"models\" && !x.ok) ? 0 : 1)" "$PI_CODING_AGENT_DIR/vibes-update.json"'
@@ -225,6 +267,17 @@ check "by hand: printed and logged" '[ "$out" = by-hand ] && grep -qx by-hand "$
 (exec >>"$LOG_FILE" 2>&1; log_output; echo launchd)
 sleep 0.5
 check "launchd: logged once" '[ "$(grep -cx launchd "$LOG_FILE")" = 1 ]'
+
+# Helpers in ~/.local/bin are installed when missing and kept current; symlinks are left alone.
+helpers=$scratch/helpers
+mkdir -p "$helpers/vibes/scripts" "$helpers/home/.local/bin"
+for name in send-gate weekday papercut; do echo "current $name" >"$helpers/vibes/scripts/$name"; done
+echo stale >"$helpers/home/.local/bin/send-gate"
+echo mine >"$helpers/own-papercut" && ln -s "$helpers/own-papercut" "$helpers/home/.local/bin/papercut"
+(HOME=$helpers/home VIBES=$helpers/vibes update_helpers) >/dev/null
+check "helpers: a stale copy is refreshed" '[ "$(cat "$helpers/home/.local/bin/send-gate")" = "current send-gate" ] && [ -x "$helpers/home/.local/bin/send-gate" ]'
+check "helpers: a missing helper is installed" '[ "$(cat "$helpers/home/.local/bin/weekday")" = "current weekday" ] && [ -x "$helpers/home/.local/bin/weekday" ]'
+check "helpers: a symlinked helper is left alone" '[ -L "$helpers/home/.local/bin/papercut" ] && [ "$(cat "$helpers/own-papercut")" = mine ]'
 
 # Terminal browser: install/update the Homebrew cask without taking over an existing installation.
 tb=$scratch/terminal-browser
@@ -287,4 +340,31 @@ for terminal in rex cmux ghostty; do
 	esac
 	check "terminal-browser $terminal: same installation path" '[ $? -eq 0 ]'
 done
+# Shell extras: the source line is added once when ~/.zshrc has none, and an existing one stays.
+shellhome=$scratch/shell-home && mkdir -p "$shellhome"
+extras() { (source scripts/vibes; HOME=$shellhome VIBES=$scratch/shell-vibes ensure_shell_extras); }
+extras
+check "shell extras: missing ~/.zshrc gets the source line" 'grep -qx "\[ -r \"$scratch/shell-vibes/shell/zshrc.vibes\" \] && source \"$scratch/shell-vibes/shell/zshrc.vibes\"" "$shellhome/.zshrc"'
+extras
+check "shell extras: added only once" '[ "$(grep -c zshrc.vibes "$shellhome/.zshrc")" = 1 ]'
+printf 'source ~/vibes/shell/zshrc.vibes\n' >"$shellhome/.zshrc"
+extras
+check "shell extras: an existing line is left alone" '[ "$(cat "$shellhome/.zshrc")" = "source ~/vibes/shell/zshrc.vibes" ]'
+
+# The shell extras turn parking on: the launcher comes first on PATH unless "park" is off.
+parkhome=$scratch/park-home && mkdir -p "$parkhome/agent" && : >"$parkhome/.zshrc"
+park_pi() { HOME=$parkhome PI_CODING_AGENT_DIR=$parkhome/agent ZDOTDIR=$parkhome PATH="/usr/bin:/bin:$PATH" zsh -i -c "source $PWD/shell/zshrc.vibes; _vibes_park_path; whence -p pi" 2>/dev/null | tail -1; }
+check "shell extras: pi starts through the park launcher by default" '[ "$(park_pi)" = "$(cd scripts/park-bin && pwd -P)/pi" ]'
+printf '{\n  "features": { "park" : false }\n}\n' >"$parkhome/agent/vibes.json"
+check "shell extras: park off leaves pi alone" '[[ $(park_pi) != */scripts/park-bin/pi ]]'
+# Homebrew step installs the required CLI formulae including imagemagick and poppler, and is a no-op without brew.
+brewtest=$scratch/brew
+mkdir -p "$brewtest"
+(
+	brew() { echo "$*" >>"$brewtest/calls"; }
+	update_brew
+)
+check "update_brew: installs current prerequisites without installing or uninstalling retired ones" 'diff -u <(printf "%s\n" "update" "upgrade --formula" "install --formula --quiet zsh-autosuggestions imagemagick poppler") "$brewtest/calls"'
+(unset -f brew; PATH=/usr/bin:/bin; update_brew)
+check "update_brew: succeeds quietly when brew is absent" '[ $? -eq 0 ]'
 [ $failures -eq 0 ] && echo ok || exit 1

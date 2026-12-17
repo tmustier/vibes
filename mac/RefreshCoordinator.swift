@@ -42,7 +42,7 @@ struct PreviewInputs: Equatable {
     init(_ installation: Installation, readInventory: ((Bool) async throws -> LibraryData)? = nil) {
         self.installation = installation
         self.readInventory = readInventory ?? { scan in
-            if scan { _ = try await installation.run([Bundle.main.resourceURL!.appending(path: "scan").path, installation.root.path]) }
+            if scan { _ = try await installation.run([Bundle.main.resourceURL!.appending(path: "scan").path]) }
             return try await installation.library()
         }
     }

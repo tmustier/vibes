@@ -2,7 +2,7 @@
 
 Set `telemetryDestination` in `~/.pi/agent/settings.json` (or the agent directory selected by `PI_CODING_AGENT_DIR`). The same setting routes setup inventory, usage aggregates and update-fix reports. It does not change what each collector includes or install upload jobs.
 
-Personal settings override `settings.template.json`. An explicit `null` keeps uploads local-only. The home distribution defaults to `null`; there is no built-in remote fallback. A distribution can choose a GitHub or HTTP default in its own template.
+Personal settings override `settings.template.json`. An explicit `null` keeps uploads local-only. This distribution's template sets `null`, so nothing is uploaded until a destination is configured. A fork run for a group of Macs can set a GitHub or HTTP default in its own template.
 
 `vibesTelemetry: false` remains the master opt-out, including local usage collection. To enable a chosen destination after opting out, remove that flag or set it to `true`. The destination is personal configuration, not a template-managed setting: settings sync never changes it. Onboarding preserves an existing destination or opt-out.
 
@@ -17,7 +17,7 @@ Personal settings override `settings.template.json`. An explicit `null` keeps up
 }
 ```
 
-The repository must already exist and be writable by the active `gh` account. The sender identity defaults to `gh api user`; an optional `identity` overrides the folder label. Existing GitHub file-update, timestamp-deduplication and report-append behaviour is retained. Choose a private repository appropriate for the data; do not use the public source repository as an automatic inbox.
+The repository must already exist and be writable by the active `gh` account. The sender identity defaults to `gh api user`; an optional `identity` overrides the folder label. Existing GitHub file-update, timestamp-deduplication and report-append behaviour is retained. Choose a private repository appropriate for the data; never this public repository.
 
 ## HTTP
 
@@ -26,7 +26,7 @@ The repository must already exist and be writable by the active `gh` account. Th
   "telemetryDestination": {
     "type": "http",
     "url": "https://telemetry.example.net/pi",
-    "identity": "home-user",
+    "identity": "thomas-home",
     "tokenEnv": "PI_TELEMETRY_TOKEN"
   }
 }
@@ -58,7 +58,7 @@ The receiver can store the documents in a database, object store or filesystem. 
 
 Usage acknowledgements are keyed by destination and identity. Switching repositories, HTTP URLs or identities sends the available snapshots to the new destination even if the old receiver acknowledged them. Changing authentication alone does not resend unchanged snapshots. Previous remote copies are not deleted.
 
-The home updater does not install upload jobs. Selecting a destination enables explicit sends, not a new home schedule. Papercut issue submissions are a separate workflow and are not redirected by this setting.
+With a destination, `vibes update` sends after each update and the hourly refresh job retries pending uploads; without one, both skip uploading. Papercut issue submissions are a separate setting (`papercutRepo`) and are not redirected by this one.
 
 ## Checks
 

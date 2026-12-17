@@ -1,16 +1,16 @@
 #!/bin/bash
-# Move Pi and bundled registry packages to latest; preserve reviewed Git refs and the rolling default.
+# Move Pi and every bundled package to its latest release; keep the rolling default on latest.
 #
-# Maintainer workflow: run this, use the result on your own laptop
-# (`pi install <this checkout>` or the branch), then open a PR. CI checks that Pi starts;
-# after merge, Macs install these versions on `vibes update`, except the owned rolling default (Session HUD).
+# Maintainer workflow: run this, use the result on your own Mac
+# (`pi install <this checkout>` or the branch), review the diff, then commit and push to main.
+# Check CI on the pushed commit. Macs install these versions on `vibes update`, except the owned rolling default (Session HUD).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 before=$(node -p 'JSON.stringify({...require("./package.json").dependencies, ...require("./package.json").devDependencies})')
 
 rm -rf node_modules package-lock.json
-specs=$(node -p 'Object.entries(require("./package.json").dependencies).map(([name, spec]) => spec.startsWith("github:") ? spec : `${name}@${spec.startsWith("file:") || spec.startsWith("git+https:") ? spec : "latest"}`).join(" ")')
+specs=$(node -p 'Object.entries(require("./package.json").dependencies).map(([name, spec]) => spec.startsWith("github:") ? spec : `${name}@${spec.startsWith("file:") ? spec : "latest"}`).join(" ")')
 # shellcheck disable=SC2086
 npm install --save-exact --omit=dev $specs
 pi_dependency_cutoff=$(node -p 'new Date().toISOString()')
@@ -40,4 +40,4 @@ node -e '
 ' "$before" "$pi_dependency_cutoff"
 
 echo
-echo "Now: python3 tests/startup_check.py, try it yourself, then open a PR."
+echo "Now: python3 tests/startup_check.py, try it yourself, review the diff, then commit and push to main. Check CI on the pushed commit."

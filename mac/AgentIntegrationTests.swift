@@ -33,8 +33,7 @@ import AppKit
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: pi.path)
     let file = home.appending(path: "Alex's notes/AGENTS.md")
     let heading = "Pi's `notes`, $HOME & \"quotes\""
-    let launcher = Bundle.main.resourceURL!.appending(path: "Vibes.app/Contents/Resources/Pi.command")
-    let command = try instructionCommand(file: file, heading: heading, launcher: launcher)
+    let command = try instructionCommand(file: file, heading: heading)
     defer { try? manager.removeItem(at: command) }
     let process = Process(), output = Pipe()
     process.executableURL = command

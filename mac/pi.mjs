@@ -1,4 +1,3 @@
-// Resolve the same global Pi that the app launches, including Vibes' versioned install.
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

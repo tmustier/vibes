@@ -5,7 +5,7 @@
 // On macOS, the helper app is signed with a local certificate kept in a dedicated keychain under
 // ~/.pi/agent/vibes-ui-harness/signing/ (unless CODE_SIGN_IDENTITY is explicitly set). A dedicated
 // keychain lets us set its key partition list headlessly so `codesign` never blocks on a GUI prompt
-// during builds, while keeping a stable identity so Accessibility and Screen Recording
+// during nightly updates, while keeping a stable identity so Accessibility and Screen Recording
 // permissions survive rebuilds.
 //
 // Usage: ui-harness-helper.mjs install   (does nothing unless the ui-harness feature is on)

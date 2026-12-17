@@ -15,35 +15,35 @@ try {
 	const extras = { source: "git/github.com/tmustier/vibes/node_modules/pi-extensions", extensions: ["desktop/index.ts"], skills: [] };
 	const observers = { source: "git/github.com/tmustier/vibes/node_modules/pine-of-glass", extensions: ["extensions/pi-cachemire/index.ts", "extensions/pi-meantime/index.ts"] };
 	const settings = { defaultModel: "personal", packages: [
-		{ source, extensions: ["!extensions/tips.ts", "-extensions/session-hud.ts", "!extensions/future*.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] },
+		{ source, extensions: ["!extensions/tips.ts", "-extensions/session-hud.ts", "!extensions/future*.ts", "!extensions/continue-shortcut.ts", "-extensions/files-widget.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] },
 		extras, observers, "git:github.com/me/fork",
 	] };
 	const retired = ["continue-shortcut", "files-widget", "browser", "surf", "computer-use", "pi-computer-use", "pi-computer-use-mcp"];
-	const config = { keepModels: ["gpt-6-astra"], features: { cachemire: true, "continue-shortcut": true, "files-widget": false, browser: true, surf: false, "computer-use": true, "pi-computer-use": true, "pi-computer-use-mcp": false } };
+	const config = { features: { cachemire: true, goal: true, "continue-shortcut": true, "files-widget": false, browser: true, surf: false, "computer-use": true, "pi-computer-use": true, "pi-computer-use-mcp": false }, keepModels: ["personal-model"] };
 	fs.writeFileSync(settingsPath, JSON.stringify(settings));
 	fs.writeFileSync(configPath, JSON.stringify(config));
+	assert.match(cli(), /goal: on \(personal\)/);
+	for (const name of retired) assert.doesNotMatch(cli(), new RegExp(`^${name}:`, "m"), `retired ${name} is accepted but not offered as a feature`);
 	assert.match(cli(), /cachemire: on \(personal\)/);
 	assert.match(cli(), /amp-orbs: on \(default\)/);
-	for (const name of retired) assert.doesNotMatch(cli(), new RegExp(`^${name}:`, "m"), `retired ${name} is accepted but not offered as a feature`);
 	assert.match(cli(), /ui-harness: on \(default\)/);
-	assert.match(cli(), /codex-provider: on \(default\)/);
-	assert.match(cli(), /goal: off \(default\)/);
 	assert.match(cli(), /mcp-broker: off \(default\)/);
-	assert.match(cli(), /background-compaction: off \(default\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "background-compaction": true, "mcp-broker": true, goal: true } }));
-	assert.match(cli(), /background-compaction: on \(personal\)/);
-	assert.match(cli(), /mcp-broker: on \(personal\)/);
-	assert.match(cli(), /goal: on \(personal\)/);
-	fs.writeFileSync(configPath, JSON.stringify(config));
+	assert.match(cli(), /codex-provider: on \(default\)/);
 	assert.match(cli(), /composer-predictions: on \(default\)/);
 	assert.match(cli(), /agent-skills: on \(default\)/);
+	assert.match(cli(), /mac-app: on \(default\)/);
+	assert.match(cli(), /park: on \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-artifacts": false } }));
-	assert.match(cli(), /claude-artifacts: off \(personal\)/);
-	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli(), /claude-code: on \(default\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false } }));
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false, "codex-provider": false } }));
+	assert.match(cli(), /codex-provider: off \(personal\)/);
 	assert.match(cli(), /composer-predictions: off \(personal\)/);
+	assert.match(cli(), /goal: off \(default\)/);
+	assert.match(cli(), /background-compaction: off \(default\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "background-compaction": true } }));
+	assert.match(cli(), /background-compaction: on \(personal\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { goal: false, "continue-shortcut": false, "files-widget": true } }));
+	assert.match(cli(), /goal: off \(personal\)/);
 	// ui-harness is on by default and is the only browser and desktop control; retired opt-ins change nothing.
 	fs.writeFileSync(configPath, JSON.stringify({ features: { browser: true, surf: true, "computer-use": true } }));
 	assert.match(cli(), /ui-harness: on \(default\)/);
@@ -56,8 +56,8 @@ try {
 	assert.match(cli(), /anthropic-gzip: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "anthropic-gzip": false } }));
 	assert.match(cli(), /anthropic-gzip: off \(personal\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": false, "codex-provider": false, "agent-skills": false } }));
-	for (const name of ["amp-orbs", "codex-provider", "agent-skills"]) assert.ok(cli().includes(`${name}: off (personal)`));
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "amp-orbs": false } }));
+	assert.match(cli(), /amp-orbs: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify(config));
 	assert.match(cli("migrate", "--source", source), /Preview only/);
 	assert.deepEqual(JSON.parse(fs.readFileSync(settingsPath)), settings);
@@ -65,7 +65,7 @@ try {
 	assert.match(cli("migrate", "--source", source, "--apply"), /Applied\. Backups:/);
 	assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), { ...config, features: { ...config.features, tips: false, "session-hud": false } });
 	const migrated = JSON.parse(fs.readFileSync(settingsPath));
-	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] });
+	assert.deepEqual(migrated.packages[0], { source, extensions: ["!extensions/future*.ts", "!extensions/continue-shortcut.ts", "-extensions/files-widget.ts", "!extensions/surf.ts"], prompts: ["!prompts/onboard.md"] });
 	assert.deepEqual(migrated.packages.slice(1), settings.packages.slice(1));
 	assert.equal(migrated.defaultModel, "personal");
 	const backup = fs.readdirSync(scratch).find((name) => name.startsWith("vibes-feature-backup-"));
@@ -92,6 +92,7 @@ try {
 		['{"features":{"cashemire":true}}', /Unknown Vibes feature 'cashemire'/],
 		['{"features":{"tips":"false"}}', /must be true or false/],
 		['{"features":{"surf":"false"}}', /must be true or false/],
+		['{"features":{"files-widget":"false"}}', /must be true or false/],
 		['{"features":[]}', /boolean map/],
 		['{"feature":{}}', /Only the features and keepModels keys/],
 		['{', /vibes.json/],
@@ -139,6 +140,7 @@ try {
 	fs.rmSync(path.join(bin, "claude"));
 	fs.writeFileSync(path.join(bin, "npm"), "#!/bin/bash\nexit 7\n", { mode: 0o755 });
 	assert.equal(setup().status, 7, "installation failures reach the update result");
+
 	// The Amp CLI updater installs only for enabled users without an existing `amp` command.
 	const ampInstalled = path.join(scratch, "amp-installed");
 	fs.writeFileSync(path.join(bin, "curl"), '#!/bin/bash\nprintf \'printf "%%s\\n" "$*" > "%s"\\n\' "$AMP_INSTALL_PROOF"\n', { mode: 0o755 });

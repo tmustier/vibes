@@ -109,13 +109,6 @@ export function library() {
     if (active?.path === path) active.feature = name;
     else resources.push(describe({ path }, name, inventory ? false : undefined, name));
   }
-  const skillDir = join(root, 'skills');
-  if (!inventory && existsSync(skillDir)) {
-    for (const name of readdirSync(skillDir)) {
-      const entry = describe({ path: join(skillDir, name, 'SKILL.md') }, name);
-      if (entry.path) resources.push(entry);
-    }
-  }
   const prompts = join(root, 'prompts');
   if (!inventory && existsSync(prompts)) {
     for (const file of readdirSync(prompts)) {

@@ -125,13 +125,13 @@ struct LocalTools: Equatable {
         case "claude-artifacts":
             return Capability(prompt: "Turn these notes into five slides for our team.", example: "Pi builds a deck in Claude and returns a link you can share.", instructions: "Enable Claude Code in Scoped models. Sign in with claude auth login in Terminal, then check /claude-code-status in Pi.", prerequisites: [Prerequisite("Claude Code", installed("claude"), "Claude")], command: "claude auth login")
         case "tmux":
-            return Capability(prompt: "Start this build and check on it later.", example: "Pi can return to the same terminal to read the output.", instructions: "Vibes needs tmux for startup checks, even if you turn off this skill.", prerequisites: [Prerequisite("tmux", installed("tmux"), "Tmux")])
+            return Capability(prompt: "Start this build and check on it later.", example: "Pi can return to the same terminal to read the output.", instructions: "Keep using Rex for your own windows. Vibes also needs the tmux program for startup checks, even if you turn off this skill.", prerequisites: [Prerequisite("tmux", installed("tmux"), "Tmux")])
         case "imagegen":
             return Capability(prompt: "Illustrate the cover of my report.", example: "Generate an image.", instructions: "Use your existing OpenAI login. On a new Mac, sign in with ChatGPT in Pi.", command: "/login openai-codex")
         case "radius-api":
-            return Capability(prompt: "Which Radius organisation am I using?", example: "Check the active organisation.", instructions: "Sign in to Radius in Pi.", command: "/login radius")
+            return Capability(prompt: "Which Radius organisation am I using?", example: "Check the active organisation.", instructions: "Sign in to Radius with your work account in Pi.", command: "/login radius")
         case "send-approval":
-            return Capability(prompt: "Send my approved draft.", example: "Ask for confirmation before sending.", instructions: "Connect your own Superhuman or Front account first. This switch controls approval prompts, not account access.", command: "/onboard")
+            return Capability(prompt: "Send my approved draft.", example: "Ask for confirmation before sending.", instructions: "Connect Superhuman and Front through /onboard. This switch controls approval prompts, not account access.", command: "/onboard")
         case "web-access":
             return Capability(prompt: "What changed in the latest macOS release? Link the sources.", example: "Pi searches for release notes, reads the relevant pages and cites them.", instructions: "Ask a question that needs current information. Pi can turn on search when needed.")
         default:

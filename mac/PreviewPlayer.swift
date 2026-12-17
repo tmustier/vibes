@@ -32,7 +32,7 @@ enum Phase: String, CaseIterable {
     }
 
     func enabled(_ item: Feature) -> Bool {
-        comparing ? item.bundleEnabled : item.enabled
+        comparing ? item.teamEnabled : item.enabled
     }
 
     private var tickGeneration = 0

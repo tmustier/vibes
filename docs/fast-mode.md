@@ -45,7 +45,7 @@ The backend's reported tier stays in the footer when it differs from the request
 
 ## Access and billing
 
-For subscription usage, use your working OpenAI provider. The home defaults use `/login openai-codex`; the optional `/login openai` → Sign in with ChatGPT route also supports the patch. OpenAI lists Pro $500 and eligible Enterprise and Edu plans for Ultrafast. Workspace permissions and processing residency also affect access. Other self-serve plans do not have access at launch, even with purchased credits.
+For subscription usage, use your working OpenAI provider. ChatGPT Business setups use `/login openai-codex`; the optional `/login openai` → Sign in with ChatGPT route also supports the patch. OpenAI lists Pro $500 and eligible Enterprise and Edu plans for Ultrafast. Workspace permissions and processing residency also affect access. Other self-serve plans do not have access at launch, even with purchased credits.
 
 Ultrafast uses more included subscription usage and credits than Standard; the rate depends on the model (see OpenAI's pricing). API keys use separate API pricing. Check [OpenAI's Codex speed guide](https://developers.openai.com/codex/agent-configuration/speed) and [API Ultrafast guide](https://developers.openai.com/api/docs/guides/ultrafast-mode) for current terms.
 
@@ -68,7 +68,7 @@ On 30 September 2026, Pi 0.99.1 ran 4 interleaved Standard and Ultrafast samples
 
 Text-stream rates divide provider output tokens by the observed first-to-last text chunk span. Ultrafast arrived in fewer, larger chunks, so those rates can overstate generation speed. Full-request rates include the initial wait. Both measurements show a clear speed increase; all responses still reported `service_tier: "default"`.
 
-A separate Ultrafast tool round trip used `apply_patch` and `exec_command`. The host independently verified the resulting scratch file and removed it afterwards. These local results are evidence for the working `openai` subscription path, not a performance guarantee for every account.
+A separate Ultrafast tool round trip used `apply_patch` and `exec_command`. The host independently verified the resulting scratch file and removed it afterwards. At that time, the shared `openai-codex` path was unverified because its authentication token was invalidated. These local results are evidence for the working `openai` subscription path, not a performance guarantee for every account.
 
 Before GPT-6.1 Sol Ultrafast support was added, a joint fullscreen-terminal run with the updated HUD verified click-to-cycle Standard → Fast → Ultrafast → Standard on Astra, Standard → Fast → Standard on Sol, and selecting Ultrafast through the hover menu. Clicking the label with the hover menu already open advanced the mode and closed it. Switching from Astra to Sol showed `ultrafast n/a` with only Standard and Fast choices; switching back restored Ultrafast. A real Astra prompt used the `write` and `read` tools successfully, with all three requests carrying `service_tier: "ultrafast"`. The host independently checked the scratch file and cleaned up the session. Unit tests also cover stale model selections, reported-tier retention and menu shutdown.
 

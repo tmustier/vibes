@@ -28,9 +28,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-public-acceptance-") as scratch:
     settings = json.loads((ROOT / "settings.template.json").read_text())
     settings["packages"] = [str(ROOT)]
     (agent / "settings.json").write_text(json.dumps(settings))
-    features = json.loads((ROOT / "profiles/home.vibes.json").read_text())
-    features["features"]["papercut"] = True
-    (agent / "vibes.json").write_text(json.dumps(features))
+    (agent / "vibes.json").write_text(json.dumps({"features": {"papercut": True}}))
     calls = scratch / "gh-calls"
     gh = bin_dir / "gh"
     gh.write_text('#!/bin/sh\nprintf "called\\n" >> "$PUBLIC_TEST_GH_CALLS"\nexit 91\n')

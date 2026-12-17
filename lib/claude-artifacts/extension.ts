@@ -34,7 +34,7 @@ type ClaudeCode = { cwd: string; running(): boolean; request<T>(method: Method, 
 /** A `claude mcp serve` in `cwd` that answers requests until closed. */
 function startClaudeCode(cwd: string, env: NodeJS.ProcessEnv): ClaudeCode {
 	// Claude Code is a Bun binary. It cannot verify claude.ai when it inherits Node's
-	// --use-openssl-ca option inherited from the shell (checked with Claude Code 2.1.302).
+	// --use-openssl-ca, which some shells set for Pi (checked with Claude Code 2.1.302).
 	const NODE_OPTIONS = env.NODE_OPTIONS?.split(/\s+/).filter((option) => option && option !== "--use-openssl-ca").join(" ");
 	// Claude Code turns artifacts off in SDK and MCP-server sessions unless CLAUDE_CODE_ARTIFACT is set.
 	const child = spawn("claude", ["mcp", "serve"], { cwd, env: { ...env, NODE_OPTIONS, CLAUDE_CODE_ARTIFACT: "1" }, stdio: ["pipe", "pipe", "ignore"] });

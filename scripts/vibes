@@ -1,11 +1,13 @@
 #!/bin/bash
-# vibes: keep this Mac on the team's Pi setup.
+# vibes: keep this Mac on the shared Pi setup.
 #
-#   vibes update   Homebrew formulae, nvm, Node (.node-version), npm, the Vibes packages, the team's
-#                  model, compaction and subagent settings, the pinned Pi version, the model registry, and
-#                  startup checks. The home command uses scripts/home-update instead. Packages the user
-#                  installed themselves, and settings they changed, are left alone. Ends with `vibes check`,
-#                  then sends the setup inventory only to an explicitly configured destination. On the first Pi 1.0
+#   vibes update   Homebrew formulae, nvm, Node (.node-version), npm, the Vibes packages, the shared
+#                  model, compaction and subagent settings, the pinned Pi version, the model registry,
+#                  the Vibes skills in ~/.agents/skills for other agents (agent-skills feature), and the
+#                  workspace repository when settings name one ("workspaceRepo"). launchd runs this
+#                  nightly (/onboard). Packages the user installed themselves, and settings they changed,
+#                  are left alone. Ends with `vibes check`, then sends the setup inventory to the
+#                  telemetry destination, when one is configured. On the first Pi 1.0
 #                  update, a real Pi agent verifies MCP migration and repairs login if needed.
 #   vibes check [dir]
 #                  Start Pi in a hidden tmux session in dir (default: an empty folder) and report the startup
@@ -16,25 +18,23 @@
 #                  extensions, with credentials removed (scripts/inventory).
 #   vibes status   Show the result of the last update.
 #   vibes install-jobs  Load the nightly update, refresh and hotfix launchd jobs, creating missing ones.
-#                  Explicit opt-in: neither Pi startup nor the home command runs it.
+#                  Pi runs it at startup whenever the nightly job is missing.
 #   vibes features [migrate [--apply] [--source <source>]]
 #                  List personal feature choices, or explicitly migrate exact wrapper opt-outs with backups.
-#   vibes mcp-broker on|off [server ...] | status | list
-#                  Opt local MCP servers in or out, or inspect the broker and its tools.
 #   vibes hotfix <what it fixes>
-#                  Maintainers: ship Vibes main to every laptop within the hour instead of at night. Tags
-#                  main (CI must have passed) as hotfix-<UTC time>, with the message as the tag's note.
+#                  Maintainers of the repository Vibes is installed from (its origin): ship its main to
+#                  every Mac within the hour instead of at night. Tags main (CI must have passed) as hotfix-<UTC time>, with the message as the tag's note.
 #   vibes hotfix-check
 #                  launchd runs this hourly. When a new hotfix tag exists, it updates the Vibes packages,
 #                  the settings and the pinned Pi, then runs `vibes check`: the nightly update without
-#                  Homebrew, Node, npm or telemetry. It waits while Pi is
+#                  Homebrew, Node, npm, the workspace repository or telemetry. It waits while Pi is
 #                  running if the hotfix moves Pi to another version. Does nothing otherwise.
 #   vibes report <session.jsonl> <summary>
 #                  Append a short report on fixing a failed update, with the fixing session's file, to
-#                  reports/<github-login>.md at the configured destination (scripts/inventory).
+#                  reports/<github-login>.md at the telemetry destination, when one is configured (scripts/inventory).
 #
-# Generic repository reconciliation helpers below are retained for explicit callers and tests.
-# Updates do not invoke them on another workspace.
+# If the workspace repository can't fast-forward, vibes update keeps the uncommitted changes git can merge with
+# upstream. A Pi agent opens a PR with the rest of the local work, or drops it; a backup ref keeps it.
 # Each update records its result in ~/.pi/agent/vibes-update.json; the update-status extension
 # reports failures when Pi starts, and failures also raise a macOS notification.
 #
@@ -54,10 +54,11 @@ HOTFIX_INTERVAL_SECONDS=3600 # agent-default (not a user rule): 2026-09-29
 REFRESH_LABEL=ai.vibes.pi-refresh
 REFRESH_INTERVAL_SECONDS=3600 # agent-default (not a user rule): 2026-10-14
 LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
-VIBES_REPO=tmustier/vibes
+# The GitHub repository this Vibes was installed from: `vibes hotfix` tags its main.
+VIBES_REPO=$(git -C "$VIBES" remote get-url origin 2>/dev/null | sed -E 's#^(https://|ssh://git@|git@)github\.com[:/]##; s#\.git$##')
 AGENT_TIMEOUT_SECONDS=1800 # agent-default (not a user rule): 2026-09-28
 CHECK_TIMEOUT_SECONDS=120 # agent-default (not a user rule): 2026-09-28
-AGENT_MODEL="openai-codex/gpt-6.1-sol:medium" # Preserve the selected provider route below.
+AGENT_MODEL="openai-codex/gpt-6.1-sol:medium" # default; preserve the selected route below
 PI_1_MARKER="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes-pi-1.0.0-verified.json"
 MCP_BEFORE="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes-pi-1.0.0-mcp-before.json"
 
@@ -86,10 +87,11 @@ package_step() {
 	[ "$(cut -f2 <<<"${RESULTS[${#RESULTS[@]} - 1]}")" = ok ]
 }
 
-# The formulae bundled defaults need: files-widget (/readfiles) warns on every start without them.
+# shell/zshrc.vibes loads zsh-autosuggestions; slide deck/PDF visual rendering needs
+# imagemagick (magick) and poppler (pdftoppm). Leave previously installed formulae alone.
 update_brew() {
 	command -v brew >/dev/null || return 0
-	brew update && brew upgrade --formula && brew install --formula --quiet bat git-delta glow
+	brew update && brew upgrade --formula && brew install --formula --quiet zsh-autosuggestions imagemagick poppler
 }
 
 # Use Homebrew for new Mac installations; keep existing curl installs and forks intact.
@@ -107,6 +109,14 @@ update_terminal_browser() {
 	terminal-browser --version
 }
 
+# /onboard makes ~/.zshrc source shell/zshrc.vibes; this adds that line for anyone who skipped it.
+# Any existing line naming zshrc.vibes is the user's and stays as it is.
+ensure_shell_extras() {
+	local rc="$HOME/.zshrc" extras="$VIBES/shell/zshrc.vibes"
+	grep -qs 'zshrc\.vibes' "$rc" && return 0
+	printf '\n# Vibes shell extras (added by vibes update)\n[ -r "%s" ] && source "%s"\n' "$extras" "$extras" >>"$rc"
+}
+
 update_nvm() {
 	[ -d "$NVM_DIR/.git" ] || { echo "nvm isn't installed in $NVM_DIR; /onboard sets it up"; return 1; }
 	git -C "$NVM_DIR" fetch --quiet --tags origin || return 1
@@ -122,9 +132,9 @@ load_nvm() {
 	nvm use --silent default >/dev/null 2>&1 || true
 }
 
-# Latest patch of the team's Node major. Global packages move with it.
+# Latest patch of the shared Node major. Global packages move with it.
 update_node() {
-	command -v nvm >/dev/null || { echo "nvm isn't available, so Node can't be kept at the team's version"; return 1; }
+	command -v nvm >/dev/null || { echo "nvm isn't available, so Node can't be kept at the shared version"; return 1; }
 	local major latest current
 	major=$(tr -d '[:space:]v' <"$VIBES/.node-version")
 	latest=$(nvm version-remote "$major") || return 1
@@ -171,11 +181,60 @@ update_vibes_packages() {
 	done <<<"$sources"
 }
 
+# Package failures already stop cmd_update. Only Pi installation and startup
+# failures should block the app here; other failures still count in the final status.
+# A missing app is built unless the mac-app feature is off; an existing local build is kept current.
+update_mac_app() {
+	local app=${VIBES_APP_PATH:-"$HOME/Applications/Vibes.app"} row detail
+	[ "$(uname -s)" = Darwin ] || return 0
+	if [ ! -d "$app" ]; then
+		node --input-type=module -e '
+			const { isFeatureEnabled, readFeatureConfig } = await import(process.argv[1]);
+			process.exit(isFeatureEnabled("mac-app", readFeatureConfig(process.argv[2])) ? 0 : 1);
+		' "$VIBES/lib/features.ts" "$AGENT_DIR/vibes.json" || return 0
+	fi
+	for row in "${RESULTS[@]}"; do
+		case "$row" in
+			$'pi\tfail\t'*|$'startup\tfail\t'*) return 0 ;;
+		esac
+	done
+	echo "--- mac-app"
+	if [ ! -d "$app" ] && ! xcrun --find swiftc >/dev/null 2>&1; then
+		record mac-app fail "Building Vibes.app needs Apple's Command Line Tools: run xcode-select --install"
+		return 0
+	fi
+	local code=0
+	if [ -d "$app" ]; then
+		detail=$("$VIBES/mac/build" --update "$app") || code=$?
+	else
+		detail=$("$VIBES/mac/build" "$(dirname "$app")") && detail="Built $app" || code=$?
+	fi
+	if [ "$code" -eq 0 ]; then
+		echo "$detail"
+		record mac-app ok "$detail"
+	else
+		record mac-app fail "exit $code"
+	fi
+}
+
 # Refresh catalogs without updating Pi itself or the user's installed packages.
 update_models() {
 	local pi
 	pi=$(pi_bin) || { echo "Pi isn't installed"; return 1; }
 	(cd "$HOME" && "$pi" update --models)
+}
+
+# AGENTS.template tells every agent to use these helpers from ~/.local/bin, so install missing ones
+# and keep copies current. A symlink is the user's own and is left alone.
+update_helpers() {
+	local name copy
+	mkdir -p "$HOME/.local/bin" || return 1
+	for name in send-gate weekday papercut; do
+		copy="$HOME/.local/bin/$name"
+		[ -L "$copy" ] && continue
+		[ -f "$copy" ] && cmp -s "$VIBES/scripts/$name" "$copy" && continue
+		cp "$VIBES/scripts/$name" "$copy" && chmod +x "$copy" && echo "installed $copy" || return 1
+	done
 }
 
 # Pi skips dependency installation when the Vibes Git commit hasn't changed, and npm otherwise
@@ -185,13 +244,22 @@ refresh_rolling_packages() {
 	node "$VIBES/lib/staged-package-update.mjs" rolling "$VIBES"
 }
 
+# Vibes skills for every agent through ~/.agents/skills, plus Claude Code's own folder and UI
+# Harness (agent-skills feature). See scripts/agent-skills.mjs.
+update_agent_skills() { node "$VIBES/scripts/agent-skills.mjs" sync; }
+
 # Remove what Vibes recorded installing for the browser and desktop tools UI Harness replaced, and
 # the ChatGPT update job it no longer runs.
 remove_retired_tools() { node "$VIBES/scripts/retired-tools.mjs" remove; }
 
+# Build UI Harness (Go MCP binary + signed macOS helper app) when the pin moved (ui-harness feature,
+# on by default; installs Go with Homebrew when missing). See lib/ui-harness.ts.
+update_ui_harness() { PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" node "$VIBES/scripts/ui-harness-helper.mjs" install; }
+
 online() { curl -fsS --max-time 10 -o /dev/null https://github.com; }
 
 ensure_claude_code() { node "$VIBES/scripts/ensure-claude-code.mjs"; }
+ensure_amp() { node "$VIBES/scripts/ensure-amp.mjs"; }
 
 pinned_pi() { node -p "require('$VIBES/package.json').devDependencies['@earendil-works/pi-coding-agent']"; }
 
@@ -208,12 +276,15 @@ install_pinned_pi() {
 		[ -n "$bins" ] || return 1
 	fi
 	while IFS= read -r bin; do
-		if [ -L "$bin" ]; then
-			update_linked_pi "$bin" "$pinned" "$before" || return 1
-		elif [ "$("$bin" --version)" != "$pinned" ]; then
-			npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
+		if [ "$("$bin" --version)" != "$pinned" ]; then
+			if [ -L "$bin" ]; then
+				install_pi_beside "$bin" "$pinned" "$before" || return 1
+			else
+				npm install -g --prefix "$(cd "$(dirname "$bin")/.." && pwd)" --before "$before" "@earendil-works/pi-coding-agent@$pinned" || return 1
+			fi
 			[ "$("$bin" --version)" = "$pinned" ] || return 1
 		fi
+		[ ! -L "$bin" ] || prune_pi_versions "$(cd "$(dirname "$bin")/.." && pwd)/lib/vibes-pi"
 	done <<<"$bins"
 }
 
@@ -221,38 +292,28 @@ install_pinned_pi() {
 # session already open ("Cannot find module .../chunks/..." on the next message). Instead, each
 # version goes in its own folder beside the prefix, and the `pi` link moves to it in one rename:
 # open sessions keep the folder they started from, new ones get the new version.
-update_linked_pi() {
-	local bin=$1 version=$2 before=$3 store dir old link target
-	store="$(cd "$(dirname "$bin")/.." && pwd -P)/lib/vibes-pi" || return 1
-	[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+install_pi_beside() {
+	local bin=$1 version=$2 before=$3 store dir old link
+	store="$(cd "$(dirname "$bin")/.." && pwd)/lib/vibes-pi"
 	dir="$store/$version"
-	if [ "$("$bin" --version)" != "$version" ]; then
-		old=$(readlink -f "$bin") || return 1
-		if [ "$("$dir/bin/pi" --version 2>/dev/null)" != "$version" ]; then
-			npm install -g --prefix "$dir" --ignore-scripts --before "$before" "@earendil-works/pi-coding-agent@$version" || return 1
-			[ "$("$dir/bin/pi" --version)" = "$version" ] || return 1
-		fi
-		target=$(readlink -f "$dir/bin/pi") || return 1
-		link="$(dirname "$bin")/.pi-vibes-$$"
-		ln -s "$target" "$link" || return 1
-		mv -f "$link" "$bin" || { rm -f "$link"; return 1; }
-		case $old in
-			"$dir"/*) ;;
-			"$store"/*) date +%s >"$store/$(cut -d/ -f1 <<<"${old#"$store/"}")/.vibes-retired" || return 1 ;;
-		esac
+	if [ "$("$dir/bin/pi" --version 2>/dev/null)" != "$version" ]; then
+		rm -rf "$dir" && mkdir -p "$store" || return 1
+		npm install -g --prefix "$dir" --before "$before" "@earendil-works/pi-coding-agent@$version" || return 1
 	fi
-	# A rollback (including one done by hand) may have made a retired version current again.
-	[ ! -f "$dir/.vibes-retired" ] || rm -f "$dir/.vibes-retired" || return 1
-	prune_pi_versions "$store"
+	old=$(readlink -f "$bin")
+	link="$(dirname "$bin")/.pi-vibes-$$"
+	ln -sfn "$(readlink -f "$dir/bin/pi")" "$link" && mv -fh "$link" "$bin" || { rm -f "$link"; return 1; }
+	rm -f "$dir/.vibes-retired"
+	# The version sessions were started from stays until they have all closed (prune_pi_versions).
+	case $old in "$store"/*) date +%s >"$store/$(cut -d/ -f1 <<<"${old#"$store/"}")/.vibes-retired" ;; esac
 }
 
 # Remove the Pi versions the `pi` link moved away from, once no Pi session started before the move.
 prune_pi_versions() {
-	local store=$1 marker oldest="" pids pid started
+	local store=$1 marker oldest="" pid started
 	[ -d "$store" ] || return 0
-	pids=$(pgrep -x pi) || [ "$?" = 1 ] || return 0
-	for pid in $pids; do
-		started=$(LC_ALL=C date -j -f '%a %b %d %T %Y' "$(LC_ALL=C ps -o lstart= -p "$pid" | xargs)" +%s 2>/dev/null) || return 0
+	for pid in $(pgrep -x pi); do
+		started=$(LC_ALL=C date -j -f '%a %b %d %T %Y' "$(LC_ALL=C ps -o lstart= -p "$pid" | xargs)" +%s 2>/dev/null) || continue
 		[ -n "$oldest" ] && [ "$oldest" -le "$started" ] || oldest=$started
 	done
 	for marker in "$store"/*/.vibes-retired; do
@@ -288,9 +349,10 @@ Subagent proof file: $run/subagent-proof.txt"
 	node "$VIBES/scripts/verify-pi-1-migration.mjs" "$MCP_BEFORE" "$run/after.json" "$run/events.jsonl" "$PI_1_MARKER" "$run/subagent-proof.txt" && rm -f "$MCP_BEFORE"
 }
 
-# Settings the team's templates set, against the templates as they were before the packages updated.
+# Settings the shared templates set, against the templates as they were before the packages updated.
 sync_settings() {
-	node "$VIBES/scripts/sync-settings.mjs" "$1" "$VIBES" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+	node "$VIBES/scripts/sync-settings.mjs" "$1" "$VIBES" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}" &&
+		node "$VIBES/scripts/reword-agents.mjs" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 }
 
 # The newest hotfix tag on the Vibes repo (tags sort by their UTC time), or nothing.
@@ -301,11 +363,12 @@ latest_hotfix() {
 # Whether a Pi session is running (Pi names its process `pi`).
 pi_running() { pgrep -x pi >/dev/null; }
 
-# The nightly job that runs `vibes update`. Create the job when it is missing and load it when it
-# isn't loaded, but never rewrite an existing plist, which may carry the user's own settings
-# (such as EnvironmentVariables).
+# The nightly job that runs `vibes update`. Updates aren't optional: create the job when it is
+# missing and load it when it isn't loaded, but never rewrite an existing plist, which may carry
+# the user's own settings (such as EnvironmentVariables).
 install_update_job() {
 	local plist="$LAUNCH_AGENTS/$UPDATE_LABEL.plist"
+	retire_home_job
 	if [ ! -f "$plist" ]; then
 		mkdir -p "$LAUNCH_AGENTS" && python3 - "$HOME/.local/bin/vibes" "$LOG_FILE" "$UPDATE_LABEL" >"$plist" <<'PY' || return 1
 import plistlib, sys
@@ -320,8 +383,19 @@ PY
 		{ launchctl enable "gui/$(id -u)/$UPDATE_LABEL" && launchctl bootstrap "gui/$(id -u)" "$plist"; }
 }
 
-# Opt in to the managed jobs: the `vibes` command the jobs call, and the jobs. Loading the refresh
-# job starts an overdue update straight away.
+# Installs from before 17 December 2026 had the home updater's job, ai.personal.pi-update.
+# scripts/migrate-home-install removes its plist, but cannot unload the job while that job is
+# what runs it; it leaves a marker, and the first update outside that job unloads it.
+# agent-default (not a user rule): 2026-12-17. Remove once no install runs scripts/home-update.
+retire_home_job() {
+	local marker="$AGENT_DIR/vibes-home-job-retiring"
+	[ -f "$marker" ] && [ -z "${VIBES_HOME_JOB:-}" ] || return 0
+	launchctl bootout "gui/$(id -u)/ai.personal.pi-update" >/dev/null 2>&1
+	rm -f "$marker"
+}
+
+# What Pi runs at startup when the nightly job is missing: the `vibes` command the jobs call, and
+# the jobs. Loading the refresh job starts an overdue update straight away.
 cmd_install_jobs() {
 	mkdir -p "$HOME/.local/bin" || return 1
 	[ -e "$HOME/.local/bin/vibes" ] || ln -s "$VIBES/scripts/vibes" "$HOME/.local/bin/vibes" || return 1
@@ -408,8 +482,6 @@ cmd_hotfix_check() {
 		export VIBES_UPDATE_LOCKED=1
 		with_lock "$VIBES/scripts/vibes" hotfix-check
 	fi
-	# The caller's current directory may be a package we are about to replace.
-	cd "$HOME" || return 1
 	log_output
 	echo "=== $(date '+%Y-%m-%d %H:%M:%S') vibes hotfix $tag"
 	git -C "$VIBES" fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || { echo "could not fetch $tag"; return 1; }
@@ -430,7 +502,6 @@ cmd_hotfix_check() {
 	previous=$(mktemp -d)
 	cp "$VIBES/settings.template.json" "$VIBES/subagent-config.template.json" "$VIBES/web-search.template.json" "$previous/" 2>/dev/null
 	[ ! -f "$VIBES/models.template.json" ] || cp "$VIBES/models.template.json" "$previous/"
-	[ ! -f "$VIBES/pi-gippity-control.template.json" ] || cp "$VIBES/pi-gippity-control.template.json" "$previous/"
 	[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
 	if ! package_step packages update_vibes_packages || ! package_step rolling-packages refresh_rolling_packages; then
 		rm -rf "$previous"
@@ -438,13 +509,19 @@ cmd_hotfix_check() {
 		return 1
 	fi
 	step claude-code ensure_claude_code
+	step amp ensure_amp
 	step settings sync_settings "$previous"
 	rm -rf "$previous"
+	step helpers update_helpers
+	step shell ensure_shell_extras
+	step ui-harness update_ui_harness
+	step agent-skills update_agent_skills
 	step retired-tools remove_retired_tools
 	! pi_1_migration_needed || step mcp-before capture_pi_1_baseline
 	step pi install_pinned_pi
 	step startup cmd_check
 	! pi_1_migration_needed || step pi-1-migration run_pi_1_migration
+	update_mac_app
 	local failed=() row
 	for row in "${RESULTS[@]}"; do
 		[ "$(cut -f2 <<<"$row")" = ok ] || failed+=("$(cut -f1 <<<"$row")")
@@ -475,13 +552,30 @@ cmd_hotfix() {
 		return 1
 	fi
 	if [ -t 0 ]; then
-		read -r -p "Ship main (${sha:0:12} $subject) to every laptop within the hour? [y/N] " answer
+		read -r -p "Ship main (${sha:0:12} $subject) to every Mac within the hour? [y/N] " answer
 		[ "$answer" = y ] || [ "$answer" = Y ] || { echo "Not shipped."; return 1; }
 	fi
 	tag="hotfix-$(date -u +%Y%m%d-%H%M%S)"
 	object=$(gh api "repos/$VIBES_REPO/git/tags" -f tag="$tag" -f message="$message" -f object="$sha" -f type=commit --jq .sha) &&
 		gh api "repos/$VIBES_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$object" >/dev/null || return 1
-	echo "Shipped $tag (main at ${sha:0:12}). Laptops install it within the hour; one that moves Pi waits until Pi is closed."
+	echo "Shipped $tag (main at ${sha:0:12}). Macs install it within the hour; one that moves Pi waits until Pi is closed."
+}
+
+# The workspace repository `vibes update` keeps current: "workspaceRepo" ({"repository": "owner/name",
+# "path": "~/projects/name"}) in settings.json, else in settings.template.json. Unset or null: none.
+workspace_repo() {
+	node -e '
+		const read = (file) => { try { return JSON.parse(require("node:fs").readFileSync(file, "utf8")); } catch { return {}; } };
+		const [personal, template] = process.argv.slice(1).map(read);
+		const value = "workspaceRepo" in personal ? personal.workspaceRepo : template.workspaceRepo;
+		if (value?.path) console.log(value.path.replace(/^~(?=\/|$)/, require("node:os").homedir()));
+	' "$AGENT_DIR/settings.json" "$VIBES/settings.template.json"
+}
+
+update_workspace() {
+	local dir
+	dir=$(workspace_repo) || return 1
+	[ -z "$dir" ] || update_repo "$dir"
 }
 
 # Bring a repo's checked-out branch up to date with its upstream. It fast-forwards when that can't
@@ -690,11 +784,11 @@ $(git -C "$dir" show -s --format=%B "$ref")
 
 Only that work is yours to handle. The rest of the backup is still in the user's checkout, so leave it out.
 
-Decide whether that work is worth keeping for the team. Keep real changes to this repository's content. Drop scratch or generated files, temporary output, accidental edits, personal local configuration, and anything upstream already has. If only part is worth keeping, keep that part.
+Decide whether that work is worth keeping for everyone using this repository. Keep real changes to this repository's content. Drop scratch or generated files, temporary output, accidental edits, personal local configuration, and anything upstream already has. If only part is worth keeping, keep that part.
 
 You are in a separate worktree of the repository, on branch $pr_branch, which starts from $upstream_ref. Do not touch $dir. An earlier attempt may have left commits on this branch, pushed it, or opened its PR (gh pr list --head $pr_branch --state all): continue from there.
 
-To keep it: on this branch, apply the work (cherry-pick the local commits; bring in the saved versions of the listed files, combined with upstream's changes so both survive), commit, push the branch, and open a PR into $base with gh. Say what the change is, that the nightly update moved it off $(id -un)'s laptop, and anything a reviewer should check. Never push to $base or force-push.
+To keep it: on this branch, apply the work (cherry-pick the local commits; bring in the saved versions of the listed files, combined with upstream's changes so both survive), commit, push the branch, and open a PR into $base with gh. Say what the change is, that the nightly update moved it off $(id -un)'s Mac, and anything a reviewer should check. Never push to $base or force-push.
 
 Finally, write your decision as JSON to $decision, either {"action": "pr", "url": "<PR URL>", "summary": "<one sentence>"} or {"action": "drop", "summary": "<one sentence on what it was and why it isn't worth keeping>"}. If you want to keep the work but can't push or open the PR, don't write the file; say why.
 EOF
@@ -758,7 +852,7 @@ save_backup() {
 
 # The problems on Pi's startup screen (stdin) for the folder it started in ($1, resolved).
 # A collision between this folder's own file and the same file in a package is not a problem when
-# the folder is a checkout of that package:
+# the folder is a checkout of that package (a workspace repository that is also a Pi package):
 # Pi uses the checkout's copy. Same package means the same package.json name (the first "name"
 # field: a file that nests one before it just gets its collisions reported).
 startup_problems() {
@@ -854,11 +948,11 @@ check_zero_tool_mcp() {
 }
 
 cmd_check() {
-	local dir=${1:-} scratch screen="" previous="" stable=0 problems agent_dir="${PI_CODING_AGENT_DIR:-$AGENT_DIR}" inv_file="${INVENTORY:-}"
+	local dir=$1 scratch screen="" previous="" stable=0 problems agent_dir="${PI_CODING_AGENT_DIR:-$AGENT_DIR}" inv_file="${INVENTORY:-}"
 	case $dir in -h|--help) echo 'usage: vibes check [dir]'; return 0 ;; esac
 	check_gog_keyring
 	command -v tmux >/dev/null || { echo "vibes check needs tmux: brew install tmux"; return 1; }
-	scratch=$(mktemp -d) || return 1
+	scratch=$(mktemp -d)
 	if [ -z "$inv_file" ] && [ -s "$agent_dir/mcp.json" ]; then
 		inv_file="$scratch/inventory.json"
 	fi
@@ -989,8 +1083,6 @@ cmd_update() {
 		export VIBES_UPDATE_LOCKED=1
 		with_lock "$VIBES/scripts/vibes" update
 	fi
-	# The caller's current directory may be a package we are about to replace.
-	cd "$HOME" || return 1
 	local previous hotfix row
 	if [ -z "${VIBES_UPDATE_CONTINUED:-}" ]; then
 		log_output
@@ -1015,7 +1107,6 @@ cmd_update() {
 		previous=$(mktemp -d)
 		cp "$VIBES/settings.template.json" "$VIBES/subagent-config.template.json" "$VIBES/web-search.template.json" "$previous/" 2>/dev/null
 		[ ! -f "$VIBES/models.template.json" ] || cp "$VIBES/models.template.json" "$previous/"
-		[ ! -f "$VIBES/pi-gippity-control.template.json" ] || cp "$VIBES/pi-gippity-control.template.json" "$previous/"
 		[ ! -f "$VIBES/pi-live-voice.template.json" ] || cp "$VIBES/pi-live-voice.template.json" "$previous/"
 		# Hotfixes tag main, so updating to main now includes every hotfix tagged before it.
 		hotfix=$(latest_hotfix 2>/dev/null)
@@ -1025,7 +1116,7 @@ cmd_update() {
 			python3 "$VIBES/scripts/refresh" record-update
 			return 1
 		fi
-		[ -z "$hotfix" ] || echo "$hotfix" >"$HOTFIX_FILE"
+		[ -z "$hotfix" ] || [ "$(cut -f2 <<<"${RESULTS[${#RESULTS[@]} - 1]}")" != ok ] || echo "$hotfix" >"$HOTFIX_FILE"
 		# The packages step may have just replaced this script. Carry on in the new one, so a change to
 		# the update itself takes effect the night it ships. Same process, so the lock and log carry over.
 		# Keep these three variables working: the previous night's script hands over with them.
@@ -1047,6 +1138,7 @@ cmd_update() {
 		fi
 	done
 	step claude-code ensure_claude_code
+	step amp ensure_amp
 	if ! package_step rolling-packages refresh_rolling_packages; then
 		rm -rf "$previous"
 		write_status false
@@ -1055,7 +1147,11 @@ cmd_update() {
 	fi
 	step settings sync_settings "$previous"
 	rm -rf "$previous"
+	step helpers update_helpers
+	step shell ensure_shell_extras
 	step terminal-browser update_terminal_browser
+	step ui-harness update_ui_harness
+	step agent-skills update_agent_skills
 	step retired-tools remove_retired_tools
 	! pi_1_migration_needed || step mcp-before capture_pi_1_baseline
 	step pi install_pinned_pi
@@ -1063,16 +1159,19 @@ cmd_update() {
 	step update-job install_update_job
 	step hotfix-job install_hotfix_job
 	step refresh-job install_refresh_job
+	step workspace update_workspace
 	INVENTORY=$(mktemp)
 	step startup cmd_check
 	! pi_1_migration_needed || step pi-1-migration run_pi_1_migration
+	update_mac_app
 	# Keep the last valid startup report locally so a failed upload can retry without another
-	# full update. This raw file stays on the laptop; scripts/inventory shapes/redacts uploads.
+	# full update. This raw file stays on the Mac; scripts/inventory shapes/redacts uploads.
 	if [ -s "$INVENTORY" ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit("error" in d)' "$INVENTORY"; then
 		install -m 600 "$INVENTORY" "$AGENT_DIR/vibes-inventory.json"
 	fi
 	step telemetry "$VIBES/scripts/inventory" send "$INVENTORY"
 	step usage-telemetry "$VIBES/scripts/usage-telemetry" send
+	step work-shape-telemetry "$VIBES/scripts/work-shape-telemetry" send
 	rm -f "$INVENTORY"
 
 	local failed=() pending=0 name result detail
@@ -1080,7 +1179,7 @@ cmd_update() {
 		IFS=$'\t' read -r name result detail <<<"$row"
 		[ "$result" = ok ] && continue
 		case "$name" in
-		telemetry|usage-telemetry) ((pending += 1)) ;;
+		telemetry|usage-telemetry|work-shape-telemetry) ((pending += 1)) ;;
 		*) failed+=("$name") ;;
 		esac
 	done
@@ -1113,7 +1212,7 @@ cmd_status() {
 	node -e '
 		const s = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
 		const failed = s.steps.filter(step => !step.ok);
-		const installationFailed = failed.some(step => !["telemetry", "usage-telemetry"].includes(step.name));
+		const installationFailed = failed.some(step => !["telemetry", "usage-telemetry", "work-shape-telemetry"].includes(step.name));
 		console.log(`Last update: ${new Date(s.finishedAt).toLocaleString("en-GB")} (${installationFailed ? "failed" : "succeeded"})`);
 		if (!installationFailed && failed.length) console.log("Update succeeded; telemetry upload pending. Vibes retries hourly; run `vibes refresh` to retry now.");
 		for (const step of s.steps) console.log(`  ${step.ok ? "ok  " : "FAIL"} ${step.name}${step.detail ? ` (${step.detail})` : ""}`);
@@ -1127,8 +1226,8 @@ main() {
 	case "${1:-}" in
 	update) cmd_update ;;
 	refresh) cmd_refresh ;;
-	# A removed ai.vibes.chatgpt-update job still runs this until it is gone: take it away.
-	# agent-default (not a user rule): 2026-12-17. Remove once every Mac has updated.
+	# The removed ai.vibes.chatgpt-update job still runs this until it is gone: take it away.
+	# agent-default (not a user rule): 2026-12-17. Remove after every Mac has updated.
 	chatgpt-update) cmd_retire_chatgpt_job ;;
 	usage) shift; "$VIBES/scripts/usage-telemetry" "${@:-collect}" ;;
 	status) cmd_status ;;
@@ -1145,7 +1244,7 @@ main() {
 		cmd_check >&2 && "$VIBES/scripts/inventory" show "$INVENTORY"
 	) ;;
 	*)
-		echo "usage: vibes update | vibes refresh | vibes usage [collect|send] | vibes check [dir] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes mcp-broker on|off [server ...] | vibes mcp-broker status|list | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
+		echo "usage: vibes update | vibes refresh | vibes usage [collect|send] | vibes check [dir] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes mcp-broker on|off|status|list | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
 		return 2
 		;;
 	esac

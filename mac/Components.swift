@@ -186,7 +186,7 @@ private struct BrowserRowButton: View {
     let choose: (String) -> Void
 
     var body: some View {
-        let enabled = row.feature.map { comparing ? $0.bundleEnabled : $0.enabled } ?? row.status
+        let enabled = row.feature.map { comparing ? $0.teamEnabled : $0.enabled } ?? row.status
         return Button { choose(row.id) } label: {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -254,7 +254,7 @@ struct DetailHeader: View {
                 Spacer(minLength: 4)
                 if let feature {
                     if comparing {
-                        Text(feature.bundleEnabled ? "On by default" : "Off by default").foregroundStyle(Color.action)
+                        Text(feature.teamEnabled ? "On by default" : "Off by default").foregroundStyle(Color.action)
                     } else {
                         let control = FeatureSwitch(feature: feature, keyStop: true)
                         if let switchFocus { control.focused(switchFocus) } else { control }

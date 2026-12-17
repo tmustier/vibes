@@ -1,34 +1,51 @@
 #!/bin/bash
-# Exercise the packaged commands without changing a real Pi installation or checkout.
 set -euo pipefail
-resources=$(dirname "$1")
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-home="$work/test home"
-bin="$home/.local/bin"
-repo="$home/projects/vibes"
-state="$home/.pi/agent/vibes-home-bootstrap"
-mkdir -p "$bin" "$home/.nvm" "$repo"
+command_file=$1
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+mkdir "$home/bin"
 cp .node-version package.json "$home/"
-cat > "$bin/stub" <<'SH'
+cat > "$home/bin/stub" <<'SH'
 #!/bin/bash
 set -eu
 cd "$HOME"
 echo "${0##*/} $*" >> calls
 case ${0##*/} in
-    git)
-        [[ $# == 3 && $1 == clone && $2 == https://github.com/tmustier/vibes.git && $3 == "$HOME/projects/vibes" ]]
-        mkdir -p "$3/scripts"
-        cp package.json .node-version "$3/"
-        cp "$HOME/.local/bin/stub" "$3/scripts/home-vibes"
-        cp "$HOME/.local/bin/stub" "$3/scripts/home-install-job" ;;
-    npm) [[ -f ready ]] ;;
-    open) [[ $* == '-b com.github.tmustier.vibes' ]]; touch returned ;;
-    home-install-job) touch scheduled ;;
-    home-vibes) echo "home-vibes $*" ;;
+    curl)
+        if [[ $* == *Homebrew* ]]; then
+            echo 'ln -s stub bin/brew'
+        else
+            echo 'mkdir -p .nvm; ln -s stub bin/npm; echo "nvm() { :; }" > .nvm/nvm.sh'
+        fi ;;
+    brew)
+        case $* in
+            'shellenv bash') echo 'export PATH="$HOME/bin:/usr/bin:/bin"' ;;
+            'install --cask google-chrome') touch chrome ;;
+            'install gh'|'install tmux') ln -s stub "bin/$2" ;;
+            *) exit 1 ;;
+        esac ;;
+    open)
+        if [[ $* == '-b com.github.tmustier.vibes' ]]; then touch returned
+        else [[ $# == 2 && $1 == -g && $2 == '/Applications/Google Chrome.app' && -f chrome ]]; fi ;;
+    gh)
+        case $* in
+            'auth status'*) [[ -f login ]] ;;
+            'auth login'*) [[ $GH_BROWSER == 'open -b com.google.Chrome' ]]; touch login ;;
+            'auth setup-git'*) : ;;
+            api*contents/*) last=${!#}; /bin/cat "${last##*/}" ;;
+            api*) [[ -f access ]] ;;
+            *) exit 1 ;;
+        esac ;;
+    npm) ln -s stub bin/pi ;;
     pi)
         case $* in
-            "install $HOME/projects/vibes") [[ $# == 2 ]] ;;
+            --version) plutil -extract 'devDependencies.@earendil-works/pi-coding-agent' raw -o - package.json ;;
+            'install git:github.com/tmustier/vibes')
+                root=.pi/agent/git/github.com/tmustier/vibes
+                mkdir -p "$root"/{scripts,prompts,node_modules}
+                touch "$root/scripts/vibes"; chmod +x "$root/scripts/vibes"
+                [[ -f dependencies ]] || exit 1
+                echo test > "$root/prompts/onboard.md" ;;
             'auth check --provider openai-codex') [[ -f signed-in ]] ;;
             'auth login openai-codex') [[ -f approve ]] || exit 1; touch signed-in ;;
             '--model openai-codex/gpt-6.3-astra /onboard') touch launched ;;
@@ -40,28 +57,21 @@ case ${0##*/} in
     *) exit 1 ;;
 esac
 SH
-chmod +x "$bin/stub"
-for program in git npm open pi; do ln -s stub "$bin/$program"; done
-launch() { env -i HOME="$home" PATH="$PATH" "$resources/$1.command"; }
-install() { launch Install > "$work/output" 2>&1; }
-if install; then exit 1; fi
-grep -Fxq '0:Personal Vibes' "$state"
-rmdir "$repo"
-if install; then exit 1; fi
-grep -Fxq '0:Node' "$state"
-printf '%s\n' 'nvm() { [[ $1 == use && ${!#} == "$(cat "$HOME/.node-version")" ]]; }' > "$home/.nvm/nvm.sh"
-if install; then exit 1; fi
+chmod +x "$home/bin/stub"
+for program in curl open; do ln -s stub "$home/bin/$program"; done
+awk '/^export PATH=/{print "export PATH=\"$HOME/bin:/usr/bin:/bin\""; next} {print}' "$command_file" > "$home/install"
+run() { env -i HOME="$home" PATH=/usr/bin:/bin /bin/bash "$home/install" > "$home/output" 2>&1; }
+state="$home/.pi/agent/vibes-bootstrap"
+if run; then exit 1; fi
+grep -Fxq '0:GitHub access' "$state"
+touch "$home/access"
+if run; then exit 1; fi
 grep -Fxq '0:Pi and Vibes' "$state"
 [[ ! -e $home/launched ]]
-touch "$home/ready"
-install || { tail "$work/output"; exit 1; }
-[[ -f $home/returned && -f $home/scheduled && ! -f $home/launched ]]
-[[ $(grep -c '^git clone ' "$home/calls") == 1 ]]
-grep -Fxq 'npm ci --omit=dev --ignore-scripts' "$home/calls"
-cutoff=$(node -p 'require("./package.json").piDependencyCutoff')
-version=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
-grep -Fxq "npm install -g --ignore-scripts --before $cutoff @earendil-works/pi-coding-agent@$version" "$home/calls"
-grep -Fxq "pi install $repo" "$home/calls"
+touch "$home/dependencies"
+run || { tail "$home/output"; exit 1; }
+[[ -f $home/returned && ! -f $home/launched ]]
+launch() { env -i HOME="$home" PATH="$home/bin:/usr/bin:/bin" "$(dirname "$command_file")/$1.command"; }
 if launch Connect; then exit 1; fi
 [[ $(<"$state") == connect && ! -f $home/launched ]]
 touch "$home/approve"
@@ -69,8 +79,9 @@ launch Connect
 [[ ! -e $state && -f $home/launched ]]
 launch Persistent
 [[ -f $home/persistent ]]
-[[ $(launch Update) == 'home-vibes update' ]]
-mv "$repo" "$home/other checkout"
-ln -s "$home/other checkout/scripts/home-vibes" "$bin/vibes"
-[[ $(launch Update) == 'home-vibes update' ]]
-echo 'Personal install, retry and Terminal action tests passed'
+for pattern in '^brew install --cask google-chrome' '^gh auth login' '^npm install -g --before'; do
+    [[ $(grep -c "$pattern" "$home/calls") == 1 ]]
+done
+[[ $(grep -c 'brew shellenv' "$home/.zprofile") == 1 ]]
+[[ $(grep -c 'nvm.sh' "$home/.zshrc") == 1 ]]
+echo 'Fresh install and retry tests passed'

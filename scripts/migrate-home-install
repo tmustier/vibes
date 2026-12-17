@@ -1,0 +1,185 @@
+#!/bin/bash
+# Moves an install made by the retired home updater to the shared one, once.
+#
+# Before 17 December 2026 this repository installed differently: a clone at ~/projects/vibes,
+# loaded by Pi as a local path, ~/.local/bin/vibes pointing at scripts/home-vibes, and a launchd
+# job, ai.personal.pi-update, running scripts/home-update from that clone every night. Now Vibes is
+# Pi's own checkout of git:github.com/tmustier/vibes, updated by `vibes update` (scripts/vibes) and
+# its ai.vibes.* jobs, like any other install.
+#
+#   migrate-home-install   move this install; safe to run again
+#
+# The old job's next run hands over: home-update fast-forwards the clone to this version, then runs
+# scripts/home-install-job from it, which runs this. The old updater kept the clone clean and on
+# origin/main, so it already is the install: it moves to Pi's checkout path and ~/projects/vibes
+# becomes a link to it. Every path that named the clone keeps working, including the rest of that
+# old run, whose steps then use the moved checkout. A clone that is not in that state (local
+# changes, another origin, linked worktrees) stays where it is and Pi installs its own checkout.
+# agent-default (not a user rule): 2026-12-17. Remove once no install runs scripts/home-update.
+set -euo pipefail
+
+OLD_LABEL=ai.personal.pi-update
+SOURCE=git:github.com/tmustier/vibes
+clone="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+clone_path="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -L)" # as ~/.zshrc may spell it
+agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+target=$agent_dir/git/github.com/tmustier/vibes
+plist=$HOME/Library/LaunchAgents/$OLD_LABEL.plist
+
+# Whether this runs inside the old job, under its scripts/home-update (the old updater, or the
+# retired one in this version). launchd would stop that run halfway if this unloaded its job.
+in_old_job() {
+	[ -n "${VIBES_HOME_JOB:-}" ] && return 0
+	local pid=$PPID command
+	while [ "${pid:-1}" -gt 1 ]; do
+		command=$(ps -o command= -p "$pid") || return 1
+		case $command in */scripts/home-update) return 0 ;; esac
+		pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+	done
+	return 1
+}
+
+# The old job is ours only while it runs scripts/home-update. Inside it, unloading it is left to
+# the next `vibes update` or `vibes install-jobs` outside it (retire_home_job in scripts/vibes,
+# which looks for the marker).
+retire_job() {
+	if [ -f "$plist" ] && grep -q '/scripts/home-update<' "$plist"; then
+		rm -f "$plist"
+		echo "removed $plist"
+	fi
+	launchctl print "gui/$(id -u)/$OLD_LABEL" 2>/dev/null | grep -q '/scripts/home-update' || return 0
+	if [ -n "${VIBES_HOME_JOB:-}" ]; then
+		touch "$agent_dir/vibes-home-job-retiring"
+		echo "$OLD_LABEL is running this; the next vibes update unloads it"
+	else
+		launchctl bootout "gui/$(id -u)/$OLD_LABEL" && echo "unloaded $OLD_LABEL"
+	fi
+}
+
+# Move the clone to Pi's checkout path when it is exactly what the old updater kept: a standalone,
+# clean clone of tmustier/vibes. Prints nothing and fails otherwise.
+move_clone() {
+	[ ! -e "$target" ] && [ ! -L "$target" ] && [ -d "$clone/.git" ] || return 1
+	[ -z "$(git -C "$clone" status --porcelain)" ] || return 1
+	[ "$(git -C "$clone" worktree list --porcelain | grep -c '^worktree ')" = 1 ] || return 1
+	[[ $(git -C "$clone" config --get remote.origin.url) =~ github\.com[:/]tmustier/vibes(\.git)?$ ]] || return 1
+	mkdir -p "$(dirname "$target")"
+	mv "$clone" "$target"
+	ln -s "$target" "$clone"
+	echo "moved $clone to $target (Pi's checkout) and left a link in its place"
+}
+
+# The first pi on PATH that is the Pi package itself (as scripts/vibes finds it).
+pi_bin() {
+	local bin
+	while IFS= read -r bin; do
+		case "$(readlink -f "$bin")" in */@earendil-works/pi-coding-agent/*) echo "$bin" && return 0 ;; esac
+	done < <(type -ap pi)
+	echo "Pi isn't installed" >&2
+	return 1
+}
+
+# Pi's settings: the clone's local-path entry becomes the Git source, keeping its filters.
+move_package() {
+	node - "$agent_dir/settings.json" "$clone" "$SOURCE" <<'JS'
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const [file, clone, source] = process.argv.slice(2);
+const real = (p) => { try { return fs.realpathSync(p); } catch { return undefined; } };
+const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+const packages = settings.packages ?? [];
+const sourceOf = (entry) => (typeof entry === "string" ? entry : entry?.source);
+const local = (entry) => {
+	const value = sourceOf(entry);
+	if (typeof value !== "string" || /^(npm:|git:|git@|https?:|ssh:)/.test(value)) return false;
+	const expanded = value.replace(/^~(?=\/|$)/, os.homedir());
+	return real(path.resolve(path.dirname(file), expanded)) === real(clone);
+};
+const git = (entry) => /^git:(https:\/\/)?github\.com\/tmustier\/vibes(\.git)?(@.*)?$/.test(sourceOf(entry) ?? "");
+const hasGit = packages.some(git);
+let changed = !hasGit;
+const moved = [];
+for (const entry of packages) {
+	if (!local(entry)) { moved.push(entry); continue; }
+	changed = true;
+	if (hasGit || moved.some(git)) continue;
+	moved.push(typeof entry === "string" ? source : { ...entry, source });
+}
+if (!moved.some(git)) moved.push(source);
+if (!changed) process.exit(0);
+if (fs.existsSync(file)) {
+	const backup = `${file}.vibes-home-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+	fs.copyFileSync(file, backup);
+	console.log(`saved ${backup}`);
+}
+fs.writeFileSync(file, JSON.stringify({ ...settings, packages: moved }, null, 2) + "\n");
+console.log(`Pi now loads Vibes from ${source}`);
+JS
+}
+
+# ~/.zshrc lines for the shell extras or the old parking alias still name the clone.
+move_shell_lines() {
+	local rc=$HOME/.zshrc
+	[ -f "$rc" ] || return 0
+	node - "$rc" "$target" "$HOME" "$clone" "$clone_path" <<'JS'
+const fs = require("node:fs");
+const [rc, target, home, ...clones] = process.argv.slice(2);
+const short = (p) => (p.startsWith(home + "/") ? "$HOME" + p.slice(home.length) : p);
+// The clone as the file may spell it: absolute (through any symlink), from $HOME or from ~.
+const homes = [...new Set([home, fs.realpathSync(home)])];
+const names = clones.flatMap((clone) => [clone, ...homes.filter((h) => clone.startsWith(h + "/"))
+	.flatMap((h) => [home + clone.slice(h.length), "$HOME" + clone.slice(h.length), "~" + clone.slice(h.length)])]);
+const before = fs.readFileSync(rc, "utf8");
+const after = before.split("\n").map((line) => {
+	if (!/zshrc\.vibes|scripts\/pi-park/.test(line)) return line;
+	return names.reduce((text, name) => text.split(name + "/").join(short(target) + "/"), line);
+}).join("\n");
+if (after === before) process.exit(0);
+const backup = `${rc}.vibes-home-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+fs.copyFileSync(rc, backup);
+fs.writeFileSync(rc, after);
+console.log(`pointed the Vibes lines in ${rc} at ${short(target)} (previous copy: ${backup})`);
+JS
+}
+
+# ~/.local/bin/vibes: from the clone's home-vibes (or vibes) to the checkout's vibes.
+move_command() {
+	local link=$HOME/.local/bin/vibes
+	mkdir -p "$(dirname "$link")"
+	if [ -L "$link" ] || [ -e "$link" ]; then
+		case "$(readlink -f "$link" 2>/dev/null)" in
+		"$(readlink -f "$target")"/scripts/vibes) return 0 ;;
+		"$(readlink -f "$clone")"/scripts/*) ;;
+		*) echo "left $link alone: it is not the Vibes command; point it at $target/scripts/vibes"; return 0 ;;
+		esac
+	fi
+	ln -sfn "$target/scripts/vibes" "$link"
+	echo "$link -> $target/scripts/vibes"
+}
+
+move() {
+	if in_old_job; then export VIBES_HOME_JOB=1; fi
+	export NVM_DIR=${NVM_DIR:-$HOME/.nvm}
+	export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	if ! command -v node >/dev/null && [ -s "$NVM_DIR/nvm.sh" ]; then
+		set +eu
+		# shellcheck source=/dev/null
+		. "$NVM_DIR/nvm.sh" --no-use && nvm use --silent default >/dev/null
+		set -eu
+	fi
+	# Settings first, so Pi's install keeps the entry with the clone's filters.
+	move_package
+	if [ ! -x "$target/scripts/vibes" ] && ! move_clone; then
+		echo "installing $SOURCE in $target; $clone stays as it is"
+		"$(pi_bin)" install "$SOURCE"
+	fi
+	move_command
+	move_shell_lines
+	# The nightly, hotfix and refresh jobs; the refresh job runs the first update when it can.
+	"$target/scripts/vibes" install-jobs
+	retire_job
+	echo "Vibes now updates from $target with \`vibes update\`."
+}
+
+move

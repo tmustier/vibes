@@ -20,7 +20,7 @@ try {
 	const faux = fauxProvider();
 	const sent = [];
 	const reply = (context) => { sent.push(context.messages.map(text).join("\n---\n")); return fauxAssistantMessage("ok"); };
-	faux.setResponses([reply, reply, reply, reply, reply]);
+	faux.setResponses([reply, reply, reply, reply]);
 	const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
 	modelRuntime.registerNativeProvider(faux.provider);
 	const settingsManager = SettingsManager.inMemory();
@@ -41,14 +41,14 @@ try {
 	const settle = () => new Promise((resolve) => { const stop = session.subscribe((event) => { if (event.type === "agent_end") { stop(); resolve(); } }); });
 
 	// First handoff: two spoken answers, then a rewrite that dropped them.
-	voice.userTranscript("Use blue for the first panel.");
-	voice.userTranscript("Label it Maps & Routes <draft>.");
+	voice.userTranscript("I grew up in London, New York and Istanbul.");
+	voice.userTranscript("My people are Masha & my school friends <the old crew>.");
 	let done = settle();
-	voice.voiceTurn({ input: "Update the layout.", delegationId: "d1" }, true);
+	voice.voiceTurn({ input: "Please interact with the agent for me.", delegationId: "d1" }, true);
 	await done;
-	assert.match(sent[0], /Update the layout\./);
+	assert.match(sent[0], /Please interact with the agent for me\./);
 	assert.match(sent[0], /<user_voice_transcript>/);
-	assert.match(sent[0], /Use blue for the first panel\.\nLabel it Maps &amp; Routes &lt;draft&gt;\./);
+	assert.match(sent[0], /I grew up in London, New York and Istanbul\.\nMy people are Masha &amp; my school friends &lt;the old crew&gt;\./);
 
 	// Second handoff: only the words since the first one.
 	voice.userTranscript("The deck's third slide needs the revenue chart moved up.");
@@ -57,7 +57,7 @@ try {
 	await done;
 	const second = sent[1].slice(sent[1].lastIndexOf("Fix the deck."));
 	assert.match(second, /third slide needs the revenue chart moved up/);
-	assert.doesNotMatch(second, /first panel/, "Words from an earlier handoff are repeated");
+	assert.doesNotMatch(second, /Istanbul/, "Words from an earlier handoff are repeated");
 
 	// GPT-Realtime handoffs already carry <transcript_delta>; leave them alone.
 	voice.userTranscript("Spoken on GPT-Realtime.");
@@ -69,7 +69,7 @@ try {
 	// The transcript is kept in the saved delegation, so it survives a resume.
 	const saved = session.sessionManager.getEntries().filter((entry) => entry.type === "custom_message" && entry.customType === "codex-realtime-delegation");
 	assert.equal(saved.length, 3);
-	assert.match(text(saved[0]), /first panel/);
+	assert.match(text(saved[0]), /Istanbul/);
 
 	// A session that spans the switch from GipPity Control: its words, saved under GipPity's entry
 	// type after its last handoff, still reach the next Live Voice handoff.
@@ -79,14 +79,5 @@ try {
 	voice.voiceTurn({ input: "Carry on.", delegationId: "d4" }, true);
 	await done;
 	assert.match(sent[3].slice(sent[3].lastIndexOf("Carry on.")), /Said before the update\.\nSaid after it\./);
-	// Long dictation keeps the tail and points back to the session for the missing words.
-	voice.userTranscript(`Early detail. ${"x".repeat(64 * 1024)} Final detail.`);
-	done = settle();
-	voice.voiceTurn({ input: "Save the note.", delegationId: "d5" }, true);
-	await done;
-	const long = sent[4].slice(sent[4].lastIndexOf("Save the note."));
-	assert.doesNotMatch(long, /Early detail/);
-	assert.match(long, /Final detail/);
-	assert.match(long, /full transcript is in the codex-realtime-user-transcript entries/);
 	console.log("Realtime voice user transcript reaches the agent: ok");
 } finally { rmSync(agentDir, { recursive: true, force: true }); }

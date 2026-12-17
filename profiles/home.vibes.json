@@ -1,9 +1,0 @@
-{
-  "features": {
-    "radius-api": true,
-    "inventory": true,
-    "update-status": true,
-    "papercut": true,
-    "extending-pi": true
-  }
-}

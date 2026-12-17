@@ -1,8 +1,14 @@
 import Foundation
 
 struct Update: Decodable {
-    let updater, finishedAt: String
+    struct Step: Decodable {
+        let name: String
+        let ok: Bool
+        let detail: String?
+    }
+    let finishedAt: String
     let ok: Bool
+    let steps: [Step]?
     var date: String {
         let format = ISO8601DateFormatter()
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -14,7 +20,8 @@ struct Update: Decodable {
 enum InstallationState: Equatable {
     case missing, running(String), stopped(String), connect, installed
 
-    init(installed: Bool, marker: URL) {
+    init(script: URL, marker: URL) {
+        let installed = FileManager.default.isExecutableFile(atPath: script.path)
         guard let line = try? String(contentsOf: marker, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) else {
             self = installed ? .installed : .missing
@@ -30,48 +37,49 @@ enum InstallationState: Equatable {
 
 struct Installation {
     let directory: URL
-    var home: URL { directory.deletingLastPathComponent().deletingLastPathComponent() }
-    var script: URL {
-        let linked = home.appending(path: ".local/bin/vibes").resolvingSymlinksInPath()
-        if linked.path.hasSuffix("/scripts/home-vibes"), FileManager.default.isExecutableFile(atPath: linked.path) {
-            return linked
-        }
-        return home.appending(path: "projects/vibes/scripts/home-vibes")
-    }
-    var root: URL { script.deletingLastPathComponent().deletingLastPathComponent() }
-    func matchesCheckout(_ source: String) -> Bool {
-        let path = source.hasPrefix("~/") ? home.appending(path: String(source.dropFirst(2))) : URL(filePath: source, relativeTo: directory)
-        return path.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
-    }
-
-    // A checkout alone doesn't mean Pi has loaded the package.
-    private var installed: Bool {
-        guard FileManager.default.isExecutableFile(atPath: script.path),
-              let data = try? Data(contentsOf: directory.appending(path: "settings.json")),
-              let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let packages = settings["packages"] as? [Any] else { return false }
-        return packages.contains { entry in
-            guard let source = entry as? String ?? (entry as? [String: Any])?["source"] as? String else { return false }
-            return matchesCheckout(source)
-        }
-    }
-    private var marker: URL { directory.appending(path: "vibes-home-bootstrap") }
-    var state: InstallationState { InstallationState(installed: installed, marker: marker) }
+    var root: URL { directory.appending(path: "git/github.com/tmustier/vibes") }
+    var script: URL { root.appending(path: "scripts/vibes") }
+    private var marker: URL { directory.appending(path: "vibes-bootstrap") }
+    var state: InstallationState { InstallationState(script: script, marker: marker) }
 
     func skipConnection() throws {
         guard state == .connect else { return }
         try FileManager.default.removeItem(at: marker)
     }
     var update: Update? {
-        guard let data = try? Data(contentsOf: directory.appending(path: "vibes-update.json")),
-              let update = try? JSONDecoder().decode(Update.self, from: data), update.updater == "home" else { return nil }
-        return update
+        guard let data = try? Data(contentsOf: directory.appending(path: "vibes-update.json")) else { return nil }
+        return try? JSONDecoder().decode(Update.self, from: data)
     }
 
-    // Finder does not load the user's shell configuration. Prefer the checkout's nvm major.
+    // The full nightly log includes other workspaces. Only show the result of this run.
+    func runUpdate() async -> String {
+        let previous = update?.finishedAt
+        do {
+            _ = try await run(["VIBES_APP_PATH=" + Bundle.main.bundleURL.path, script.path, "update"])
+        } catch {
+            let output = error.localizedDescription
+            if output.contains("vibes update is already running.") { return "vibes update is already running." }
+            if output.contains("offline; vibes refresh retries hourly") { return "Offline. Vibes will retry when you reconnect." }
+            if let line = output.split(separator: "\n").first(where: { $0.hasPrefix("Error: Cannot stage a shared Git checkout:") }) {
+                return String(line.dropFirst("Error: ".count))
+            }
+        }
+        guard let latest = update, latest.finishedAt != previous, let steps = latest.steps else {
+            return "No new result recorded. Check the update log."
+        }
+        if !latest.ok {
+            let failed = steps.filter { !$0.ok }.map(\.name).joined(separator: ", ")
+            return "Failed: \(failed). Check the update log."
+        }
+        var message = steps.first { $0.name == "mac-app" }?.detail ?? "Vibes updated."
+        if steps.contains(where: { !$0.ok }) { message += " Telemetry upload pending. Vibes retries hourly." }
+        return message
+    }
+
+    // Finder does not load the user's shell configuration. Prefer the shared nvm major.
     var environment: [String: String] {
         var env = ProcessInfo.processInfo.environment
-        let home = self.home.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
         let versions = home + "/.nvm/versions/node"
         let major = try? String(contentsOf: root.appending(path: ".node-version"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -95,7 +103,7 @@ struct Installation {
             let process = Process(), output = Pipe()
             process.executableURL = URL(filePath: "/usr/bin/env")
             process.arguments = arguments
-            process.currentDirectoryURL = home
+            process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
             process.environment = environment
             process.standardOutput = output
             process.standardError = output
@@ -119,7 +127,7 @@ struct Installation {
 
     func features(_ edit: (id: String, choice: Feature.Choice)? = nil) async throws -> [Feature] {
         let change = edit.map { [$0.id, $0.choice.rawValue] } ?? []
-        return try await bridge("features", [root.path, directory.path] + change)
+        return try await bridge("features", [directory.path] + change)
     }
 }
 

@@ -2,13 +2,11 @@ import Foundation
 
 @MainActor func testAgentRoles() throws {
     let fm = FileManager.default
-    let home = fm.temporaryDirectory.appending(path: UUID().uuidString)
-    let directory = home.appending(path: ".pi/agent", directoryHint: .isDirectory)
-    try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+    let directory = fm.temporaryDirectory.appending(path: UUID().uuidString)
     let root = Installation(directory: directory).root
     let agents = root.appending(path: "node_modules/pi-subagents/agents")
     try fm.createDirectory(at: agents, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(at: home) }
+    defer { try? fm.removeItem(at: directory) }
     let file = directory.appending(path: "settings.json")
     func load() throws -> AgentRoleSettings { try AgentRoleSettings(directory: directory) }
     func read() throws -> NSDictionary {
@@ -39,9 +37,6 @@ import Foundation
       }
     }}
     """, to: root.appending(path: "settings.template.json"))
-    try write(#"{"packages":[{"source":"../../projects/vibes","extensions":["!./extensions/claude-code.ts"]}]}"#, to: file)
-    let excluded = try load().roles[1]
-    assert(excluded.defaults?.last?.model == "anthropic/claude-test")
     try write(#"{"features":{"claude-code":false}}"#, to: directory.appending(path: "vibes.json"))
     let original = """
     {"defaultProvider":"openai","enabledModels":["one/alpha:medium","two/*"],"theme":"light",

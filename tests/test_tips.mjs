@@ -76,11 +76,10 @@ for (const [kept, root] of [["onboard v1, edited\n", repo], ["readme\n", repo], 
 fs.rmSync(copy);
 assert.equal(clearOldOnboard(path.join(scratch, "agent"), repo, trash), undefined);
 
-// At startup, with the current template, a known committed onboard.md still goes, with a notice.
-// Use history rather than the working file so uncommitted prompt edits don't change the fixture.
+// At startup, with the current template, a copy of this checkout's onboard.md still goes, with a notice.
 process.env.HOME = scratch;
 fs.mkdirSync(path.join(agentDir, "prompts"));
-fs.writeFileSync(path.join(agentDir, "prompts", "onboard.md"), execFileSync("git", ["show", "HEAD:prompts/onboard.md"], { cwd: new URL("..", import.meta.url) }));
+fs.copyFileSync(new URL("../prompts/onboard.md", import.meta.url), path.join(agentDir, "prompts", "onboard.md"));
 assert.deepEqual(load({ packages: ["git:github.com/tmustier/vibes"] }), ["session_start"]);
 assert.equal(fs.existsSync(path.join(agentDir, "prompts", "onboard.md")), false);
 assert.equal(fs.existsSync(path.join(trash, "onboard.vibes-old-3.md")), true);

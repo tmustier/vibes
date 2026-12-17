@@ -1,6 +1,6 @@
-# Vibes-managed zsh extras for personal Macs.
+# Vibes-managed zsh extras.
 # Sourced from ~/.zshrc out of the Vibes package checkout (/onboard adds the
-# source line; `vibes update` keeps this file current). Keep secrets and machine-specific
+# source line; the nightly package update keeps this file current). Keep secrets and machine-specific
 # paths out of this file.
 
 # Completion system — needed for the "completion" suggestion strategy below.
@@ -29,20 +29,25 @@ fi
 # Pi's closest equivalent of Claude Code's --dangerously-skip-permissions.
 alias yolo='pi --approve'
 
-# `vibes update` installs the pinned Pi version, so don't prompt to update Pi separately.
+# `vibes update` installs the Pi version Vibes pins, so don't prompt to update Pi separately.
 export PI_SKIP_VERSION_CHECK=1
 
-# Idle parking (scripts/pi-park): put the launcher's own `pi` first on PATH, after the rest of
-# ~/.zshrc has run, for anyone who opted in (an alias or a link to pi-park). Terminals that
-# reopen programs after a restart, such as Rex, run `pi --session <id>` by PATH, so a session
-# restored this way keeps parking. The launcher still finds the real Pi further down PATH.
+# Idle parking (scripts/pi-park), on with the `park` feature: put the launcher's own `pi` first
+# on PATH, after the rest of ~/.zshrc has run, so `pi` starts through it. Terminals that reopen
+# programs after a restart, such as Rex, run `pi --session <id>` by PATH, so a session restored
+# this way keeps parking. The launcher still finds the real Pi further down PATH.
+# `"park": false` in vibes.json turns it off for new prompts, and takes the launcher back off PATH.
 if [ -n "${ZSH_VERSION:-}" ]; then
   _vibes_park_bin="${${(%):-%x}:A:h:h}/scripts/park-bin"
   _vibes_park_path() {
-    [[ -x $_vibes_park_bin/pi && $path[1] != $_vibes_park_bin ]] || return 0
-    if [[ ${aliases[pi]:-} == *scripts/pi-park* || ${commands[pi]:A} == */scripts/pi-park ]]; then
-      path=("$_vibes_park_bin" ${path:#$_vibes_park_bin})
+    setopt localoptions extendedglob
+    local config="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes.json"
+    if [[ -r $config && "$(<$config)" == *'"park"'[[:space:]]#:[[:space:]]#false* ]]; then
+      path=(${path:#*/scripts/park-bin})
+      return 0
     fi
+    [[ -x $_vibes_park_bin/pi && $path[1] != $_vibes_park_bin ]] || return 0
+    path=("$_vibes_park_bin" ${path:#$_vibes_park_bin})
   }
   autoload -Uz add-zsh-hook
   add-zsh-hook precmd _vibes_park_path

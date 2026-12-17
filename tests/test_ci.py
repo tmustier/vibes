@@ -45,15 +45,6 @@ raise SystemExit(int(code))
         self.assertIn("npx --no-install jiti tests/test_claude_artifacts.mjs", SUITES["portable"])
         self.assertIn("python3 -m unittest discover -s tests -p test_park_terminal.py", SUITES["macos"])
 
-    def test_personal_checks_remain_in_the_portable_suite(self):
-        for command in (
-            "python3 tests/test_public_release.py",
-            "node --test tests/test_granola_mcp_fetch.mjs",
-            "bash tests/test_home_command.sh",
-            "python3 tests/test_home_update.py",
-        ):
-            self.assertIn(command, SUITES["portable"])
-
     def test_successful_checks_return_success(self):
         output = StringIO()
         with redirect_stdout(output):

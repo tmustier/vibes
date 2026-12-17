@@ -144,7 +144,7 @@ test("typing and accepting with Tab hide the same suggestion until the draft is 
 	assert.equal(f.usage.length, 1);
 });
 
-test("focus changes preserve the suggestion; Escape dismisses it for this reply only", async () => {
+test("focus changes and Escape preserve the suggestion; Escape still reaches Pi", async () => {
 	const f = fixture();
 	await f.run();
 	await f.finish("try again");
@@ -155,11 +155,15 @@ test("focus changes preserve the suggestion; Escape dismisses it for this reply 
 	f.editor.focused = true;
 	f.editor.handleInput("\x1b[I"); // Terminal focus in
 	assert.deepEqual(f.editor.render(50), preview);
+	// Escape, or Escape twice to open the history, must not cost the suggestion.
 	f.editor.handleInput("\x1b");
-	assert.deepEqual(f.forwarded, ["\x1b[O", "\x1b[I"]);
+	f.editor.handleInput("\x1b");
+	assert.deepEqual(f.forwarded, ["\x1b[O", "\x1b[I", "\x1b", "\x1b"]);
+	assert.deepEqual(f.editor.render(50), preview);
 	f.editor.handleInput("x");
-	f.editor.handleInput("\x7f");
 	assert.doesNotMatch(f.editor.render(50).join(""), /try again/);
+	f.editor.handleInput("\x7f");
+	assert.deepEqual(f.editor.render(50), preview);
 	await f.run();
 	await f.finish("new idea");
 	assert.match(f.editor.render(50).join(""), /new idea/);
@@ -254,7 +258,8 @@ test("each shown suggestion records one outcome; one that never appeared is not 
 	await f.run();
 	await f.finish("try again");
 	f.editor.render(50);
-	f.editor.handleInput("\x1b");
+	f.editor.handleInput("\t");
+	f.editor.setText("");
 	f.emit("input", { source: "interactive" });
 	await f.run();
 	await f.finish("next step");
@@ -265,7 +270,7 @@ test("each shown suggestion records one outcome; one that never appeared is not 
 	await f.finish("hidden while typing");
 	f.editor.render(50);
 	f.emit("input", { source: "interactive" });
-	assert.deepEqual(f.outcomes(), ["dismissed", "ignored"]);
+	assert.deepEqual(f.outcomes(), ["accepted", "ignored"]);
 	assert.equal(f.custom("side-call").length, 3);
 	const ids = f.session.getEntries().filter(e => e.customType === "side-call").map(e => e.id);
 	assert.deepEqual(f.custom("side-call-outcome").map(e => e.sideCallId), ids.slice(0, 2));

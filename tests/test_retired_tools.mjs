@@ -1,5 +1,5 @@
 // scripts/retired-tools.mjs removes only what Vibes recorded installing for the removed browser and
-// desktop tools and the ChatGPT update job, and the previous update script still finds what it calls.
+// desktop tools and the ChatGPT update job, and the previous night's scripts still find what they call.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -75,7 +75,7 @@ try {
 	assert.equal(readFileSync(join(home, "launchctl-calls"), "utf8").split("\n").length, 2, "no second bootout");
 	rmSync(plist);
 
-	// The previous `scripts/home-update` runs these against the new checkout and must succeed.
+	// The previous night's `vibes hotfix-check` runs these against the new checkout and must succeed.
 	node(join(root, "scripts/surf-runtime.mjs"), "update");
 	node(join(root, "scripts/surf-runtime.mjs"), "check");
 	node(join(root, "scripts/pi-computer-use-helper.mjs"), "install");

@@ -2,7 +2,7 @@
 // Carries realtime voice settings from GipPity Control (and older Codex Conversion and Grok Realtime
 // files) to Live Voice, once. Live Voice seeds its settings from those files only while
 // pi-live-voice.json is missing, and saves them on the user's first change. sync-settings.mjs then
-// writes the default delegation model into pi-live-voice.json, which would stop that seeding and
+// writes the shared task delegation model into pi-live-voice.json, which would stop that seeding and
 // lose the user's shortcuts and audio devices. So this saves Live Voice's own seeded settings first,
 // through its host-settings export. The legacy files stay as they are.
 //   node scripts/migrate-voice-settings.mjs <agent dir>

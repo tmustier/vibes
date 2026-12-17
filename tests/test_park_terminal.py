@@ -104,10 +104,8 @@ elif key == b"e":
 
     def launched(self):
         """Output since the last launch, without the shell's echo of the command line."""
-        # zsh redraws a command line that wraps at COLUMNS without newlines, so the echo can split
-        # any text in it (how depends on the checkout path); its first newline ends the echo.
         output = self.output[self.mark:]
-        return output[output.find(b"\n") + 1:]
+        return output[output.find(b"WRAPPER-EXIT:$?") + len(b"WRAPPER-EXIT:$?"):]
 
     def runs(self):
         if not self.log.exists():

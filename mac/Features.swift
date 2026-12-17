@@ -3,7 +3,7 @@ import SwiftUI
 extension Feature {
     var description: (title: String, summary: String) {
         switch id {
-        case "agent-skills": ("Shared skills", "On update, move personal skills to ~/.agents/skills and share skills with other agents. Also share enabled Computer Use with Claude Code.")
+        case "agent-skills": ("Shared skills", "Share skills with Claude Code, Codex and other agents.")
         case "amp-orbs": ("Amp orbs", "Send a task to a cloud agent with Amp. Follow its progress and steer it from Pi.")
         case "anthropic-gzip": ("Claude compression", "Compress large requests sent directly to Anthropic.")
         case "background-compaction": ("Background compaction", "Prepare a summary while Pi keeps working. This can use extra quota if the session ends before Pi needs it.")
@@ -11,20 +11,21 @@ extension Feature {
         case "claude-artifacts": ("Claude artifacts", "Turn a brief into a slide deck, interactive page or dashboard you can share on claude.ai.")
         case "claude-code": ("Claude Code", "Use your Claude subscription. Sign in with claude auth login.")
         case "code-actions": ("Reuse code and paths", "Find a command, path or code block in recent replies. Copy it or put it back in the editor.")
-        case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /openai-codex usage.")
+        case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /openai-codex usage. Vibes ships this provider, not Codex Conversion.")
         case "composer-predictions": ("Composer predictions", "Suggest a follow-up with one extra model request. Press Tab to insert it.")
         case "contextimate": ("Context usage", "See what fills the context window at startup.")
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")
         case "fast-mode": ("Fast mode", "Control response speed with /fast. Usage costs can change.")
         case "goal": ("Goals", "Set an objective with /goal. Pi keeps working across turns until it finishes or needs your help.")
         case "imagegen": ("Image generation", "Turn a description into an image, or edit an existing image with OpenAI.")
-        case "inventory": ("Setup inventory", "Record loaded tools when a startup inventory is requested.")
-        case "mcp-broker": ("MCP broker", "Start local MCP servers on demand. After enabling, run vibes mcp-broker on to move servers, then /reload. Run vibes mcp-broker off to move them back.")
+        case "inventory": ("Setup inventory", "Report loaded tools during checks. This is not the telemetry opt-out.")
+        case "mcp-broker": ("Shared MCP servers", "Trial. Run local MCP servers once for all Pi windows, starting each on first use. Move servers with vibes mcp-broker on.")
         case "meantime": ("Meantime", "Track pace with /pace. Also set enabled in pi-meantime.json.")
         case "non-interactive-bash": ("Noninteractive shell", "Prevent Git and pagers from waiting for input.")
         case "notify": ("Notifications", "Legacy preference. Vibes no longer bundles the completion popup.")
         case "open": ("Open a file or folder", "Open the last file Pi worked on, or give /open a file or folder path.")
-        case "papercut": ("Papercuts", "Record small workflow problems locally by default.")
+        case "papercut": ("Papercuts", "Let Pi record small workflow problems, and report them to your private inbox if one is set.")
+        case "mac-app": ("Vibes app", "Build this app during updates when it’s missing and keep it current. Turning it off keeps the app you have.")
         case "park": ("Park sessions", "Free memory while keeping the transcript on screen. Use /park to pause and press any key to resume.")
         case "queue-steer": ("Message queues", "Edit queued messages in place. Queue /compact or /reload to run when Pi finishes.")
         case "radius-api": ("Radius", "Work with Radius tools and organisation settings.")
@@ -38,7 +39,7 @@ extension Feature {
         case "tmux": ("tmux", "Teach Pi to run programs in terminal sessions it can revisit. This skill does not install or remove tmux.")
         case "traceline": ("Traceline", "Condense each tool call to a single line. Control + T expands it.")
         case "ui-harness": ("UI Harness", "Let Pi work in your signed-in Chrome tabs and control Mac apps. It can see what you see and act as you.")
-        case "update-status": ("Update notices", "Show failed or stale updates when Pi starts.")
+        case "update-status": ("Update notices", "Show problems with nightly updates when Pi starts.")
         case "usage": ("Compare model usage", "See how many tokens your sessions used and compare reported costs by model.")
         case "vibes-check": ("Startup checks", "Tell Vibes when Pi has finished starting. Needed for checks.")
         case "voice": ("Dictation", "Speak a message and get editable text in Pi. Check it before you press Return. Transcription runs on your Mac.")
@@ -59,7 +60,7 @@ extension Page {
         switch self {
         case .appearance: [("Terminal", ["session-hud", "composer-predictions", "contextimate", "traceline", "whimsical", "meantime", "cachemire"])]
         case .models: [("Providers and speed", ["claude-code", "codex-provider", "fast-mode", "anthropic-gzip"])]
-        case .system: [(rawValue, ["park", "background-compaction", "mcp-broker", "notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"])]
+        case .system: [(rawValue, ["park", "mac-app", "background-compaction", "mcp-broker", "notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"])]
         case .capabilities: [
             ("Browser and desktop", ["ui-harness"]),
             ("Voice", ["voice", "realtime-voice"]),

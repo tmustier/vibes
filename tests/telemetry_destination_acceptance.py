@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import shutil
 import subprocess
 import sys
 
@@ -28,7 +27,6 @@ try:
     settings["packages"] = [{"source": str(ROOT)}]
     settings["telemetryDestination"] = fixture.http(tokenEnv="TEST_TELEMETRY_TOKEN")
     (fixture.agent / "settings.json").write_text(json.dumps(settings))
-    shutil.copy2(ROOT / "profiles/home.vibes.json", fixture.agent / "vibes.json")
     script = shlex.quote(str(ROOT / "scripts/usage-telemetry"))
     prompt = ("Use your shell tool once to run this exact command in the current directory, "
               "then report whether it succeeded. This is synthetic acceptance data.\n"

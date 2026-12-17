@@ -43,17 +43,6 @@ try {
 	assert.match(cli(), /Copied realtime voice settings/, "Codex Conversion's voice settings count too");
 	assert.equal(read().openai.v3Voice, "ember");
 	assert.equal(cli(), "", "CLI is quiet once done");
-
-	rmSync(target);
-	rmSync(conversion);
-	const grok = join(dir, "grok-realtime.json");
-	const legacyGrok = JSON.stringify({ voiceShortcut: "ctrl+alt+v", port: 43999 });
-	writeFileSync(grok, legacyGrok);
-	assert.equal(await migrateVoiceSettings(dir), target);
-	assert.equal(read().provider, "grok");
-	assert.equal(read().shortcuts.voice, "ctrl+alt+v");
-	assert.equal(read().lan.port, 43999);
-	assert.equal(readFileSync(grok, "utf8"), legacyGrok);
 } finally {
 	rmSync(dir, { recursive: true, force: true });
 }

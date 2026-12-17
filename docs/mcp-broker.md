@@ -4,7 +4,7 @@ Pi starts every enabled MCP server in `mcp.json` when a session opens, one copy 
 session ever calls it. Background subagents are Pi processes too. On one Mac on 14 December 2026, ten Pi windows
 used about 2.8 GB in local MCP servers, and each background worker started about 310 MB of them.
 
-The broker runs local (stdio) servers for the current user instead:
+The broker runs local (stdio) servers for every Pi process on the Mac instead:
 
 - **Started on first call.** Tool lists and server instructions come from a cache on disk, so the model sees every
   tool while nothing runs. A server with no cache yet is started once to read its tools, then stopped.
@@ -70,3 +70,4 @@ In `servers.json`, each entry has the `mcp.json` shape plus an optional `broker`
   their Accessibility and Screen Recording access to the broker instead of the terminal. Leave them in `mcp.json`.
 - Resources and prompts are not passed through, only tools. Pi's resource tools do not reach brokered servers.
 - Servers that ask for roots get none; Pi does not support elicitation or sampling, so nothing else changes.
+- Not a Vibes default: a trial on one Mac first.

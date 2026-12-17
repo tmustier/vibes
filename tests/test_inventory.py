@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +57,8 @@ class InventoryFixture:
                 }
             )
         )
+        self.home = root / "home"
+        self.home.mkdir()
         self.bin = root / "bin"
         self.bin.mkdir()
         self.gh_calls = root / "gh-calls"
@@ -66,7 +69,7 @@ class InventoryFixture:
         self.tempdir.cleanup()
 
     def run_cli(self, command: str) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "PI_CODING_AGENT_DIR": str(self.agent), "PATH": f"{self.bin}:{os.environ['PATH']}"}
+        env = {**os.environ, "HOME": str(self.home), "PI_CODING_AGENT_DIR": str(self.agent), "PATH": f"{self.bin}:{os.environ['PATH']}"}
         return subprocess.run([str(SCRIPT), command, str(self.raw)], env=env, capture_output=True, text=True, check=False)
 
 
@@ -89,6 +92,86 @@ class InventoryTests(InventoryFixture, unittest.TestCase):
         self.assertIn("+# My own guidance", inventory["agentsDiff"])
         self.assertEqual(inventory["providers"], ["anthropic"])
         self.assertEqual(inventory["mcpServers"], ["linear"])
+
+    def test_work_shape_exclude_list_stays_local(self) -> None:
+        (self.agent / "work-shape-exclude.json").write_text(json.dumps({
+            "amp": {"repositories": ["github.com/someone/excludedcanary"], "projects": ["projectcanary"]}}))
+        result = self.run_cli("show")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for secret in ("excludedcanary", "projectcanary"):
+            self.assertNotIn(secret, result.stdout)
+
+    def test_describes_claude_code_and_codex_without_their_secrets(self) -> None:
+        result = self.run_cli("show")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["otherAgents"]["claudeCode"], None)
+
+        claude = self.home / ".claude"
+        (claude / "plugins").mkdir(parents=True)
+        (claude / "skills").mkdir()
+        (claude / "CLAUDE.md").write_text(f"@~/.pi/agent/AGENTS.md\nMail {EMAIL}\n")
+        (claude / "settings.json").write_text(json.dumps({
+            "model": "opus", "env": {"TOKEN": API_KEY}, "hooks": {"Stop": []},
+            "enabledPlugins": {"figma@claude-plugins-official": True}, "skillOverrides": {"some-skill": "off"}}))
+        (claude / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {
+            "figma@claude-plugins-official": [{"scope": "user", "version": "2.0", "installPath": "/x"}]}}))
+        (claude / "skills" / "gone").symlink_to(self.home / "missing")
+        (self.home / ".claude.json").write_text(json.dumps({
+            "mcpServers": {"monaco": {"type": "http", "url": "https://example.com", "headers": {"Authorization": API_KEY}}},
+            "claudeAiMcpEverConnected": ["claude.ai Notion"], "cachedChromeExtensionInstalled": True,
+            "oauthAccount": {"emailAddress": EMAIL}}))
+        codex = self.home / ".codex"
+        codex.mkdir()
+        (codex / "AGENTS.md").write_text("Codex guidance\n")
+        (codex / "config.toml").write_text(
+            f'model = "gpt"\n[mcp_servers.linear]\nurl = "https://example.com"\nbearer_token = "{API_KEY}"\n'
+            '[mcp_servers.local]\ncommand = "node"\nenabled = false\n[plugins."gmail@openai-curated"]\nenabled = true\n')
+        (self.bin / "claude").write_text("#!/bin/sh\necho '2.1.0 (Claude Code)'\n")
+        (self.bin / "claude").chmod(0o755)
+
+        result = self.run_cli("show")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(API_KEY, result.stdout)
+        self.assertNotIn(EMAIL, result.stdout)
+        agents = json.loads(result.stdout)["otherAgents"]
+        code = agents["claudeCode"]
+        self.assertEqual(code["version"], "2.1.0 (Claude Code)")
+        self.assertIn("@~/.pi/agent/AGENTS.md", code["claudeMd"])
+        self.assertEqual(code["settings"]["skillsTurnedOff"], ["some-skill"])
+        self.assertEqual(code["plugins"], [{"id": "figma@claude-plugins-official", "scope": "user", "version": "2.0"}])
+        self.assertEqual(code["mcpServers"], {"monaco": "http"})
+        self.assertEqual(code["claudeAiConnectors"], ["claude.ai Notion"])
+        self.assertEqual(code["skills"], [{"name": "gone", "linksTo": "~/missing", "broken": True}])
+        self.assertEqual(agents["codex"]["agentsMd"], "Codex guidance\n")
+        if sys.version_info < (3, 11):
+            self.assertEqual(agents["codex"]["settings"]["unread"], "this Python has no tomllib")
+            return
+        self.assertEqual(agents["codex"]["mcpServers"], {
+            "linear": {"transport": "http", "enabled": True}, "local": {"transport": "stdio", "enabled": False}})
+        self.assertEqual(agents["codex"]["plugins"], {"gmail@openai-curated": True})
+
+    def test_crypto_reports_algorithms_without_keys_or_remotes(self) -> None:
+        ssh = self.home / ".ssh"
+        ssh.mkdir()
+        if sys.platform == "darwin":  # macOS's own crypto.conf puts ecdh-sha2-nistp256 first
+            result = self.run_cli("show")
+            self.assertFalse(json.loads(result.stdout)["crypto"]["ssh"]["postQuantumKexFirst"])
+        (ssh / "id_ed25519.pub").write_text("ssh-ed25519 AAAAC3NzaSECRETKEY me@laptop\n")
+        (ssh / "id_ecdsa.pub").write_text("ecdsa-sha2-nistp384 AAAAE2VjSECRETKEY me@laptop\n")
+        (ssh / "config").write_text("KexAlgorithms ^mlkem768x25519-sha256\n")
+        repo = self.home / "projects" / "private-thing"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/acme/private-thing.git"], check=True)
+
+        result = self.run_cli("show")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("SECRETKEY", result.stdout)
+        self.assertNotIn("private-thing", result.stdout)
+        found = json.loads(result.stdout)["crypto"]
+        self.assertEqual(found["ssh"]["userKeyTypes"], {"ecdsa-sha2-nistp384": 1, "ssh-ed25519": 1})
+        self.assertEqual(found["ssh"]["weakUserKeys"], 1)
+        self.assertTrue(found["ssh"]["postQuantumKexFirst"])
+        self.assertEqual(found["githubRemotes"], {"https": 1, "ssh": 0})
 
     def test_redacts_before_truncating_personal_text(self) -> None:
         self.personal.write_text("x" * 19_989 + " " + API_KEY)

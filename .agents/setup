@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Amp orb setup. Orbs run Linux, but Vibes' dependency tree has a macOS-only package
+# (codex-computer-use-mcp, see docs/ci.md), so a plain `npm ci` fails here with EBADPLATFORM.
+# --force installs the locked tree anyway, for `npm run typecheck` and quick JavaScript tests on the
+# orb. It is not a Mac install: `scripts/bump`, installs and real tests run on a macOS Satellite
+# (docs/nightly-update.md).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+major=$(tr -d '[:space:]v' <.node-version)
+[ "$(node -p 'process.versions.node.split(".")[0]')" = "$major" ] || echo "Warning: node is $(node -v); Vibes pins Node $major (.node-version)." >&2
+
+start=$(date +%s)
+npm ci --force --no-audit --no-fund --loglevel=error
+echo "npm ci --force: $(($(date +%s) - start))s"

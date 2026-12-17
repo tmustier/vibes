@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import updateStatus, { fixRequest, updateWarning, unseenNotes, updateIsRunning } from "../extensions/update-status.ts";
+import updateStatus, {
+  REQUIRED_UPDATE_JOBS,
+  ensureUpdateJobs,
+  fixRequest,
+  reviewPromptCoolingDown,
+  reviewRequest,
+  startedWithTask,
+  updateWarning,
+  unseenNotes,
+  updateIsRunning,
+} from "../extensions/update-status.ts";
 
 const day = 24 * 60 * 60 * 1000;
 const now = Date.parse("2026-09-28T09:00:00Z");
@@ -20,16 +30,7 @@ const status = (overrides) => ({
 });
 
 assert.equal(updateWarning(status(), now), undefined);
-assert.match(updateWarning(undefined, now), /No Vibes update has been recorded/);
-const home = status({ updater: "home", log: "~/Library/Logs/pi-personal-update.log" });
-const homeOverdue = updateWarning({ ...home, finishedAt: new Date(now - 4 * day).toISOString() }, now);
-assert.match(homeOverdue, /vibes update/);
-assert.match(homeOverdue, /vibes status/);
-assert.doesNotMatch(homeOverdue, /vibes refresh|catches up after login/);
-const homeFailure = { ...home, steps: [{ name: "packages", ok: false, detail: "exit 1" }] };
-assert.match(fixRequest(homeFailure, "/s/1.jsonl"), /personal Vibes update/);
-assert.match(fixRequest(homeFailure, "/s/1.jsonl"), /Then run `vibes update`/);
-assert.doesNotMatch(fixRequest(homeFailure, "/s/1.jsonl"), /vibes report|maintainers/);
+assert.match(updateWarning(undefined, now), /aren't set up/);
 assert.match(
   updateWarning(status({ ok: false, steps: [{ name: "homebrew", ok: true, detail: "" }, { name: "pi", ok: false, detail: "exit 1" }] }), now),
   /failed: pi\./,
@@ -52,7 +53,7 @@ assert.deepEqual(unseenNotes(status(), undefined), []);
 const dir = mkdtempSync(path.join(os.tmpdir(), "vibes-status-"));
 const file = path.join(dir, "vibes-update.json");
 const write = (...notes) =>
-  execFileSync("/bin/bash", ["-c", 'source scripts/vibes; STATUS_FILE=$1 NOTES_FILE=$1.notes; shift; record workspace ok ""; for n in "$@"; do note "$n" >/dev/null; done; write_status true', "_", file, ...notes]);
+  execFileSync("/bin/bash", ["-c", 'source scripts/vibes; STATUS_FILE=$1 NOTES_FILE=$1.notes; shift; record commercial ok ""; for n in "$@"; do note "$n" >/dev/null; done; write_status true', "_", file, ...notes]);
 const template = path.resolve("AGENTS.template.md");
 const hash = createHash("sha256").update(readFileSync(template)).digest("hex");
 const writeWithTemplate = () =>
@@ -77,21 +78,24 @@ assert.deepEqual(notes(), ["interrupted"]);
 // A failed update goes to the agent once per failure, and never from the hidden `vibes check` Pi.
 const agent = mkdtempSync(path.join(os.tmpdir(), "vibes-agent-"));
 process.env.PI_CODING_AGENT_DIR = agent;
-const start = async (hidden, endTurn = true, mode = "tui") => {
+const start = async (hidden, endTurn = true, mode = "tui", outcome = { stopReason: "stop", aborted: false }) => {
   const sent = [], warned = [];
   let handler;
   const finish = [];
   updateStatus({ on: (event, h) => event === "session_start" ? (handler = h) : finish.push({ event, h }), sendMessage: (message, options) => sent.push({ message, options }) });
   if (hidden) process.env.VIBES_CHECK_READY = "1"; else delete process.env.VIBES_CHECK_READY;
   await handler({ type: "session_start", reason: "startup" }, { mode, hasUI: true, sessionManager: { getSessionFile: () => "/s/1.jsonl" }, ui: { notify: (text) => warned.push(text) } });
-  const emit = async (event) => { for (const entry of finish) if (entry.event === event) await entry.h(); };
-  const release = () => emit("agent_settled");
+  const emit = async (event, payload) => { for (const entry of finish) if (entry.event === event) await entry.h(payload); };
+  const release = async (next = outcome) => {
+    if (next.stopReason !== undefined) await emit("agent_end", { type: "agent_end", messages: [{ role: "assistant", stopReason: next.stopReason }] });
+    await emit("agent_settled", { type: "agent_settled", aborted: Boolean(next.aborted) });
+  };
   if (endTurn) await release();
   return { sent, warned, release, emit };
 };
 // New and legacy upload-only failures are notices, never repair turns. The CLI agrees.
 for (const ok of [false, true]) {
-  for (const names of [["telemetry"], ["usage-telemetry"], ["telemetry", "usage-telemetry"]]) {
+  for (const names of [["telemetry"], ["usage-telemetry"], ["work-shape-telemetry"], ["telemetry", "usage-telemetry", "work-shape-telemetry"]]) {
     const pending = status({ ok, finishedAt: new Date().toISOString(), steps: [
       { name: "pi", ok: true, detail: "" },
       ...names.map((name) => ({ name, ok: false, detail: "exit 1" })),
@@ -135,7 +139,7 @@ assert.match(run.warned[0], /failed: startup\./);
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ ok: false, finishedAt: "2026-10-01T12:00:00Z", steps: [{ name: "startup", ok: false, detail: "collision" }] })));
 const repairing = await start(false, false);
 assert.equal(repairing.sent.length, 1);
-await repairing.emit("agent_end"); // a retry/compaction boundary is not final settlement
+await repairing.emit("agent_end", { type: "agent_end", messages: [] }); // a retry/compaction boundary is not final settlement
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ ok: false, finishedAt: "2026-10-01T12:01:00Z", steps: [{ name: "startup", ok: false, detail: "collision" }] })));
 const competing = await start(false);
 assert.equal(competing.sent.length, 0, "another repair owns the lock even across agent_end");
@@ -144,8 +148,21 @@ assert.equal(readFileSync(path.join(agent, "vibes-update-fixing"), "utf8").trim(
 await repairing.release();
 assert.equal((await start(false)).sent.length, 1, "retry after the owning turn ends");
 
+// reviewRequest keeps genuine personal preferences while explicitly flagging stale onboarding blocks
+// and overrides that contradict current team defaults, and records vibes-agents-reviewed only when done.
+const reviewPrompt = reviewRequest(path.join(agent, "AGENTS.md"), path.join(agent, "vibes-agents-reviewed"), hash);
+assert.match(reviewPrompt, /writing style.*personal tools.*production safety gates/i);
+assert.match(reviewPrompt, /Working with this user/);
+assert.match(reviewPrompt, /non-technical/);
+assert.match(reviewPrompt, /outline the plan first/);
+assert.match(reviewPrompt, /subagent restrictions/i);
+assert.match(reviewPrompt, /anthropic\//);
+assert.match(reviewPrompt, /claude-code/);
+assert.match(reviewPrompt, /settings\.json/);
+assert.match(reviewPrompt, new RegExp(`Only once the review is finished.*${hash}.*vibes-agents-reviewed`));
+
 // Startup alone cannot request a review. Only a successful `vibes update` recording the installed
-// template can request it; the hidden check and failed update defer it, and each hash is shown once.
+// template can request it; the hidden check, task startup and failed update defer it.
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ finishedAt: new Date().toISOString() })));
 writeFileSync(path.join(agent, "AGENTS.md"), "# Mine\n");
 run = await start(false);
@@ -156,13 +173,52 @@ assert.equal(run.sent.length, 0);
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ agentsTemplateHash: hash, finishedAt: new Date().toISOString() })));
 run = await start(true);
 assert.equal(run.sent.length, 0);
+// A Pi started with a task (`pi "<prompt>"`, as Rex launches it) runs the task; the review waits.
+assert.equal(startedWithTask(["--model", "openai-codex/gpt-6.1-sol", "Run the trial"]), true);
+assert.equal(startedWithTask(["@brief.md"]), true);
+assert.equal(startedWithTask(["--model", "openai-codex/gpt-6.1-sol", "--continue"]), false);
+const argv = process.argv;
+process.argv = [argv[0], "pi", "Run the knowledge-base trial"];
 run = await start(false);
+process.argv = argv;
+assert.equal(run.sent.length, 0, "an initial prompt runs before the AGENTS.md review");
+
+// An errored or aborted review turn must NOT write vibes-agents-reviewed or silence retries.
+run = await start(false, true, "tui", { stopReason: "error", aborted: false });
 assert.equal(run.sent.length, 1);
 assert.equal(run.sent[0].message.customType, "vibes-agents-changed");
-assert.equal(run.sent[0].options.triggerTurn, true);
+assert.equal(existsSync(path.join(agent, "vibes-agents-reviewed")), false, "marker is not written before completion");
+assert.equal(existsSync(path.join(agent, "vibes-agents-review-prompted")), false, "failed turn does not start cooldown");
+
+run = await start(false, true, "tui", { stopReason: "aborted", aborted: true });
+assert.equal(run.sent.length, 1, "retries immediately after an errored review turn");
+assert.equal(existsSync(path.join(agent, "vibes-agents-reviewed")), false);
+assert.equal(existsSync(path.join(agent, "vibes-agents-review-prompted")), false, "aborted turn does not start cooldown");
+
+// While a review turn is in flight, a second session does not pile on a duplicate review.
+const reviewing = await start(false, false);
+assert.equal(reviewing.sent.length, 1);
+assert.equal((await start(false)).sent.length, 0, "concurrent session waits while review lock is held");
+await reviewing.release({ stopReason: "stop", aborted: false });
+assert.equal(existsSync(path.join(agent, "vibes-agents-reviewed")), false, "extension leaves completion marker to the agent");
+
+// A delivered review turn avoids spamming immediate new tabs, retries after cooldown if unfinished,
+// and stays silent once the agent writes vibes-agents-reviewed.
 run = await start(false);
-assert.equal(run.sent.length, 0);
+assert.equal(run.sent.length, 0, "cooldown avoids spamming new tabs after a delivered review");
+assert.equal(reviewPromptCoolingDown(`${hash}\t${now}`, hash, now + day - 1), true);
+assert.equal(reviewPromptCoolingDown(`${hash}\t${now}`, hash, now + day), false);
+assert.equal(reviewPromptCoolingDown(`other\t${now}`, hash, now + 1000), false);
+writeFileSync(path.join(agent, "vibes-agents-review-prompted"), `${hash}\t${Date.now() - 2 * day}\n`);
+run = await start(false);
+assert.equal(run.sent.length, 1, "expired cooldown retries an unfinished review");
+writeFileSync(path.join(agent, "vibes-agents-reviewed"), `${hash}\n`);
+writeFileSync(path.join(agent, "vibes-agents-review-prompted"), `${hash}\t${Date.now() - 2 * day}\n`);
+run = await start(false);
+assert.equal(run.sent.length, 0, "completed review stays silent after cooldown");
+
 writeFileSync(path.join(agent, "vibes-agents-reviewed"), "an older template\n");
+rmSync(path.join(agent, "vibes-agents-review-prompted"), { force: true });
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ ok: false, agentsTemplateHash: hash, finishedAt: new Date().toISOString(), steps: [{ name: "pi", ok: false, detail: "exit 1" }] })));
 run = await start(false);
 assert.deepEqual(run.sent.map((s) => s.message.customType), ["vibes-update-failed"]);
@@ -171,17 +227,54 @@ assert.equal(run.sent.length, 0);
 writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify(status({ agentsTemplateHash: hash, finishedAt: new Date().toISOString() })));
 run = await start(false);
 assert.deepEqual(run.sent.map((s) => s.message.customType), ["vibes-agents-changed"]);
-// Home updates do not propose replacing personal instructions, even with a legacy template hash.
-writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify({ ...home, finishedAt: new Date().toISOString(), agentsTemplateHash: hash }));
-writeFileSync(path.join(agent, "vibes-agents-reviewed"), "old hash\n");
-assert.deepEqual((await start(false)).sent, []);
-const homeCli = execFileSync("bash", ["scripts/home-vibes", "status"], { encoding: "utf8" });
-assert.match(homeCli, /Last update:.*succeeded/);
-assert.match(homeCli, /pi-personal-update\.log/);
-writeFileSync(path.join(agent, "vibes-update.json"), JSON.stringify({ ...homeFailure, finishedAt: new Date().toISOString() }));
-const homeRepair = await start(false);
-assert.equal(homeRepair.sent[0].message.customType, "vibes-update-failed");
-assert.doesNotMatch(homeRepair.sent[0].message.content, /vibes report|maintainers/);
+
+// vibes status surfaces enabled mcp.json servers with 0 loaded tools as a non-fatal warning.
+{
+  const mcpFile = path.join(agent, "mcp.json");
+  const invFile = path.join(agent, "vibes-inventory.json");
+  rmSync(mcpFile, { force: true });
+  rmSync(invFile, { force: true });
+  let cli = execFileSync("bash", ["scripts/vibes", "status"], { encoding: "utf8" });
+  assert.doesNotMatch(cli, /0 loaded tools/);
+
+  writeFileSync(mcpFile, JSON.stringify({ mcpServers: {} }));
+  writeFileSync(invFile, JSON.stringify({ tools: [] }));
+  cli = execFileSync("bash", ["scripts/vibes", "status"], { encoding: "utf8" });
+  assert.doesNotMatch(cli, /0 loaded tools/);
+
+  writeFileSync(mcpFile, JSON.stringify({
+    mcpServers: {
+      "cloudflare": { url: "https://example.com/cf" },
+      "cloudflare-docs": { url: "https://example.com/docs" },
+      "superhuman-mail": { url: "https://example.com/mail" },
+      "disabled-one": { url: "https://example.com/off", enabled: false },
+      "hidden-one": { url: "https://example.com/hidden", exposure: "hidden" },
+      "dead-server": { url: "https://example.com/dead" },
+    },
+  }));
+  writeFileSync(invFile, JSON.stringify({
+    tools: [
+      { name: "mcp__cloudflare_docs__search", path: "builtin:mcp", active: false },
+      { name: "mcp__superhuman_mail__send", path: "builtin:mcp", active: false },
+      { name: "mcp__dead_server__fake", path: "/some/extension.ts", active: true },
+    ],
+  }));
+  cli = execFileSync("bash", ["scripts/vibes", "status"], { encoding: "utf8" });
+  assert.match(cli, /WARNING: MCP servers configured with 0 loaded tools \(run `pi mcp list` to inspect\): cloudflare, dead-server/);
+  assert.doesNotMatch(cli, /cloudflare-docs|superhuman-mail|disabled-one|hidden-one/);
+
+  // Broken inventory or invalid JSON must stay silent and exit 0.
+  writeFileSync(invFile, JSON.stringify({ error: "boom" }));
+  cli = execFileSync("bash", ["scripts/vibes", "status"], { encoding: "utf8" });
+  assert.doesNotMatch(cli, /0 loaded tools/);
+  // Unreadable/malformed vibes-update.json must still fail vibes status (not masked by check_zero_tool_mcp).
+  const savedStatus = readFileSync(path.join(agent, "vibes-update.json"), "utf8");
+  writeFileSync(path.join(agent, "vibes-update.json"), "{broken");
+  assert.throws(() => execFileSync("bash", ["scripts/vibes", "status"], { stdio: "pipe" }));
+  writeFileSync(path.join(agent, "vibes-update.json"), savedStatus);
+  rmSync(mcpFile, { force: true });
+  rmSync(invFile, { force: true });
+}
 // A real kernel lock suppresses stale warnings/repair turns during login catch-up. A crash
 // releases it automatically; a leftover file alone must not suppress anything.
 assert.equal(updateIsRunning(), false);
@@ -200,4 +293,20 @@ try {
   await exited;
 }
 assert.equal(updateIsRunning(), false);
+
+assert.deepEqual(REQUIRED_UPDATE_JOBS, ["ai.vibes.pi-update"]);
+
+// Only the installed Vibes in the real agent directory installs update jobs: never a checkout,
+// a worktree or a scratch PI_CODING_AGENT_DIR.
+{
+  const calls = [];
+  const run = (...args) => (calls.push(args), { status: 1 });
+  const saved = process.env.PI_CODING_AGENT_DIR;
+  delete process.env.PI_CODING_AGENT_DIR;
+  assert.equal(ensureUpdateJobs(run), false);
+  process.env.PI_CODING_AGENT_DIR = mkdtempSync(path.join(os.tmpdir(), "vibes-agent-"));
+  assert.equal(ensureUpdateJobs(run), false);
+  if (saved === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = saved;
+  assert.deepEqual(calls, []);
+}
 console.log("ok");

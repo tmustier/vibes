@@ -48,14 +48,14 @@ export default feature(import.meta.url, pi => {
 	let human = false;
 	let request: AbortController | undefined;
 	let branch = 0;
-	// The suggestion belongs to the reply. Editing or opening a menu only hides it.
+	// The suggestion belongs to the reply. Editing, Escape or opening a menu only hides it.
 	let suggestion: string | undefined;
 	let call: ReturnType<typeof beginSideCall> | undefined;
 	let seen = false;
 	let redraw: (() => void) | undefined;
 
 	// Record one outcome per suggestion. A suggestion that was never on screen was not ignored.
-	function settle(outcome: "accepted" | "dismissed" | "ignored") {
+	function settle(outcome: "accepted" | "ignored") {
 		if (outcome !== "ignored" || seen) call?.outcome(outcome);
 		call = undefined;
 	}
@@ -112,11 +112,6 @@ export default feature(import.meta.url, pi => {
 					if (editor.insertTextAtCursor) editor.insertTextAtCursor(draft);
 					else editor.setText(draft);
 					settle("accepted");
-					return;
-				}
-				if (draft && keys.matches(data, "app.interrupt")) {
-					settle("dismissed");
-					clear();
 					return;
 				}
 				input(data);

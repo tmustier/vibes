@@ -1,12 +1,12 @@
 # Codex provider
 
-[Pi Codex Provider](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/packages/pi-codex-provider) (`@howaboua/pi-codex-provider`) replaces Pi's `openai-codex` transport with Codex's own. Vibes enables it by default. To use the standard Pi transport, turn off **Pi Codex Provider** in **Models** in the Mac app, or add this to `~/.pi/agent/vibes.json`. Then run `/reload`:
+[Pi Codex Provider](https://github.com/IgorWarzocha/howaboua-agent-stuff/tree/main/packages/pi-codex-provider) (`@howaboua/pi-codex-provider`) replaces Pi's `openai-codex` transport with Codex's own. Vibes enables `codex-provider` by default. Persistent mode stays off until you turn it on. To use Pi’s built-in transport instead, turn off **Pi Codex Provider** in **Models** or set this in `~/.pi/agent/vibes.json`, then run `/reload`:
 
 ```json
 { "features": { "codex-provider": false } }
 ```
 
-It only changes `openai-codex` models. Pi keeps its own tools and prompts. Persistent mode stays off until you turn it on. In the Mac app, move Astra’s thinking slider past Max to start a persistent session without changing your saved level.
+It only changes `openai-codex` models. Pi keeps its own tools and prompts.
 
 ## What it adds
 

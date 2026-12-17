@@ -1,17 +1,22 @@
 # CI checks
 
-The `startup` workflow runs portable checks and macOS integration checks in parallel.
-Both test jobs run on macOS, the platform Vibes targets.
+The `startup` workflow runs portable checks and Mac integration checks in separate
+macOS jobs at the same time. Each test command has its own process and log. `tests/ci.py`
+runs up to four commands concurrently and reports every failure before exiting.
 
-The portable job installs the locked development dependencies once, then checks types,
-extensions, configuration, publication privacy and the home updater. The macOS job
-installs the pinned Pi at its publication cutoff, checks startup and feature selection
-with production dependencies, then adds development dependencies for integration tests.
+The macOS job still installs Pi globally at the pinned version and publication cutoff.
+It checks startup and feature selection with production dependencies only, before
+adding development dependencies. The remaining checks cover real Pi/tmux startup,
+macOS system Python, updater and launchd helpers, parking and cookie-script provisioning.
+Homebrew is used only in this job, with one dependency installation.
 
-`tests/ci.py` runs up to four independent commands at once. Each has its own process and
-log, so tests that patch process globals stay isolated. Every failure is reported before
-the suite exits. Add checks to the appropriate suite and keep the public-release,
-Granola compatibility and home-updater tests.
+The portable job installs the locked development environment once. It runs typechecking,
+extension and configuration tests, telemetry, local package installation and repository
+update tests. Tests with process-global patches remain in separate processes.
 
-The final `startup` job preserves the required check name and succeeds only when both
-suites succeed. A failed, cancelled or skipped suite cannot produce a green gate.
+CI sends no model request, so a green run does not prove an update: it was green on two broken updates. The nightly update's Mac test (`tests/mac_update_check.sh`, see [the nightly brief](nightly-update.md)) sends a real prompt through the production install.
+
+The final `startup` job preserves the existing required check name. It succeeds only
+when both jobs succeed, so a failed, cancelled or skipped job cannot give a green result.
+Pull requests, main pushes, manual runs and nightly fresh-install checks keep the same
+triggers. Add new independent checks to the appropriate suite in `tests/ci.py`.
