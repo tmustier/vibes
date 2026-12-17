@@ -12,12 +12,14 @@ ROOT = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else Path(__file__).
 
 class PublicReleaseTests(unittest.TestCase):
     def test_no_company_references(self):
-        company = "nex" + "cade"
+        # Split so this test does not match itself.
+        markers = ["nex" + "cade", "nex" + "-hr", "vibes" + "-telemetry", "projects/comm" + "ercial"]
         paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
         matches = []
         for name in set(filter(None, paths)):
             path = ROOT / name
-            if company in name.lower() or (path.is_file() and company in path.read_text().lower()):
+            text = path.read_text().lower() if path.is_file() else ""
+            if any(marker in name.lower() or marker in text for marker in markers):
                 matches.append(name)
         self.assertEqual(sorted(matches), [])
 
@@ -26,8 +28,6 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertIsNone(settings["telemetryDestination"])
         extension = (ROOT / "extensions/papercut.ts").read_text()
         self.assertRegex(extension, r"const AUTO_SUBMIT_REPO: string \| undefined = undefined;")
-        self.assertNotIn("skills/nex-hr", json.dumps(settings))
-        self.assertFalse((ROOT / "skills/nex-hr").exists())
 
     def test_no_automatic_source_import_or_push(self):
         updater = (ROOT / "scripts/home-update").read_text()
@@ -35,7 +35,7 @@ class PublicReleaseTests(unittest.TestCase):
         self.assertNotRegex(commands, r"\bgit\b[^\n]*\b(push|upstream)\b")
         self.assertIn('merge --ff-only origin/main', commands)
         managed = (ROOT / "scripts/vibes").read_text()
-        self.assertNotRegex(managed, r"step commercial\b")
+        self.assertNotRegex(managed, r"step \S+ update_repo\b")
 
     def test_mit_license_and_third_party_notices(self):
         license_text = (ROOT / "LICENSE").read_text()

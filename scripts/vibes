@@ -27,7 +27,7 @@
 #   vibes hotfix-check
 #                  launchd runs this hourly. When a new hotfix tag exists, it updates the Vibes packages,
 #                  the settings and the pinned Pi, then runs `vibes check`: the nightly update without
-#                  Homebrew, Node, npm, the commercial workspace or telemetry. It waits while Pi is
+#                  Homebrew, Node, npm or telemetry. It waits while Pi is
 #                  running if the hotfix moves Pi to another version. Does nothing otherwise.
 #   vibes report <session.jsonl> <summary>
 #                  Append a short report on fixing a failed update, with the fixing session's file, to

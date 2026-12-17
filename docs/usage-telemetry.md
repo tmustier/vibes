@@ -8,7 +8,7 @@ this script does not install anything, schedule jobs, or launch Pi.
 scripts/usage-telemetry collect
 scripts/usage-telemetry send
 scripts/usage-telemetry collect --inventory /path/to/raw-inventory.json
-scripts/usage-report /path/to/vibes-telemetry --from 2026-10-01 --to 2026-10-14
+scripts/usage-report /path/to/telemetry --from 2026-10-01 --to 2026-10-14
 ```
 
 The agent directory is `PI_CODING_AGENT_DIR`, otherwise `~/.pi/agent`. Both collector

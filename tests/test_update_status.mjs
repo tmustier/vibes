@@ -43,7 +43,7 @@ assert.doesNotMatch(fixRequest(failedPi, "/s/1.jsonl"), /Migrate duplicate resou
 assert.match(fixRequest(status({ ok: false, steps: [{ name: "startup", ok: false, detail: "collision" }] }), "/s/1.jsonl"), /\/docs\/existing-setups\.md/);
 assert.match(fixRequest(failedPi, "/s/1.jsonl"), /vibes report '\/s\/1\.jsonl'/);
 assert.match(fixRequest(failedPi, "/s/1.jsonl"), /Then run `vibes update`/);
-const pr = "The nightly update moved local work from ~/projects/commercial into a PR: https://github.com/example/commercial/pull/7. Kept the edit.";
+const pr = "The nightly update moved local work from ~/projects/workspace into a PR: https://github.com/example/workspace/pull/7. Kept the edit.";
 assert.deepEqual(unseenNotes(status({ notes: [pr] }), undefined), [pr]);
 assert.deepEqual(unseenNotes(status({ notes: [pr] }), "2026-09-27T03:10:00Z"), [pr]);
 assert.deepEqual(unseenNotes(status({ notes: [pr] }), "2026-09-28T03:10:00Z"), []);
@@ -52,7 +52,7 @@ assert.deepEqual(unseenNotes(status(), undefined), []);
 const dir = mkdtempSync(path.join(os.tmpdir(), "vibes-status-"));
 const file = path.join(dir, "vibes-update.json");
 const write = (...notes) =>
-  execFileSync("/bin/bash", ["-c", 'source scripts/vibes; STATUS_FILE=$1 NOTES_FILE=$1.notes; shift; record commercial ok ""; for n in "$@"; do note "$n" >/dev/null; done; write_status true', "_", file, ...notes]);
+  execFileSync("/bin/bash", ["-c", 'source scripts/vibes; STATUS_FILE=$1 NOTES_FILE=$1.notes; shift; record workspace ok ""; for n in "$@"; do note "$n" >/dev/null; done; write_status true', "_", file, ...notes]);
 const template = path.resolve("AGENTS.template.md");
 const hash = createHash("sha256").update(readFileSync(template)).digest("hex");
 const writeWithTemplate = () =>

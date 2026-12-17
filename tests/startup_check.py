@@ -69,8 +69,6 @@ if errors:
     sys.exit("Pi reported load errors:\n" + "\n".join(errors))
 if commands is None:
     sys.exit("Pi did not answer get_commands (it may have failed to start)")
-if "skill:nex-hr" in commands:
-    sys.exit("Work-only HR skill must not be bundled")
 missing = REQUIRED - commands
 if missing:
     sys.exit(f"Missing commands: {sorted(missing)}")
