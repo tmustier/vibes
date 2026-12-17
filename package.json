@@ -47,5 +47,12 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@types/node": "26.6.3",
     "typescript": "7.0.2"
+  },
+  "overrides": {
+    "zod": "4.6.7",
+    "minimatch@11.0.9": "11.0.13",
+    "css-select@5.2.2": {
+      "css-what": "8.1.0"
+    }
   }
 }
