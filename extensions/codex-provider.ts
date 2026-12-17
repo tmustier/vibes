@@ -1,6 +1,6 @@
 // codex-provider: Pi Codex Provider for the openai-codex models. It replaces Pi's Codex
 // transport with Codex's own: persistent mode on GPT-6.3 Astra (/persistent), Codex V2 compaction,
-// cached WebSocket turns, usage and quota (/codex-provider usage), and audio input. Vibes `/fast`
+// cached WebSocket turns, usage and quota (/openai-codex usage), and audio input. Vibes `/fast`
 // stays the one speed control: lib/fast-mode.ts sets the tier on every request, which this transport
 // sends unchanged. Turn off with "codex-provider": false in ~/.pi/agent/vibes.json (docs/codex-provider.md).
 import { resolve } from "node:path";

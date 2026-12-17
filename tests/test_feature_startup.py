@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     config = agent / "vibes.json"
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     default = commands(agent, project)
-    assert {"persistent", "codex-provider"} <= default, "Pi Codex Provider loads by default"
+    assert {"persistent", "openai-codex"} <= default, "Pi Codex Provider loads by default"
     assert "cache" not in default and "pace" not in default
     assert not {"goal", "create-goal", "readfiles"} & default
     assert {"code", "paste", "usage"} <= default, "other pi-extensions modules remain bundled"
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="vibes-feature-startup-") as scratch:
     settings.write_text(json.dumps({"packages": [str(ROOT)]}))
     config.write_text(json.dumps({"features": {"cachemire": True, "meantime": True, "tmux": False, "open": False, "you-should-know": False, "claude-code": False, "composer-predictions": False, "codex-provider": False}}))
     opted = commands(agent, project)
-    assert not {"persistent", "codex-provider", "predictions"} & opted
+    assert not {"persistent", "openai-codex", "predictions"} & opted
     assert "cache" in opted and "pace" not in opted and "skill:tmux" not in opted, "Vibes must not bypass the Meantime experimental flag"
     assert "open" not in opted and "ysk" not in opted, "named opt-outs also disable Vibes-owned extensions"
     assert "claude-code-status" not in opted, "personal opt-out disables the Claude Code provider"

@@ -12,8 +12,8 @@ It only changes `openai-codex` models. Pi keeps its own tools and prompts. Persi
 
 - **Persistent mode on GPT-6.3 Astra.** `/persistent` turns it on or off; `/persistent <task>` turns it on and starts the task. Astra gets a rolling 24-hour working budget and a `sleep` tool that waits for up to 12 hours. It sends reasoning effort `disabled` in place of your thinking level, which comes back when you turn it off. It can use much more quota. Keep Pi running, and stop the turn before switching it off. Persistent pauses on other models. With the session HUD, `persistent` is also a row in the thinking list on GPT-6.3 Astra: picking it runs `/persistent on`, it replaces the thinking level on the input border, and picking a level runs `/persistent off` first. This needs a session HUD release with `onDeselect`; on an older one the row only turns Persistent on.
 - **Audio input on GPT-6.3 Astra.** Vibes adds a `read_audio` tool (Codex Conversion's, when that is installed): the agent sends a WAV, MP3, M4A, WebM or Ogg file of up to 20 minutes and 50 MiB, and Astra hears the recording itself, not a transcript. On other models the tool says it needs Astra.
-- **Codex V2 compaction** (`/codex-provider context`): an encrypted OpenAI checkpoint plus recent user messages, instead of or as well as Pi's readable summary. Choose **Both** before switching a session to another provider; an encrypted-only checkpoint cannot be read elsewhere.
-- **Cached WebSocket turns**, **usage and quota** (`/codex-provider usage`), verbosity and cache diagnostics (`/codex-provider openai`).
+- **Codex V2 compaction** (`/openai-codex context`): an encrypted OpenAI checkpoint plus recent user messages, instead of or as well as Pi's readable summary. Choose **Both** before switching a session to another provider; an encrypted-only checkpoint cannot be read elsewhere.
+- **Cached WebSocket turns**, **usage and quota** (`/openai-codex usage`), verbosity and cache diagnostics (`/openai-codex openai`).
 
 ## Speed
 

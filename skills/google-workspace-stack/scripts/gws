@@ -41,6 +41,16 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Version and help need no Google account, so skip gog and the token entirely (#1508).
+if [[ ${#ARGS[@]} -eq 0 || "${ARGS[0]}" == "--version" || "${ARGS[0]}" == "-V" || "${ARGS[0]}" == "--help" || "${ARGS[0]}" == "-h" || "${ARGS[0]}" == "help" ]]; then
+  if [[ ! -x "$RAW_GWS_BIN" ]]; then
+    log "gws wrapper: raw gws binary not found at $RAW_GWS_BIN"
+    log "Run: $REPO_ROOT/scripts/sync-googleworkspace-cli.sh"
+    exit 1
+  fi
+  exec "$RAW_GWS_BIN" "${ARGS[@]}"
+fi
+
 require_cmd gog
 require_cmd jq
 require_cmd curl

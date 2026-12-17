@@ -138,6 +138,7 @@ type ArtifactInput = {
 	type_url?: string | null;
 	file_path?: string | null;
 	force?: boolean | null;
+	asset?: boolean | null;
 	overwrite_unread?: string[] | null;
 	root?: string | null;
 	files?: unknown;
@@ -395,7 +396,8 @@ export default function claudeArtifacts(
 				reason: "Publish refused, nothing was published: `root` cannot work from Pi, because Claude Code's approval check for it needs a tool-use id that MCP calls never carry, so it always fails with \"could not verify the publish base is unchanged since approval\". Publish again without `root`: map each served path in `files` to its source file, by absolute path under the working directory or scratchpad, and for an Artifact made from a type also map `file_path` at its served path there.",
 			};
 		}
-		if ((input.action ?? "publish") !== "publish" || input.type_url != null) return;
+		// An asset upload or copy leaves the page alone, and the asset endpoint rejects `force` (#1926, #1947).
+		if ((input.action ?? "publish") !== "publish" || input.type_url != null || input.asset) return;
 		// The same file redeploys to the same artifact, as the tool's description promises.
 		if (input.url == null && typeof input.file_path === "string") {
 			// Claude Code reports the real path (on macOS, /tmp is /private/tmp).

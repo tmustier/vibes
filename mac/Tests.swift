@@ -158,7 +158,7 @@ import SwiftUI
         assert(setup.feature("continue-shortcut") == nil && setup.feature("files-widget") == nil)
         for id in ["codex-provider", "agent-skills", "amp-orbs"] { assert(feature(id).enabled) }
         assert(!feature("mcp-broker").enabled)
-        setup.browser.featureQuery = "/codex-provider usage"
+        setup.browser.featureQuery = "/openai-codex usage"
         assert(index().flatMap(\.rows).map(\.id) == ["codex-provider"])
         setup.browser.featureQuery = ""
     }

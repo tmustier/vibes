@@ -52,3 +52,20 @@ OUTPUT="$(
 
 [[ "$OUTPUT" == "raw-gws version" ]]
 echo "public OAuth client test passed"
+
+# Version and help run without gog, even when it is missing or signed out (#1508).
+cat > "$TMP_DIR/bin/gog" <<'SH'
+#!/usr/bin/env bash
+echo "gog should not run for --version or --help" >&2
+exit 5
+SH
+cat > "$RAW_GWS" <<'SH'
+#!/usr/bin/env bash
+[[ -z "${GOOGLE_WORKSPACE_CLI_TOKEN:-}" ]] || exit 6
+printf 'raw-gws %s\n' "$*"
+SH
+for flag in --version --help -h; do
+  OUTPUT="$(PATH="$TMP_DIR/bin:$PATH" HOME="$TMP_DIR/home" XDG_CACHE_HOME="$TMP_DIR/cache" GWSTACK_RAW_GWS_BIN="$RAW_GWS" "$REPO_ROOT/scripts/gws" "$flag")"
+  [[ "$OUTPUT" == "raw-gws $flag" ]]
+done
+echo "version and help without sign-in test passed"

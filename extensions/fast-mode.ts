@@ -59,7 +59,7 @@ export function fastMode(pi: ExtensionAPI, stream = streamSimple) {
 	// registered over it would replace it, and it checks that its provider object is still the one
 	// registered, so its stream is wrapped in place instead; that covers turns and both kinds of
 	// compaction. Its cache prewarm requests skip the stream and take their tier from PI_CODEX_FAST,
-	// which it reads when a session starts, the model changes or /codex-provider settings are saved.
+	// which it reads when a session starts, the model changes or /openai-codex settings are saved.
 	const wrapCodexProvider = (provider: Provider) => {
 		const wrapped = provider as Provider & { [WRAPPED]?: Provider["streamSimple"] };
 		const original = wrapped[WRAPPED] ?? provider.streamSimple;

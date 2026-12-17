@@ -11,7 +11,7 @@ extension Feature {
         case "claude-artifacts": ("Claude artifacts", "Turn a brief into a slide deck, interactive page or dashboard you can share on claude.ai.")
         case "claude-code": ("Claude Code", "Use your Claude subscription. Sign in with claude auth login.")
         case "code-actions": ("Reuse code and paths", "Find a command, path or code block in recent replies. Copy it or put it back in the editor.")
-        case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /codex-provider usage.")
+        case "codex-provider": ("Pi Codex Provider", "Use /persistent and audio input on GPT-6.3 Astra. Check quota with /openai-codex usage.")
         case "composer-predictions": ("Composer predictions", "Suggest a follow-up with one extra model request. Press Tab to insert it.")
         case "contextimate": ("Context usage", "See what fills the context window at startup.")
         case "extending-pi": ("Extending Pi", "Give Pi instructions for building extensions.")

@@ -23,7 +23,7 @@ REQUIRED = {
     "papercuts-review", "do-less", "skill:bro", "skill:extending-pi", "skill:google-workspace-stack",
     "skill:linkedin-lookup", "skill:unslop", "skill:visual-verify", "skill:tmux",
     "subagents", "wakes", "wut", "paste", "code", "usage", "ysk",
-    "persistent", "codex-provider", "skill:amp-orbs", "open", "voice-settings", "skill:chrome-cookies",
+    "persistent", "openai-codex", "skill:amp-orbs", "open", "voice-settings", "skill:chrome-cookies",
     "skill:radius-api", "skill:ask-granola", "skill:socratic-tutor", "skill:theory-of-mind", "claude-code-status",
 }
 

@@ -105,20 +105,37 @@ try {
 	const bin = path.join(scratch, "bin");
 	fs.mkdirSync(bin);
 	const installed = path.join(scratch, "installed");
-	fs.writeFileSync(path.join(bin, "npm"), '#!/bin/bash\nprintf "%s\\n" "$*" > "$INSTALL_PROOF"\n', { mode: 0o755 });
+	// The fake npm records its arguments and, like a real install with its postinstall, leaves a claude that runs.
+	const npmPackage = path.join(scratch, "lib", "node_modules", "@anthropic-ai", "claude-code");
+	fs.mkdirSync(npmPackage, { recursive: true });
+	const npmClaude = path.join(npmPackage, "cli.js");
+	fs.writeFileSync(path.join(bin, "npm"), `#!/bin/bash\nprintf "%s\\n" "$*" > "$INSTALL_PROOF"\nprintf '#!/bin/bash\\nexit 0\\n' > "${npmClaude}"\nchmod +x "${npmClaude}"\nln -sf "${npmClaude}" "${bin}/claude"\n`, { mode: 0o755 });
 	const setup = () => spawnSync(process.execPath, [path.join(root, "scripts/ensure-claude-code.mjs")], {
 		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, PI_CLAUDE_CODE_COMMAND: "", INSTALL_PROOF: installed }, encoding: "utf8",
 	});
+	const allowed = "install -g --ignore-scripts=false --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code";
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-code": false } }));
 	assert.equal(setup().status, 0);
 	assert.equal(fs.existsSync(installed), false, "disabled users do not install Claude Code");
 	fs.writeFileSync(configPath, "{}");
 	assert.equal(setup().status, 0);
-	assert.equal(fs.readFileSync(installed, "utf8").trim(), "install -g @anthropic-ai/claude-code");
+	assert.equal(fs.readFileSync(installed, "utf8").trim(), allowed, "the install allows Claude Code's own postinstall (#1918)");
 	fs.rmSync(installed);
-	fs.writeFileSync(path.join(bin, "claude"), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
 	assert.equal(setup().status, 0);
-	assert.equal(fs.existsSync(installed), false, "existing Claude Code installations stay untouched");
+	assert.equal(fs.existsSync(installed), false, "existing working Claude Code installations stay untouched");
+	// npm installed it but blocked the postinstall, so `claude` is on PATH and fails: reinstall it.
+	fs.writeFileSync(npmClaude, "#!/bin/bash\nexit 1\n", { mode: 0o755 });
+	const repaired = setup();
+	assert.equal(repaired.status, 0, repaired.stderr);
+	assert.equal(fs.readFileSync(installed, "utf8").trim(), allowed, "a broken npm install is reinstalled");
+	fs.rmSync(installed);
+	// A broken Claude Code from elsewhere is reported, not replaced.
+	fs.rmSync(path.join(bin, "claude"));
+	fs.writeFileSync(path.join(bin, "claude"), "#!/bin/bash\nexit 1\n", { mode: 0o755 });
+	const foreign = setup();
+	assert.equal(foreign.status, 1);
+	assert.match(foreign.stderr, /not installed by npm/);
+	assert.equal(fs.existsSync(installed), false, "a broken install from elsewhere is left alone");
 	fs.rmSync(path.join(bin, "claude"));
 	fs.writeFileSync(path.join(bin, "npm"), "#!/bin/bash\nexit 7\n", { mode: 0o755 });
 	assert.equal(setup().status, 7, "installation failures reach the update result");
