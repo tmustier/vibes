@@ -135,6 +135,24 @@ try {
 	assert.ok(isLink(shared("chrome-cookies")) && isLink(claude("bro")), "the user's own links stay when it is off");
 	assert.match(readFileSync(join(home, "claude-calls"), "utf8"), /^mcp remove vibes-computer-use -s user$/m);
 	assert.deepEqual(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers, {});
+
+	// A Vibes skill folder without its SKILL.md (a package that no longer ships it, say) is not
+	// linked: the link would load nothing. Run from a copy of the script whose skills/bro is empty.
+	const copy = join(home, "vibes-copy");
+	mkdirSync(join(copy, "scripts"), { recursive: true });
+	writeFileSync(join(copy, "scripts/agent-skills.mjs"), readFileSync(join(root, "scripts/agent-skills.mjs")));
+	for (const name of ["lib", "node_modules", "package.json", "agent-skills"]) execFileSync("ln", ["-s", join(root, name), join(copy, name)]);
+	mkdirSync(join(copy, "skills/bro"), { recursive: true });
+	for (const name of ["amp-orbs", "ask-granola", "chrome-cookies", "google-workspace-stack", "linkedin-lookup", "socratic-tutor", "theory-of-mind", "visual-verify"]) {
+		execFileSync("ln", ["-s", join(root, "skills", name), join(copy, "skills", name)]);
+	}
+	const fresh = join(home, "fresh");
+	mkdirSync(join(fresh, ".pi/agent"), { recursive: true });
+	writeFileSync(join(fresh, ".pi/agent/vibes.json"), JSON.stringify({ features: { "ui-harness": false } }));
+	const out = execFileSync(process.execPath, [join(copy, "scripts/agent-skills.mjs"), "sync"],
+		{ env: { ...env, HOME: fresh, PI_CODING_AGENT_DIR: join(fresh, ".pi/agent") }, encoding: "utf8" });
+	assert.ok(!existsSync(join(fresh, ".agents/skills/bro")) && !isLink(join(fresh, ".agents/skills/bro")), out);
+	assert.equal(readlinkSync(join(fresh, ".agents/skills/ask-granola")), join(copy, "skills/ask-granola"));
 	console.log("ok");
 } finally {
 	rmSync(home, { recursive: true, force: true });

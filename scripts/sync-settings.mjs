@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { patchRadiusWork } from "../lib/cache-safe-radius-work.mjs";
 import { featureDefaults, readFeatureConfig, readKeepModels } from "../lib/features.ts";
-import { syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
+import { modelId, syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
 import { migrateVoiceSettings } from "./migrate-voice-settings.mjs";
 
 // A group of keys syncs as one: a model the user chose stays with the provider it came from.
@@ -26,6 +26,7 @@ const SETTINGS_KEYS = [
 ];
 
 const [previousDir, vibesDir, agentDir] = process.argv.slice(2);
+const keep = new Set(readKeepModels(join(agentDir, "vibes.json")));
 
 const read = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 
@@ -64,6 +65,22 @@ function onUserRoutes(templateRoot, targetRoot) {
 	return [onClaudeRoute(adapt(templateRoot), claude), onClaudeRoute(adapt(templateRoot), claude === "claude-code" ? "anthropic" : "claude-code")];
 }
 
+// A model in keepModels is the user's choice even where the setting still matches the old
+// template. Otherwise whole-setting sync would drop it before the per-model pass sees it.
+function dropsKeptModel(key, current, next) {
+	if (key === "enabledModels" && Array.isArray(current)) {
+		const ids = new Set((next ?? []).map(modelId));
+		return current.some((ref) => keep.has(modelId(ref)) && !ids.has(modelId(ref)));
+	}
+	if (["defaultModel", "taskDelegationModel", "model"].includes(key) && typeof current === "string") {
+		return keep.has(modelId(current)) && (typeof next !== "string" || modelId(current) !== modelId(next));
+	}
+	if (current && typeof current === "object") {
+		return Object.entries(current).some(([child, value]) => dropsKeptModel(child, value, next?.[child]));
+	}
+	return false;
+}
+
 // `before` stands in for the previous template on the update that first ships one.
 function sync(template, targetPath, keys = null, section = null, before = {}) {
 	const previousPath = join(previousDir, template);
@@ -88,7 +105,11 @@ function sync(template, targetPath, keys = null, section = null, before = {}) {
 		const group = [entry].flat();
 		const pick = (root) => group.map((key) => root[key]);
 		if (isDeepStrictEqual(pick(target), pick(next))) continue;
-		if (group.some((key) => key in target) && !isDeepStrictEqual(pick(target), pick(previous)) && !isDeepStrictEqual(pick(target), pick(previousOther))) {
+		const pinned = keep.size > 0 && group.some((key) => path.at(-1) === "modelOverrides"
+			? !(key in next) && keep.has(modelId(key))
+			: dropsKeptModel(key, target[key], next[key]));
+		const customized = group.some((key) => key in target) && !isDeepStrictEqual(pick(target), pick(previous)) && !isDeepStrictEqual(pick(target), pick(previousOther));
+		if (pinned || customized) {
 			kept.push(...group);
 			continue;
 		}
@@ -140,7 +161,6 @@ sync("settings.template.json", join(agentDir, "settings.json"), null, "modelThin
 {
 	const settingsPath = join(agentDir, "settings.json");
 	const settings = read(settingsPath);
-	const keep = new Set(readKeepModels(join(agentDir, "vibes.json")));
 	const upgraded = upgradeSettings(settings, keep);
 	const [template] = onUserRoutes(read(join(vibesDir, "settings.template.json")), settings);
 	const previousTemplate = existsSync(join(previousDir, "settings.template.json")) ? read(join(previousDir, "settings.template.json")).enabledModels : undefined;
@@ -178,7 +198,7 @@ if (read(liveVoice).openai?.model !== "api-live-1.1") {
 	sync("pi-live-voice.template.json", liveVoice, ["taskDelegationModel", "taskDelegationReasoning"], "openai", {
 		openai: { taskDelegationModel: "default", taskDelegationReasoning: "low" },
 	});
-	if (upgradeLiveVoice(agentDir, new Set(readKeepModels(join(agentDir, "vibes.json"))))) console.log(`${liveVoice}: moved to a newer task delegation model`);
+	if (upgradeLiveVoice(agentDir, keep)) console.log(`${liveVoice}: moved to a newer task delegation model`);
 }
 
 // Match pi-web-access's config lookup without shadowing an existing legacy config (and its providers).

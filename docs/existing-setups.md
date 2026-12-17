@@ -238,6 +238,16 @@ If an earlier fix exists only on a local branch, your installed Vibes copy will 
 
 Follow the startup checks below. A login, model-picker entry or restored session label is not proof of a working request.
 
+## Pi stays on an old version, or a new model such as GPT-6.3 Astra is missing
+
+On 17 December 2026 a Mac ran Pi 1.8.0 although Vibes pins 1.10.0, and `gpt-6.3-astra` was missing from the model picker and `pi --list-models`. Pi's own installer (`curl -fsSL https://pi.dev/install.sh | sh`) had put a launcher in `~/.pi/agent/bin/pi`, linked from `~/.local/bin/pi`, with its releases under `~/.pi/agent/install/releases/` and the active one named in `~/.pi/agent/install/current-version`. `vibes update` moved only the nvm copy of Pi, which that shell never ran. Codex Provider builds the `openai-codex` model list from the Pi version that is running, so the old Pi also hid the newer model.
+
+Check with `whence -ap pi` and `pi --version` in a new terminal. `vibes update` now installs the pinned version into the installer's own folder from Pi's locked release files and switches `current-version`, keeping older releases for sessions already open. Run `vibes update`, then start a new Pi session. Do not delete the installer copy or edit `~/.local/bin/pi`.
+
+## Vibes.app fails to build: "plugin for module 'SwiftUIMacros' not found"
+
+On 17 December 2026, the first `vibes update` after the Mac app was turned on by default failed at `mac-app` on a Mac with Apple's Command Line Tools but no Xcode. The Tools' macOS 27 SDKs treat SwiftUI's `@State` and `@Environment` as macros whose plugin only Xcode ships. `mac/build` now checks this and falls back to the newest older SDK in the Tools (macOS 26.5 on that Mac) that compiles. Run `vibes update` again. If no SDK there works, install Xcode or set `"mac-app": false`.
+
 ## Fable 5.2 rejects the Claude client version
 
 Fable 5.2 can appear in the model picker after `pi update --models` but fail with `claude_code_version_too_old`. Pi 1.5.0 sends `claude-cli/2.1.280`, while Anthropic requires 2.1.290 or newer for Fable 5.2.

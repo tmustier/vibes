@@ -77,6 +77,7 @@ SUITES = {
         "bash tests/test_vibes_sources.sh",
         "bash tests/test_home_migration.sh",
         "node tests/test_park.mjs",
+        "bash tests/test_park_wait.sh",
         "node tests/test_wake.mjs",
         "python3 -m unittest discover -s tests -p test_park_terminal.py",
         "python3 tests/test_chrome_cookies.py",

@@ -422,6 +422,23 @@ test("native launch opens with a hidden placeholder for Pi's labelled task", asy
 		assert.equal(params.agentMode, mode);
 		assert.deepEqual(params.content, [placeholder], `${mode} keeps the hidden placeholder before the labelled task`);
 	}
+	created.push({ ok: true, result: { threadID: id } });
+	await launch({ ...options, mode: "anthropic/claude-haiku-5-5", effort: "low" });
+	{
+		const { params } = creations.splice(0)[0];
+		assert.equal(params.reasoningEffort, "low", "a model's effort goes where amp -ox --effort sends it");
+		assert.deepEqual(params.features, [], "a model's effort is not a feature");
+	}
+	created.push({ ok: true, result: { threadID: id } });
+	await launch({ ...options, mode: "anthropic/claude-haiku-5-5" });
+	assert(!("reasoningEffort" in creations.splice(0)[0].params), "without effort the model runs at its default");
+	for (const features of [["model:claude-opus-5-5"], ["model:claude-opus-5-5", "effort:max"]]) {
+		created.push({ ok: true, result: { threadID: id } });
+		await launch({ ...options, mode: "external-agent:claude-code", features, effort: "high" });
+		const { params } = creations.splice(0)[0];
+		assert(!("reasoningEffort" in params), "Claude Code does not take reasoningEffort");
+		assert.deepEqual(params.features, features.length === 1 ? [...features, "effort:high"] : features, "Claude Code takes effort as a feature, and an explicit one wins");
+	}
 	await assert.rejects(launch({ ...options, project: "missing/repo" }), /No accessible Amp project matches missing\/repo/);
 	assert.equal(creations.length, 0, "an unknown project creates nothing");
 	created.push({ ok: false, error: { code: "invalid-params", message: "Unknown agent mode" } });

@@ -60,7 +60,7 @@ When some items need the job owner and others do not, push the tested updates th
 
 ## What to leave behind
 
-- A line in the nightly log (`docs/nightly-update-log.md`; start it if it is missing), committed with the night's update: the date, what moved, the outcome, a CI run or review pull request link, and anything the night found.
+- The night's summary in the update's commit message: a subject line saying what moved, then the outcome and anything the night found. A held night leaves it in the review pull request's description instead. `git log` is the record of past nights.
 - `docs/existing-setups.md`, updated when an upgrade changes what a Mac needs, and `AGENTS.md` when the update changes how Vibes works.
 - Anything a later night needs to know, added to "What earlier nights learned" below. Remove what no longer holds. A note there may not relax a rule about pushing or holding; propose that as a brief change.
 - No sign-in on the Mac or in the repository. The test deletes its setup, sign-in included, in `~/.vibes-mac-check` on the Mac; a later run returns one a killed run left there before it starts.

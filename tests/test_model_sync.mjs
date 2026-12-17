@@ -96,6 +96,19 @@ try {
 	assert.deepEqual(run({ prev: template, settings: synced, fresh: false }), synced);
 	assert.ok(existsSync(join(agent, "vibes-models.json")));
 
+	// A kept model the new template drops stays, with the default on it, even in a list the user
+	// never edited (it equals the previous template).
+	const astraDefault = { ...prevTemplate, defaultProvider: "openai-codex", defaultModel: "gpt-6-astra" };
+	synced = run({ prev: astraDefault, settings: astraDefault, keep: ["gpt-6-astra"] });
+	assert.ok(synced.enabledModels.some((ref) => modelId(ref) === "gpt-6-astra"), "kept model stays listed");
+	assert.equal(synced.defaultModel, "gpt-6-astra", "the default stays on the kept model");
+	assert.equal(synced.defaultProvider, "openai-codex");
+
+	// Upgrades collapse identical references only: other providers and thinking levels are choices.
+	settings = { enabledModels: ["claude-code/claude-opus-5-5:medium", "anthropic/claude-opus-5-5", "claude-code/claude-opus-5-5:medium", "claude-code/claude-opus-5-5:high"] };
+	upgradeSettings(settings, new Set());
+	assert.deepEqual(settings.enabledModels, ["claude-code/claude-opus-5-5:medium", "anthropic/claude-opus-5-5", "claude-code/claude-opus-5-5:high"]);
+
 	// keepModels takes model IDs only.
 	write(join(agent, "vibes.json"), { keepModels: ["anthropic/claude-opus-5-4"] });
 	const bad = spawnSync(process.execPath, ["scripts/sync-settings.mjs", previous, process.cwd(), agent], { encoding: "utf8" });

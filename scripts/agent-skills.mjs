@@ -92,6 +92,8 @@ function shareVibesSkills(enabled) {
 		for (const [source, feature] of Object.entries(SKILLS)) {
 			const name = basename(source);
 			if (feature && !on(feature)) continue;
+			// A link to a folder without its skill would load nothing.
+			if (!existsSync(join(VIBES, source, "SKILL.md"))) continue;
 			if (theirs(name)) {
 				report.push(`kept your own ${name}`);
 				continue;

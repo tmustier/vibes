@@ -10,7 +10,7 @@
     "test:anthropic-gzip": "node --test packages/pi-anthropic-gzip/index.test.ts && node tests/test_anthropic_gzip.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-claude-code": "github:tmustier/pi-claude-code#d9b65b5f0a1be3b03000a8fa496a6e77f912fe52",
+    "@earendil-works/pi-claude-code": "github:tmustier/pi-claude-code#2ff53959ac1ce5380428cd9f84fd2d76b08524c8",
     "@earendil-works/pi-mcp": "1.10.0",
     "@earendil-works/pi-radius": "0.1.19",
     "@earendil-works/pi-voice": "0.2.0",

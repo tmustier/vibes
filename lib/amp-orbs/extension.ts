@@ -157,8 +157,8 @@ export default function ampOrbs(pi: ExtensionAPI, { launch = launchOrb, open = o
 
 	pi.registerTool({
 		name: "create_thread", label: "Create Amp orb", executionMode: "sequential",
-		description: "Launch a background Amp orb with the exact literal prompt (no intermediary model), sent as a message from this Pi session rather than the user. Specify absolute local cwd, optional Amp project/repository, and native mode (low/medium/high/ultra or external-agent:claude-code). Tracked questions, errors and settled work wake this Pi session. Native features are passed through, not validated; inspect applied features. Never infer success from idle alone.",
-		parameters: Type.Object({ prompt: Type.String({ minLength: 1 }), cwd: Type.String(), mode: Type.String({ minLength: 1 }), title: Type.Optional(Type.String()), project: Type.Optional(Type.String()), features: Type.Optional(Type.Array(Type.String())) }),
+		description: "Launch a background Amp orb with the exact literal prompt (no intermediary model), sent as a message from this Pi session rather than the user. Specify absolute local cwd, optional Amp project/repository, mode: a model ID (provider/name, see amp models), or external-agent:claude-code with a model:<claude-model> feature; optional effort (the model's default when omitted). Tracked questions, errors and settled work wake this Pi session. Native features are passed through, not validated; inspect applied features. Never infer success from idle alone.",
+		parameters: Type.Object({ prompt: Type.String({ minLength: 1 }), cwd: Type.String(), mode: Type.String({ minLength: 1 }), title: Type.Optional(Type.String()), project: Type.Optional(Type.String()), features: Type.Optional(Type.Array(Type.String())), effort: Type.Optional(Type.String({ description: "Reasoning effort, such as low, medium, high, xhigh or max; the model's levels are in amp models. Amp refuses a level the model does not support." })) }),
 		async execute(_id, args, signal, _onUpdate, ctx) {
 			if (!isAbsolute(args.cwd)) throw new Error("cwd must be an absolute local directory; project selects the orb repository");
 			const sessionId = ctx.sessionManager.getSessionId();
@@ -174,7 +174,7 @@ export default function ampOrbs(pi: ExtensionAPI, { launch = launchOrb, open = o
 			}
 			save();
 			seen([thread]);
-			return result({ ...thread.state.status, requestedMode: args.mode, requestedFeatures: args.features ?? [] });
+			return result({ ...thread.state.status, requestedMode: args.mode, requestedFeatures: args.features ?? [], ...(args.effort ? { requestedEffort: args.effort } : {}) });
 		},
 	});
 	pi.registerTool({

@@ -231,13 +231,13 @@ function piContent(text: string, { sessionId, opening }: PiSender, hidden = true
 	const note = `\n\nThread message metadata: this message was sent by Pi session \`${sessionId}\`, an agent on the user's computer, not directly by the user.${opening ? "" : " Start acting on it without first replying to it in text."} Pi watches this thread and reads your final response, so include the outcome and anything Pi must decide or act on there.`;
 	return [{ type: "text", text }, { type: "text", text: note, hidden }];
 }
-type LaunchOptions = { cwd: string; mode: string; prompt: string; title?: string; project?: string; features?: string[]; sessionId: string };
+type LaunchOptions = { cwd: string; mode: string; prompt: string; title?: string; project?: string; features?: string[]; effort?: string; sessionId: string };
 /**
  * Create an orb as `amp -ox` does, in the named project or else the one matching cwd's Git remotes. Amp cannot
  * label a thread's first message. Native threads use a placeholder before the caller sends the labelled task;
  * external agents require the actual task at creation, with Pi attribution in its hidden metadata instead.
  */
-export async function launch({ cwd, mode, prompt, title, project, features = [], sessionId }: LaunchOptions, signal?: AbortSignal): Promise<string> {
+export async function launch({ cwd, mode, prompt, title, project, features = [], effort, sessionId }: LaunchOptions, signal?: AbortSignal): Promise<string> {
 	const projects = (args: string[]) => amp(["projects", ...args, "--json"], { cwd, signal, timeout: 30000 }).then(JSON.parse);
 	const projectID: string | null = project
 		? (await projects(["get", project]).catch(() => { throw new Error(`No accessible Amp project matches ${project}`); })).id
@@ -245,10 +245,15 @@ export async function launch({ cwd, mode, prompt, title, project, features = [],
 			assert(["matched", "unmatched"].includes(found.status), "Several Amp projects match this directory's Git remotes; pass project");
 			return found.project?.id ?? null;
 		});
+	const external = mode.startsWith("external-agent:");
+	// Amp runs a model at the effort in `reasoningEffort`, as `amp -ox --effort` sends it; Claude Code
+	// takes its effort as a feature instead (both checked against Amp on 17 December 2026).
 	const params = {
-		agentMode: mode, features, projectID, executeMode: true, title,
+		agentMode: mode, projectID, executeMode: true, title,
+		features: effort && external && !features.some((f) => f.startsWith("effort:")) ? [...features, `effort:${effort}`] : features,
+		...(effort && !external ? { reasoningEffort: effort } : {}),
 		// External agents keep only the visible text of a thread's first message.
-		content: mode.startsWith("external-agent:") ? piContent(prompt, { sessionId, opening: true }, false)
+		content: external ? piContent(prompt, { sessionId, opening: true }, false)
 			: [{ type: "text", text: `Pi session \`${sessionId}\` is starting this thread. Its first message follows immediately; do not reply to this one.`, hidden: true }],
 		userState: { currentlyVisibleFiles: [], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
 		threadMeta: { visibility: "thread_workspace_shared" },

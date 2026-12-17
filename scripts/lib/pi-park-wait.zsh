@@ -22,8 +22,11 @@ wake_due() {
 	local kind value
 	while IFS=' ' read -r kind value; do
 		case $kind in
-			at) (( EPOCHSECONDS >= value )) && return 0 ;;
-			pid) kill -0 "$value" 2>/dev/null || [[ $(kill -0 "$value" 2>&1) == *"not permitted"* ]] || return 0 ;;
+			# Arithmetic evaluates command substitutions in array subscripts: integers only.
+			at) [[ $value == <-> ]] && (( EPOCHSECONDS >= value )) && return 0 ;;
+			pid)
+				[[ $value == <-> ]] || continue
+				kill -0 "$value" 2>/dev/null || [[ $(kill -0 "$value" 2>&1) == *"not permitted"* ]] || return 0 ;;
 			path) [[ -e "$value" ]] && return 0 ;;
 		esac
 	done < "$wakeon_file"

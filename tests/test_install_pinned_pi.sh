@@ -93,6 +93,36 @@ npm() {
 	chmod +x "$prefix/bin/pi"
 }
 
+# Pi's own installer copy (install/current-version) moves to the pin from Pi's locked release files.
+managed=$PI_CODING_AGENT_DIR/install
+mkdir -p "$managed/releases/1.1.0/node_modules/.bin"
+echo '{"kind":"pi-managed-install"}' >"$managed/managed-install.json"
+echo 1.1.0 >"$managed/current-version"
+printf '#!/bin/bash\necho 1.2.0\n' >"$fake_bin"
+curl() { local out; while [ $# -gt 0 ]; do [ "$1" != -o ] || out=$2; shift; done; echo '{}' >"$out"; echo "${out##*/}" >>"$scratch/curl"; }
+npm() {
+	[ "$1" = ci ] || return 1
+	mkdir -p node_modules/.bin && printf '#!/bin/bash\necho 1.2.0\n' >node_modules/.bin/pi && chmod +x node_modules/.bin/pi
+}
+install_pinned_pi
+[ "$(cat "$managed/current-version")" = 1.2.0 ]
+[ "$("$managed/releases/1.2.0/node_modules/.bin/pi" --version)" = 1.2.0 ]
+[ -d "$managed/releases/1.1.0" ] # sessions started on 1.1.0 keep their files
+[ "$(sort "$scratch/curl" | tr '\n' ' ')" = 'metadata.json package-lock.json package.json ' ]
+[ -z "$(ls "$managed/staging")" ]
+rm "$scratch/curl"
+install_pinned_pi
+[ ! -e "$scratch/curl" ] # already on the pin
+rm -rf "$managed"
+unset -f curl
+npm() {
+	printf '%s\n' "$@" >"$scratch/npm-args"
+	local prefix=$scratch/prefix
+	[ "$3" != --prefix ] || prefix=$4
+	printf '#!/bin/bash\necho 1.2.0\n' >"$prefix/bin/pi"
+	chmod +x "$prefix/bin/pi"
+}
+
 # A previous night's script hands over to cmd_update with these exact variables.
 # Keep its real Pi installation, stubbing only unrelated machine-wide operations.
 printf '#!/bin/bash\necho 1.1.0\n' >"$fake_bin"
@@ -132,4 +162,4 @@ expect install -g --prefix "$scratch/prefix" --before "$cutoff" @earendil-works/
 [ "$(cat "$HOTFIX_FILE")" = hotfix-test ]
 [ ! -e "$scratch/launchctl" ]
 
-echo 'ok: cutoff, existing prefix, no Pi wrapper, already-installed Pi, fresh install, second copy, linked install beside open sessions, nightly handover and hotfix'
+echo 'ok: cutoff, existing prefix, no Pi wrapper, already-installed Pi, fresh install, second copy, linked install beside open sessions, Pi installer copy, nightly handover and hotfix'

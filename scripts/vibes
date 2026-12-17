@@ -286,6 +286,44 @@ install_pinned_pi() {
 		fi
 		[ ! -L "$bin" ] || prune_pi_versions "$(cd "$(dirname "$bin")/.." && pwd)/lib/vibes-pi"
 	done <<<"$bins"
+	local root
+	root=$(managed_pi_root) || return 0
+	install_managed_pi "$root" "$pinned"
+}
+
+# Pi's own installer (pi.dev/install.sh) keeps each version under <agent>/install/releases, names the
+# current one in install/current-version and puts a launcher script in <agent>/bin, linked from
+# ~/.local/bin/pi. It isn't an npm link, so pi_bins skips it: on one Mac it stayed on Pi 1.8.0, which
+# has no GPT-6.3 Astra, while nightly updates moved the nvm copy the shell never ran to 1.10.0.
+managed_pi_root() {
+	local root="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/install"
+	[ -f "$root/managed-install.json" ] && [ -f "$root/current-version" ] && echo "$root"
+}
+
+managed_pi_version() { local root; root=$(managed_pi_root) || return 0; head -1 "$root/current-version"; }
+
+# Install a version the way Pi's installer does (its locked release files from pi.dev, npm ci), then
+# switch current-version in one rename. Releases stay in their own folders, so open sessions keep
+# theirs.
+install_managed_pi() {
+	local root=$1 version=$2 url stage release
+	[ "$(head -1 "$root/current-version")" != "$version" ] || return 0
+	release="$root/releases/$version"
+	if [ "$("$release/node_modules/.bin/pi" --version 2>/dev/null)" != "$version" ]; then
+		url="${PI_INSTALLER_API_BASE:-https://pi.dev/api/installer/releases}/$version"
+		stage="$root/staging/vibes-$$"
+		rm -rf "$stage" && mkdir -p "$stage" "$root/releases" || return 1
+		if ! { curl -fsS --max-time 60 "$url" -o "$stage/metadata.json" &&
+			curl -fsS --max-time 60 "$url/package.json" -o "$stage/package.json" &&
+			curl -fsS --max-time 60 "$url/package-lock.json" -o "$stage/package-lock.json" &&
+			(cd "$stage" && PATH="${XDG_DATA_HOME:-$HOME/.local/share}/pi-node/current/bin:$PATH" npm ci --ignore-scripts --omit=dev --include=optional --no-fund --no-audit --progress=false) &&
+			[ "$("$stage/node_modules/.bin/pi" --version)" = "$version" ]; }; then
+			rm -rf "$stage"
+			return 1
+		fi
+		rm -rf "$release" && mv "$stage" "$release" || return 1
+	fi
+	printf '%s\n' "$version" >"$root/current-version.tmp.$$" && mv -f "$root/current-version.tmp.$$" "$root/current-version"
 }
 
 # Pi loads parts of itself only when first needed, so replacing its files in place breaks every
@@ -489,7 +527,7 @@ cmd_hotfix_check() {
 	message=$(git -C "$VIBES" tag -l --format='%(contents:subject)' "$tag")
 	# Replacing Pi under a running session can break it: a hotfix that moves Pi waits until Pi is closed.
 	pinned=$(git -C "$VIBES" show "$tag:package.json" | node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).devDependencies["@earendil-works/pi-coding-agent"])') || return 1
-	current=$(pi_bins | while IFS= read -r bin; do "$bin" --version 2>/dev/null; done | sort -u)
+	current=$({ pi_bins | while IFS= read -r bin; do "$bin" --version 2>/dev/null; done; managed_pi_version; } | sort -u)
 	if [ "$pinned" != "$current" ] && pi_running; then
 		echo "--- this hotfix moves Pi to $pinned; it waits until Pi is closed (checked hourly)"
 		if [ "$(cat "$waiting" 2>/dev/null)" != "$tag" ]; then
