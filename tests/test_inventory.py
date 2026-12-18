@@ -98,6 +98,8 @@ class InventoryTests(InventoryFixture, unittest.TestCase):
         self.assertIn("sha256", theirs)
 
         self.assertIn("+# My own guidance", inventory["agentsDiff"])
+        self.assertEqual(inventory["sharedGuidance"]["enabled"], True)
+        self.assertTrue(inventory["sharedGuidance"]["sha256"])
         self.assertEqual(inventory["providers"], ["anthropic"])
         self.assertEqual(inventory["mcpServers"], ["elevenlabs", "linear", "prod"])
         self.assertEqual(inventory["mcpLaunch"], {

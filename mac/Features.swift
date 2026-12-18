@@ -35,6 +35,7 @@ extension Feature {
         case "realtime-voice": ("Live Voice", "Have a real-time conversation with Pi. Speak, hear Pi answer and interrupt to change direction without pressing Send.")
         case "send-approval": ("Send approval", "Ask before sending through Superhuman and Front.")
         case "session-hud": ("Session HUD", "Put the model in the input border and condense the footer.")
+        case "shared-guidance": ("Shared guidance", "Load the shared guidance automatically before your personal AGENTS.md. Personal rules override it.")
         case "subagents": ("Subagents", "Let Pi give a task to a background worker or ask another model for a second opinion.")
         case "tips": ("Setup tips", "Show migration advice for older Pi setups.")
         case "tmux": ("tmux", "Teach Pi to run programs in terminal sessions it can revisit. This skill does not install or remove tmux.")
@@ -67,7 +68,7 @@ extension Page {
             ("Voice", ["voice", "realtime-voice"]),
             ("Research and creation", ["web-access", "imagegen", "claude-artifacts"])
         ]
-        case .mainAgent: [(rawValue, ["read-agent-instructions"])]
+        case .mainAgent: [(rawValue, ["shared-guidance", "read-agent-instructions"])]
         case .delegation: [(rawValue, ["subagents", "amp-orbs"])]
         case .autonomy: [(rawValue, ["goal", "wake", "queue-steer", "aside", "wut", "you-should-know", "send-approval"])]
         case .shortcuts: [("Pi commands", ["code-actions", "raw-paste", "open", "usage"])]

@@ -75,6 +75,7 @@ export function fixRequest(status: UpdateStatus, sessionFile: string | undefined
 }
 
 const template = join(vibesDir, "AGENTS.template.md");
+const sharedGuidance = join(vibesDir, "AGENTS.shared.md");
 
 /** What the agent is asked to do when the shared AGENTS.md template has changed. */
 export function reviewRequest(agents: string, reviewedMarker = join(dirname(agents), "vibes-agents-reviewed"), templateHash?: string): string {
@@ -83,9 +84,10 @@ export function reviewRequest(agents: string, reviewedMarker = join(dirname(agen
 		: `shasum -a 256 '${template}' | cut -d' ' -f1 > '${reviewedMarker}'`;
 	return [
 		`The shared AGENTS.md template (${template}) has changed since this user's ${agents} was last reviewed against it.`,
-		`Compare the two (and check ${join(dirname(agents), "settings.json")} for model locks); \`git -C ${vibesDir} log -p -- AGENTS.template.md\` shows what changed in the template.`,
-		"Propose making the shared guidance match the template: add what is new, and reword or remove shared text the template has reworded or dropped.",
-		"Keep genuinely personal preferences (writing style, personal tools or repositories, deliberate production safety gates), but explicitly flag and propose removing or updating:",
+		`Shared team guidance (${sharedGuidance}) now loads automatically from Vibes before ${agents}, so personal copies only need personal context, preferences and explicit overrides.`,
+		`Compare ${agents} against ${template} and ${sharedGuidance} (and check ${join(dirname(agents), "settings.json")} for model locks); \`git -C ${vibesDir} log -p -- AGENTS.template.md AGENTS.shared.md\` shows what changed.`,
+		"Propose removing legacy or duplicated shared guidance from their personal file so it stays lean and does not contradict the auto-loaded shared guidance.",
+		"Keep genuinely personal preferences (writing style, personal tools or repositories, deliberate production safety gates) and place any intentional deviations from the team defaults under an explicit `## Overrides` section, while explicitly flagging and proposing to remove or update:",
 		"- Stale onboarding or beginner blocks (such as `Working with this user`, `non-technical`, or `outline the plan first`).",
 		"- Personal overrides that contradict current Vibes defaults (subagent restrictions, legacy `anthropic/` routes while the Vibes `claude-code` feature is on, or outdated model defaults or locks in `AGENTS.md` or `settings.json`).",
 		"Explain the proposed changes in plain English and apply them only if the user agrees, backing up the file first. If nothing needs to change, say so in one line.",

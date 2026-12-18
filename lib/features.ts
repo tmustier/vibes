@@ -11,7 +11,9 @@ export const featureDefaults = {
 	// Not a Pi extension: vibes update builds ~/Applications/Vibes.app when it is missing and keeps
 	// a local build current. Off leaves an existing app alone and stops building a new one.
 	"mac-app": true,
-	"background-compaction": false,
+	// agent-default (not a user rule): 2026-12-18. Passed live on Claude Code, Codex and Codex V2 with the outcome
+	// recorded; costs about one extra summary in ten windows (docs/background-compaction.md).
+	"background-compaction": true,
 	"claude-code": true,
 	"code-actions": true,
 	"codex-provider": true,
@@ -34,6 +36,8 @@ export const featureDefaults = {
 	"realtime-voice": true,
 	"send-approval": true,
 	"session-hud": true,
+	// Loads Vibes' AGENTS.shared.md before ~/.pi/agent/AGENTS.md so shared guidance updates automatically.
+	"shared-guidance": true,
 	subagents: true,
 	tips: true,
 	tmux: true,

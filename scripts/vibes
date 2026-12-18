@@ -1220,7 +1220,11 @@ cmd_update() {
 			echo 'Update succeeded; telemetry upload pending. Vibes retries hourly; run `vibes refresh` to retry now.'
 		fi
 	else
-		write_status false
+		if [ "${#failed[@]}" -eq 1 ] && [ "${failed[0]}" = "mac-app" ]; then
+			write_status false "$VIBES/AGENTS.template.md"
+		else
+			write_status false
+		fi
 		osascript -e "display notification \"Failed: ${failed[*]}. See ~/Library/Logs/pi-update.log\" with title \"vibes update\"" >/dev/null 2>&1
 	fi
 	python3 "$VIBES/scripts/refresh" record-update || return 1

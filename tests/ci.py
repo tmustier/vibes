@@ -28,6 +28,7 @@ SUITES = {
         "node --test tests/test_composer_predictions.mjs tests/test_side_call.mjs",
         "node tests/test_tips.mjs",
         "node tests/test_send_approval.mjs",
+        "npx --no-install jiti tests/test_shared_guidance.mjs",
         "node tests/test_update_status.mjs",
         "node tests/test_reword_agents.mjs",
         "node tests/test_migrate_voice_settings.mjs",

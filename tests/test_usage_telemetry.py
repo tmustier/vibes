@@ -81,6 +81,19 @@ class UsageTests(unittest.TestCase):
         self.assertIsNone(next(r for r in models if r["kind"] == "cache_warm")["cacheHitPercent"])
         self.assertTrue(any(r["kind"] == "assistant" and r["thinkingLevel"] == "unknown" for r in models))
 
+    def test_background_compaction_used_and_unused_are_their_own_kinds(self):
+        self.session("sessions/bg.jsonl", [
+            entry("c", "compaction", summary="SECRET", tokensBefore=900000, usage=tokens(),
+                  details=dict(readFiles=[], backgroundCompaction=dict(preparedMs=20000, laterEntries=3))),
+            entry("d", "compaction", parentId="c", summary="SECRET", tokensBefore=900000, usage=tokens(), details=dict(readFiles=[])),
+            entry("u", "usage", parentId="d", kind="background_compaction_unused", provider="openai-codex",
+                  model="gpt-6.3-astra", usage=tokens(), note="later turns do not fit")])
+        bucket = self.bucket()
+        self.assertEqual(sorted(r["kind"] for r in bucket["models"]),
+                         ["background_compaction", "background_compaction_unused", "compaction"])
+        self.assertNotIn("SECRET", json.dumps(bucket))
+        self.assertNotIn("later turns", json.dumps(bucket))
+
     def test_side_call_cost_is_counted_once_without_uploading_responses_or_outcomes(self):
         self.session("sessions/example.jsonl", [
             entry("u", "usage", kind="composer_prediction", provider="claude-code",

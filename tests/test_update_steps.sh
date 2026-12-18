@@ -179,6 +179,7 @@ PI_RESULT=8 migration_update >/dev/null
 check "no Mac app rebuild when Pi installation fails even if the old Pi starts" 'node -e "const s=require(process.argv[1]); process.exit(!s.ok && s.steps.some(x=>x.name===\"pi\" && !x.ok) && !s.steps.some(x=>x.name===\"mac-app\") ? 0 : 1)" "$scratch/migration-status.json"'
 APP_RESULT=23 migration_update >/dev/null
 check "build failure recorded" 'node -e "const s=require(process.argv[1]);process.exit(!s.ok && s.steps.some(x=>x.name===\"mac-app\" && !x.ok) ? 0 : 1)" "$scratch/migration-status.json"'
+check "mac-app-only failure still records agentsTemplateHash" 'node -e "const s=require(process.argv[1]);process.exit(Boolean(s.agentsTemplateHash) ? 0 : 1)" "$scratch/migration-status.json"'
 
 # A missing app is built unless the mac-app feature is off.
 mkdir -p "$scratch/migration/lib" && cp lib/features.ts "$scratch/migration/lib/"

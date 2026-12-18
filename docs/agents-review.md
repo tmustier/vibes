@@ -2,7 +2,7 @@
 
 Start with the question we used in the 14 December 2026 review: what does a capable agent need to know before it starts any task?
 
-[AGENTS.template.md](../AGENTS.template.md) is the starting point for each person's global `~/.pi/agent/AGENTS.md`. Pi reads the personal copy. It does not load the template on top of it. The [AGENTS.md in this repo](../AGENTS.md) covers work on Vibes itself.
+[AGENTS.shared.md](../AGENTS.shared.md) is the shared guidance, loaded automatically at runtime by `extensions/shared-guidance.ts` right before each person's global `~/.pi/agent/AGENTS.md`. [AGENTS.template.md](../AGENTS.template.md) is the lean personal starter template for `~/.pi/agent/AGENTS.md`, where personal context and any explicit overrides live (taking precedence over `AGENTS.shared.md`). The [AGENTS.md in this repo](../AGENTS.md) covers work on Vibes itself.
 
 ## Find out why the instruction exists
 

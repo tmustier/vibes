@@ -357,6 +357,12 @@ def main(argv: list[str]) -> int:
             agents.read_text().splitlines(keepends=True),
             "shared template", "their AGENTS.md",
         ))
+    vibes_features = read_json(agent / "vibes.json").get("features", {})
+    shared_file = VIBES / "AGENTS.shared.md"
+    shared_guidance = {
+        "enabled": bool(vibes_features.get("shared-guidance", True)) if isinstance(vibes_features, dict) else True,
+        "sha256": hashlib.sha256(shared_file.read_bytes()).hexdigest()[:16] if shared_file.is_file() else None,
+    }
 
     wrappers = {os.path.realpath(entry["path"]): entry["bundles"]["package"] for entry in raw["extensions"] if "bundles" in entry}
 
@@ -398,6 +404,7 @@ def main(argv: list[str]) -> int:
             for key, value in template.items()
             if key != "packages" and settings.get(key) != value
         },
+        "sharedGuidance": shared_guidance,
         "agentsDiff": agents_diff,
         "packages": packages,
         "extensions": resources(raw["extensions"], locator, ("enabled", "scope", "bundles")),

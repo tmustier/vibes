@@ -96,6 +96,10 @@ struct LocalTools: Equatable {
         case "subagents":
             return Capability(prompt: "Ask the oracle to review this change while you run the tests.", example: "A second model reviews the change independently. Pi gets the result when it’s ready.",
                 instructions: "Ask for a worker to carry out a separate task using the main model, or the oracle for a second opinion. Both run in the background and use model quota. Ask Pi to show the current runs.", command: "/subagents")
+        case "shared-guidance":
+            return Capability(prompt: "Check which instructions apply to this session.",
+                example: "Pi loads Vibes’ AGENTS.shared.md first, then your personal ~/.pi/agent/AGENTS.md so your overrides win.",
+                instructions: "Team guidance updates automatically with Vibes. Keep ~/.pi/agent/AGENTS.md for personal preferences and explicit overrides under ## Overrides.")
         case "read-agent-instructions":
             return Capability(prompt: "Read the billing tests.", example: "Pi reads the tests and picks up the billing folder’s AGENTS.md in the same step.",
                 instructions: "Put rules that only apply to one folder in its AGENTS.md. Pi looks up the directory tree for instructions when it reads a file. It can also pick up CLAUDE.md if there’s no agent instruction file there.")

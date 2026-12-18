@@ -24,7 +24,7 @@ COSTS = ("input", "output", "cacheRead", "cacheWrite", "total")
 TOOLS = set("read bash edit write grep find ls exec subagent subagent_wait bg_wait web_search web_fetch".split())
 PROVIDERS = set("anthropic openai openai-codex google google-vertex amazon-bedrock azure-openai-responses github-copilot openrouter xai mistral groq cerebras".split())
 EFFORTS = set("off minimal low medium high xhigh max adaptive".split())
-KINDS = set("cache_warm assistant compaction branch_summary tool subagent_summary".split())
+KINDS = set("cache_warm assistant compaction background_compaction background_compaction_unused branch_summary tool subagent_summary".split())
 DIMENSIONS = ("kind", "provider", "model", "responseModel", "thinkingLevel", "providerThinkingLevel")
 # agent-default (not a user rule): 2026-10-14. Longer exported identity labels use a hash.
 IDENTIFIER_LIMIT = 128
@@ -435,7 +435,9 @@ class Collector:
             if not payload["summaries"] and not payload["references"]:
                 add(msg.get("usage"), msg, "tool")
         elif kind in ("usage", "compaction", "branch_summary"):
-            add(entry.get("usage"), entry, entry.get("kind", "unknown") if kind == "usage" else kind)
+            # A compaction whose summary Vibes prepared in the background (extensions/background-compaction.ts).
+            prepared = kind == "compaction" and isinstance(entry.get("details"), dict) and "backgroundCompaction" in entry["details"]
+            add(entry.get("usage"), entry, entry.get("kind", "unknown") if kind == "usage" else "background_compaction" if prepared else kind)
         return payload if any(payload[k] for k in ("usage", "calls", "results", "summaries", "references")) else None
 
     def aggregate(self):

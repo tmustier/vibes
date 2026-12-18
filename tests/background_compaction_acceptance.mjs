@@ -127,6 +127,12 @@ try {
 		assert(JSON.stringify(applied.compactionEntry.details.compactedWindow).includes(late));
 	}
 	assert(answer.includes(early) && answer.includes(late), answer);
+	// The compaction says it was prepared in the background, and the session records the outcome.
+	assert(applied.compactionEntry.details?.backgroundCompaction?.preparedMs > 0, JSON.stringify(applied.compactionEntry.details));
+	const outcomes = session.sessionManager.getEntries().filter((e) => e.type === "custom" && e.customType === "background-compaction");
+	assert.deepEqual(outcomes.map((e) => e.data.outcome), ["used"]);
+	assert(!session.sessionManager.getEntries().some((e) => e.type === "usage" && e.kind === "background_compaction_unused"));
+	console.log("outcome", JSON.stringify(outcomes[0].data), "marker", JSON.stringify(applied.compactionEntry.details.backgroundCompaction));
 	console.log("PASS", method);
 } finally {
 	await session.dispose();

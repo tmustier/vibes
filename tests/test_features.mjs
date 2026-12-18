@@ -35,14 +35,15 @@ try {
 	assert.match(cli(), /park: on \(default\)/);
 	assert.match(cli(), /claude-artifacts: on \(default\)/);
 	assert.match(cli(), /claude-code: on \(default\)/);
+	assert.match(cli(), /shared-guidance: on \(default\)/);
 	assert.match(cli(), /aside: on \(default\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "composer-predictions": false, "codex-provider": false } }));
 	assert.match(cli(), /codex-provider: off \(personal\)/);
 	assert.match(cli(), /composer-predictions: off \(personal\)/);
 	assert.match(cli(), /goal: off \(default\)/);
-	assert.match(cli(), /background-compaction: off \(default\)/);
-	fs.writeFileSync(configPath, JSON.stringify({ features: { "background-compaction": true } }));
-	assert.match(cli(), /background-compaction: on \(personal\)/);
+	assert.match(cli(), /background-compaction: on \(default\)/);
+	fs.writeFileSync(configPath, JSON.stringify({ features: { "background-compaction": false } }));
+	assert.match(cli(), /background-compaction: off \(personal\)/);
 	fs.writeFileSync(configPath, JSON.stringify({ features: { goal: false, "continue-shortcut": false, "files-widget": true } }));
 	assert.match(cli(), /goal: off \(personal\)/);
 	// ui-harness is on by default and is the only browser and desktop control; retired opt-ins change nothing.

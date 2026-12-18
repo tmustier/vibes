@@ -119,6 +119,18 @@ This user is **non-technical**. They are learning to work with an AI coding agen
 	assert.equal(reword(dir, new Date("2026-12-08T01:03:00Z")), undefined, "edited boilerplate stays");
 	assert.equal(readFileSync(agents, "utf8"), rewordedBoilerplate);
 	assert.equal(backups().length, countBeforeEdits, "untouched edits create no backups");
+
+	// 2026-12-18: unmodified 5cdff91 `## Shared guidance` is removed cleanly now that AGENTS.shared.md loads at runtime.
+	const [legacySharedFrom] = REWORDED[REWORDED.length - 1];
+	const personalOnly = "# Agent instructions\n\n## Personal context and preferences\n\nThe user is Jane.";
+	writeFileSync(agents, `${personalOnly}${legacySharedFrom}\n`);
+	assert.ok(reword(dir, new Date("2026-12-18T12:00:00Z")), "unmodified shared guidance is stripped with a backup");
+	assert.equal(readFileSync(agents, "utf8"), `${personalOnly}\n`);
+
+	const editedShared = `${personalOnly}${legacySharedFrom.replace("You can delegate without asking.", "Ask before delegating.")}\n`;
+	writeFileSync(agents, editedShared);
+	assert.equal(reword(dir, new Date("2026-12-18T12:01:00Z")), undefined, "edited shared guidance is preserved");
+	assert.equal(readFileSync(agents, "utf8"), editedShared);
 } finally {
 	rmSync(dir, { recursive: true, force: true });
 }
