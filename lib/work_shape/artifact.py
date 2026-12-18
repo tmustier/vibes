@@ -58,7 +58,9 @@ def config(root: Path, agent: Path):
 
 def record(month, document, login):
     raw = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-    body = base64.b64encode(gzip.compress(raw, compresslevel=9)).decode("ascii")
+    # mtime=0: gzip otherwise stamps the current second into the header, so an unchanged month would get a new
+    # fingerprint every second and be rewritten on every send.
+    body = base64.b64encode(gzip.compress(raw, compresslevel=9, mtime=0)).decode("ascii")
     data = {"schema": document["schema"], "month": month, "installationId": document["installationId"],
             "login": login, "compilerVersion": document.get("compilerVersion"),
             "bodyEncoding": "gzip+base64", "body": body}

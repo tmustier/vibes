@@ -689,6 +689,18 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         self.assertEqual(db[f"shapes/{uid}"]["version"], 2)
         self.assertNotIn(CANARY, (self.history.bin / "db.json").read_text())
 
+    def test_artifact_record_does_not_depend_on_the_clock(self):
+        # gzip stamps the current second into its header unless told not to, which made an unchanged month look
+        # changed whenever two sends fell in different seconds. Every call here is a second later.
+        from unittest import mock
+        from work_shape import artifact
+        documents, _ = self.history.collect()
+        clock = iter(range(1_797_590_000, 1_797_600_000))
+        with mock.patch("time.time", side_effect=lambda: float(next(clock))):
+            first = artifact.record("2026-11", documents["2026-11"], "someone")
+            second = artifact.record("2026-11", documents["2026-11"], "someone")
+        self.assertEqual(first, second)
+
     def test_artifact_setting_is_validated_and_supports_opt_out(self):
         from work_shape import artifact
         default_cfg = artifact.config(ROOT, self.history.agent)
