@@ -49,7 +49,7 @@ if ! open -g "$chrome" 2>/dev/null && ! open -g -b com.google.Chrome 2>/dev/null
     open -g "$chrome"
 fi
 step 'GitHub sign-in'
-has_access() { gh api repos/tmustier/pi-claude-code --silent && gh api repos/tmustier/vibes --silent; }
+has_access() { gh api repos/tmustier/vibes --silent; }
 if ! gh auth status --hostname github.com --active >/dev/null 2>&1 || ! has_access 2>/dev/null; then
     echo 'Sign in with your GitHub account.'
     GH_BROWSER='open -b com.google.Chrome' gh auth login --hostname github.com --git-protocol https --web
@@ -57,13 +57,8 @@ fi
 gh auth setup-git --hostname github.com
 step 'GitHub access'
 if ! has_access; then
-    echo 'Check your active GitHub account. It needs read access to tmustier/vibes and tmustier/pi-claude-code.' >&2
+    echo 'Check your active GitHub account. It needs read access to tmustier/vibes.' >&2
     exit 1
-fi
-# npm's lockfile uses SSH for the fork. Keep future updates working without an SSH key.
-fork=github.com/tmustier/pi-claude-code
-if [[ $(git ls-remote --get-url "ssh://git@$fork.git") == "ssh://git@$fork.git" ]]; then
-    git config --global --add "url.https://$fork.git.insteadOf" "ssh://git@$fork.git"
 fi
 source_file() { gh api -H 'Accept: application/vnd.github.raw+json' "repos/tmustier/vibes/contents/$1"; }
 major=$(source_file .node-version)
