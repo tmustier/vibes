@@ -60,21 +60,32 @@ test("disabled and already due windows never start a copy", () => {
 	assert.equal(calls.length, 0);
 });
 
-test("a late copy is aborted without waiting and cannot replace the following window", async () => {
-	const { calls, turn, consume } = setup();
+test("compaction waits for a copy still being prepared and uses it", async () => {
+	const { calls, turn, consume, compacted, entries } = setup();
 	turn();
-	assert.equal(await consume(), undefined);
-	assert(calls[0].signal.aborted);
-	turn();
+	const answer = consume();
 	calls[0].resolve(result);
-	assert.equal(await consume(), undefined);
+	assert.equal((await answer).compaction.summary, "early");
+	compacted({ [MARKER]: {} });
+	assert.equal(entries.at(-1).data.outcome, "used");
+});
+
+test("cancelling a compaction that waits for a copy stops the copy", async () => {
+	const s = setup();
+	s.turn();
+	const controller = new AbortController();
+	const answer = s.hooks.session_before_compact({ ...s.event, signal: controller.signal }, s.ctx);
+	controller.abort();
+	assert.equal(await answer, undefined);
+	assert(s.calls[0].signal.aborted);
+	s.turn();
+	assert.equal(s.calls.length, 2, "the next window prepares again");
 });
 
 for (const [reason, change] of Object.entries({
 	"edit with unchanged ID": s => { s.branch[0].message.content = "different"; },
 	"context edit": s => s.branch.push({ type: "context_edit" }),
 	"oversized tail": s => s.branch.push(message("c", "a".repeat(5000))),
-	"manual": s => { s.event.reason = "manual"; },
 	"overflow": s => { s.event.reason = "overflow"; },
 	"instructions": s => { s.event.customInstructions = "focus"; },
 	"model change": s => s.hooks.model_select(),
@@ -136,12 +147,41 @@ test("says when another extension's summary replaced a prepared one", async () =
 	assert.equal(s.calls.length, 1, "no more copies once another extension owns the summary");
 });
 
-test("records a copy that was not ready, one never started, and nothing for manual compaction", async () => {
+test("/compact without instructions uses the prepared summary", async () => {
 	const s = setup();
 	s.turn();
+	s.calls[0].resolve(result);
+	const answer = await s.hooks.session_before_compact({ ...s.event, reason: "manual" }, s.ctx);
+	assert.equal(answer.compaction.summary, "early");
+	s.compacted(answer.compaction.details, "manual");
+	assert.deepEqual(s.entries.at(-1).data.outcome, "used");
+	assert.equal(s.entries.at(-1).data.trigger, "manual");
+	assert.equal(s.usages.length, 0);
+});
+
+for (const [name, discard, note] of [
+	["/compact with instructions", s => s.hooks.session_before_compact({ ...s.event, reason: "manual", customInstructions: "focus" }, s.ctx).then(() => s.compacted({}, "manual")), "the compaction had its own instructions"],
+	["a model change", s => s.hooks.model_select(), "model changed"],
+	["a branch change", s => s.hooks.session_tree(), "branch changed"],
+	["overflow recovery", s => s.hooks.session_before_compact({ ...s.event, reason: "overflow" }, s.ctx), "overflow recovery"],
+]) test(`a ready summary dropped by ${name} records its usage`, async () => {
+	const s = setup();
+	s.turn();
+	s.calls[0].resolve(result);
+	await Promise.resolve();
+	await discard(s);
+	assert.equal(s.usages.length, 1);
+	assert.equal(s.usages[0].kind, "background_compaction_unused");
+	assert.equal(s.usages[0].note, note);
+});
+
+test("records a copy that failed, one never started, and nothing for /compact with no copy", async () => {
+	const s = setup();
+	s.turn();
+	s.calls[0].reject(new Error("offline"));
 	assert.equal(await s.consume(), undefined);
 	s.compacted({});
-	assert.equal(s.entries.at(-1).data.outcome, "not-ready");
+	assert.equal(s.entries.at(-1).data.outcome, "failed");
 	assert.equal(s.usages.length, 0);
 	// Pi passes a new event for each compaction; the shared hook answers once per event.
 	const next = (reason) => s.hooks.session_before_compact({ ...s.event, reason }, s.ctx);

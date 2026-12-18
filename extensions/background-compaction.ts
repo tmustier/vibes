@@ -57,15 +57,24 @@ export async function withTail(result: CompactionResult, tail: SessionEntry[], m
 }
 
 export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
-	type Job = { key: string; count: number; hash: string; controller: AbortController; startedAt: number; readyAt?: number; failed?: boolean; result?: CompactionResult };
-	// What happened at the last automatic compaction, recorded once Pi has written it (session_compact).
-	type Decision = { outcome: "used" | "unused" | "not-ready" | "failed" | "no-copy"; reason?: string; job?: Job; offered?: boolean };
+	type Job = {
+		key: string; count: number; hash: string; controller: AbortController; startedAt: number; provider: string; model: string;
+		done: Promise<void>; readyAt?: number; failed?: boolean; result?: CompactionResult;
+	};
+	// What happened at the last automatic or plain manual compaction, recorded once Pi has written it (session_compact).
+	type Decision = { outcome: "used" | "unused" | "not-ready" | "failed" | "no-copy"; reason?: string; job?: Job; offered?: boolean; trigger: string };
 	let job: Job | undefined;
 	let decision: Decision | undefined;
 	// Another extension that writes its own summary at compaction time replaces a prepared one (Pi keeps the last
 	// summary returned). Once that happens, preparing more would only spend quota, so stop for this process.
 	let overridden = false;
 	const clear = () => { job?.controller.abort(); job = undefined; };
+	// A prepared summary Pi did not use was still paid for; record it so /session and usage telemetry count it.
+	const recordUnused = (current: Job | undefined, reason?: string) => {
+		const usage = current?.result?.usage;
+		if (usage) pi.appendUsage({ kind: "background_compaction_unused", provider: current.provider, model: current.model, usage, ...(reason ? { note: reason } : {}) });
+	};
+	const discard = (reason: string) => { const current = job; clear(); recordUnused(current, reason); };
 	const supported = (ctx: ExtensionContext) => !!ctx.model && ["openai-codex", "claude-code", "anthropic"].includes(ctx.model.provider);
 	pi.on("turn_end", (event, ctx) => {
 		if (job || overridden || event.outcome !== "completed" || !ctx.model || !supported(ctx)) return;
@@ -75,26 +84,45 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		const threshold = ctx.model.contextWindow - settings.reserveTokens;
 		if (!settings.enabled || tokens < threshold * START || tokens >= threshold || tokens <= settings.keepRecentTokens) return;
 		const entries = ctx.sessionManager.getBranch();
-		const current: Job = { key: identity(ctx, settings), count: entries.length, hash: digest(entries), controller: new AbortController(), startedAt: Date.now() };
+		const controller = new AbortController();
+		const current: Job = {
+			key: identity(ctx, settings), count: entries.length, hash: digest(entries), controller, startedAt: Date.now(),
+			provider: ctx.model.provider, model: ctx.model.id, done: Promise.resolve(),
+		};
 		job = current;
-		// One attempt per window. A failed or late copy must not block or repeatedly bill the session.
-		void prepare(ctx, entries, current.controller.signal)
+		// One attempt per window. A failed copy must not block or repeatedly bill the session.
+		current.done = prepare(ctx, entries, controller.signal)
 			.then(result => { current.result = result; current.readyAt = Date.now(); })
 			.catch(() => { current.failed = true; });
 	});
 	const hook = registerCompactionPreparation(pi, async (event, ctx) => {
 		const pending = job;
 		decision = undefined;
-		if (event.reason === "threshold" && !event.customInstructions && supported(ctx)) {
-			decision = !pending ? { outcome: "no-copy" }
-				: pending.failed ? { outcome: "failed", job: pending }
-				: !pending.result ? { outcome: "not-ready", job: pending }
-				: { outcome: "unused", job: pending };
+		// Automatic compaction, and /compact without instructions (as Claude Code reuses its prepared summary there).
+		// Instructions ask for a different summary; overflow recovery keeps Pi's own path.
+		const eligible = ["threshold", "manual"].includes(event.reason) && supported(ctx) && !!ctx.model;
+		if (!eligible || event.customInstructions) {
+			if (eligible && pending) decision = { outcome: "unused", reason: "the compaction had its own instructions", job: pending, trigger: event.reason };
+			else discard(event.reason === "overflow" ? "overflow recovery" : "not eligible");
+			if (decision) clear();
+			return;
 		}
-		if (!pending?.result || event.reason !== "threshold" || event.customInstructions || !ctx.model || event.signal.aborted) { clear(); return; }
+		if (!pending) {
+			if (event.reason === "threshold") decision = { outcome: "no-copy", trigger: event.reason };
+			return;
+		}
+		// The copy started earlier than a fresh compaction would, so waiting for it is never slower.
+		if (!pending.result && !pending.failed && !event.signal.aborted) {
+			await Promise.race([pending.done, new Promise(resolve => event.signal.addEventListener("abort", resolve, { once: true }))]);
+		}
+		decision = pending.failed ? { outcome: "failed", job: pending, trigger: event.reason }
+			: !pending.result ? { outcome: "not-ready", job: pending, trigger: event.reason }
+			: { outcome: "unused", job: pending, trigger: event.reason };
+		if (!pending.result || event.signal.aborted || pending !== job) { if (job === pending) clear(); return; }
+		const model = ctx.model!;
 		const unused = (reason: string) => { if (decision) decision.reason = reason; };
-		const settings = SettingsManager.inMemory(pi.getSettings()).getCompactionSettings(ctx.model);
-		const threshold = ctx.model.contextWindow - settings.reserveTokens;
+		const settings = SettingsManager.inMemory(pi.getSettings()).getCompactionSettings(model);
+		const threshold = model.contextWindow - settings.reserveTokens;
 		const { branchEntries: branch, preparation } = event;
 		const prefix = branch.slice(0, pending.count);
 		const tail = branch.slice(pending.count);
@@ -105,7 +133,7 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 			if (tail.some(e => ["context_edit", "compaction", "branch_summary", "model_change", "thinking_level_change"].includes(e.type))) return unused("history changed");
 			const extra = tail.flatMap(entry => sessionEntryToContextMessages(entry)).reduce((sum, m) => sum + estimateTokens(m), 0);
 			if (result.estimatedTokensAfter === undefined || result.estimatedTokensAfter + extra >= threshold) return unused("later turns do not fit");
-			const ready = await withTail(result, tail, ctx.model);
+			const ready = await withTail(result, tail, model);
 			if (!ready) return unused("Codex V2 input could not be extended");
 			if (pending !== job || event.signal.aborted) return unused("cancelled");
 			if (decision) decision.offered = true;
@@ -116,29 +144,32 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		} finally { if (job === pending) clear(); }
 	}, { afterPolicies: true });
 	pi.on("session_before_compact", hook.prepare);
-	pi.on("model_select", clear);
-	pi.on("session_tree", clear);
-	pi.on("session_compact", (event, ctx) => {
+	pi.on("model_select", () => discard("model changed"));
+	pi.on("session_tree", () => discard("branch changed"));
+	pi.on("session_compact", (event) => {
 		const made = decision;
 		decision = undefined;
 		clear();
-		if (!made || event.reason !== "threshold") return;
+		if (!made) return;
 		const details = event.compactionEntry.details as Record<string, unknown> | undefined;
 		const used = !!details?.[MARKER];
 		const outcome = used ? "used" : made.outcome === "unused" || made.outcome === "used" ? "unused" : made.outcome;
 		const reason = used ? undefined : made.offered ? "another extension wrote the summary" : made.reason;
 		if (made.offered && !used) overridden = true;
-		const job = made.job;
-		// A prepared summary Pi did not use was still paid for; record it so /session and usage telemetry count it.
-		const usage = job?.result?.usage;
-		if (!used && usage && ctx.model) pi.appendUsage({ kind: "background_compaction_unused", provider: ctx.model.provider, model: ctx.model.id, usage, ...(reason ? { note: reason } : {}) });
+		const current = made.job;
+		if (!used) recordUnused(current, reason);
 		pi.appendEntry(OUTCOME_ENTRY, {
-			outcome, ...(reason ? { reason } : {}),
-			...(job ? { startedBeforeMs: Date.now() - job.startedAt } : {}),
-			...(job?.readyAt ? { preparedMs: job.readyAt - job.startedAt } : {}),
+			outcome, ...(reason ? { reason } : {}), ...(made.trigger === "manual" ? { trigger: "manual" } : {}),
+			...(current ? { startedBeforeMs: Date.now() - current.startedAt } : {}),
+			...(current?.readyAt ? { preparedMs: current.readyAt - current.startedAt } : {}),
 		});
 	});
-	pi.on("session_compact_failed", clear);
+	pi.on("session_compact_failed", () => {
+		const made = decision;
+		decision = undefined;
+		clear();
+		recordUnused(made?.job, "compaction failed");
+	});
 	pi.on("session_shutdown", () => { clear(); hook.dispose(); });
 }
 

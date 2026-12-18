@@ -1,4 +1,4 @@
-// Live, uses quota. Run with argument pi, v2 or claude.
+// Live, uses quota. Run with argument pi, v2 or claude; add "manual" to compact with a plain /compact instead.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,6 +6,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 const method = process.argv[2];
 assert(["pi", "v2", "claude"].includes(method));
+const manual = process.argv[3] === "manual";
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "bg-live-"));
 const agentDir = fs.mkdtempSync(path.join(cwd, "agent-"));
 fs.symlinkSync(path.join(os.homedir(), ".pi/agent/auth.json"), path.join(agentDir, "auth.json"));
@@ -112,10 +113,11 @@ try {
 	const result = await prepared;
 	assert.equal(result.details?.strategy, method === "v2" ? "openai-responses-compaction-v2" : undefined);
 	console.log("ready", result.estimatedTokensAfter, result.details?.strategy);
-	await prompt(`Reply OK. Ignore filler: ${" orange".repeat(Math.ceil(threshold * 0.35))}`);
+	if (manual) await session.compact();
+	else await prompt(`Reply OK. Ignore filler: ${" orange".repeat(Math.ceil(threshold * 0.35))}`);
 	const answer = await prompt("Without tools give me both codes, project first and second code next.");
 	assert.equal(count, 1);
-	assert.equal(applied?.reason, "threshold");
+	assert.equal(applied?.reason, manual ? "manual" : "threshold");
 	assert.equal(applied.compactionEntry.firstKeptEntryId, result.firstKeptEntryId);
 	assert.equal(applied.compactionEntry.summary, result.summary);
 	if (method === "v2") {
@@ -133,7 +135,7 @@ try {
 	assert.deepEqual(outcomes.map((e) => e.data.outcome), ["used"]);
 	assert(!session.sessionManager.getEntries().some((e) => e.type === "usage" && e.kind === "background_compaction_unused"));
 	console.log("outcome", JSON.stringify(outcomes[0].data), "marker", JSON.stringify(applied.compactionEntry.details.backgroundCompaction));
-	console.log("PASS", method);
+	console.log("PASS", method, manual ? "manual" : "");
 } finally {
 	await session.dispose();
 	fs.rmSync(cwd, { recursive: true, force: true });

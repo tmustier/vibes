@@ -4,25 +4,28 @@ On by default from 18 December 2026. To turn it off, set `"background-compaction
 
 Pi keeps working with the full conversation. When a turn finishes at or above 85% of the model's compaction threshold, the point where Claude Code starts its own background summary (see [Start point](#start-point)), Vibes starts a second Pi process with an in-memory copy of the current branch. The threshold is the context window minus `reserveTokens`, including any override for that model. The copy uses the same model. It can use quota even if you never reach the threshold.
 
-At the usual threshold, Pi uses the prepared summary if it is ready, the original history still matches and the retained messages fit. Otherwise Pi compacts as usual. Manual `/compact` and overflow recovery always use the normal path. Switching models or branches discards the copy.
+You keep working while it is prepared; messages sent after the copy was taken are kept after the summary. At the usual threshold, and on a `/compact` without instructions (as Claude Code does), Pi uses the prepared summary if the original history still matches and the later messages fit. If the summary is still being prepared, Pi waits for it: it started earlier, so this is never slower than compacting afresh, and cancelling the compaction stops it. Otherwise Pi compacts as usual. `/compact` with instructions and overflow recovery always use the normal path. Switching models or branches discards the copy.
+
+Pi itself only compacts at the threshold once a run has finished, before the next message is sent, so the wait this removes is felt when you reply, or a queued message, wake-up or subagent result starts the next run, before an ordinary compaction would finish. In Thomas Mustier's sessions from 1 to 18 December, ordinary compactions took a median of 25 seconds, and for about one compaction in eight (20 of 151) the next message was sent within 3 seconds of it ending, which suggests it was waiting. Most of those compactions were triggered by `@pinet/model-aware-compaction`, which compacts at the same point as Pi.
 
 This works with `claude-code`, `anthropic` and `openai-codex`. The Codex provider normally uses a readable Pi summary. If you choose Codex V2, the provider replaces all messages before the compaction entry with its encrypted checkpoint and retained input. Vibes adds the intervening turns to that input so replay includes them too. It uses the pinned provider's serializer. If that serializer is unavailable or the new messages are not supported, Pi compacts normally.
 
 ## What it records
 
-Every automatic compaction on a supported model leaves a `background-compaction` entry in the session with its
-outcome:
+Every automatic compaction on a supported model, and every `/compact` while a summary was prepared or being prepared,
+leaves a `background-compaction` entry in the session with its outcome (`trigger: "manual"` for `/compact`):
 
 - `used`: Pi used the prepared summary. The compaction entry's `details.backgroundCompaction` says how long
   preparing it took (`preparedMs`) and how many entries came after it (`laterEntries`).
 - `unused`, with a `reason`: settings or model changed, history changed, later turns do not fit, the Codex V2 input
-  could not be extended, or another extension wrote the summary.
-- `not-ready`: the window reached the threshold before the summary was ready.
+  could not be extended, the compaction had its own instructions, or another extension wrote the summary.
+- `not-ready`: the compaction was cancelled while it waited for the summary.
 - `failed`: preparing it failed.
 - `no-copy`: nothing was prepared, usually because one turn went from below 85% straight past the threshold.
 
 A prepared summary Pi did not use was still paid for. Its usage is recorded with `pi.appendUsage` as
-`background_compaction_unused`, so `/session` and the footer's cost include it. Usage telemetry counts compactions
+`background_compaction_unused`, with the reason as its `note`, including when a model or branch change, overflow
+recovery or a failed compaction discards it, so `/session` and the footer's cost include it. Usage telemetry counts compactions
 that used a prepared summary as `background_compaction` and the unused ones as `background_compaction_unused`, so the
 two can be compared across the team.
 
