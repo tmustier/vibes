@@ -11,7 +11,9 @@ import { feature } from "../lib/feature.ts";
 
 export const OUTCOME_ENTRY = "background-compaction";
 export const MARKER = "backgroundCompaction";
-const START = 0.7; // agent-default (not a user rule): 2026-12-14. Fraction of Pi's threshold, not the context window.
+// Fraction of Pi's threshold, not the context window. Claude Code 2.1.352 starts its own background summary at 85% of
+// its compaction point (measured 18 December 2026, docs/background-compaction.md).
+const START = 0.85;
 const digest = (entries: SessionEntry[]) => createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 
 function identity(ctx: ExtensionContext, settings: object) {

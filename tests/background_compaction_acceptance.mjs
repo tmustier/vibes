@@ -96,7 +96,7 @@ try {
 			? "Use bash to run `cat padding.txt` to fill context for a test. Ignore its output."
 			: `Ignore this filler: ${" apple".repeat(9000)}`;
 	await prompt(`Remember project code ${early} exactly for later. Reply OK. ${padding}`);
-	const threshold = Math.floor(session.getContextUsage().tokens * 1.32);
+	const threshold = Math.floor(session.getContextUsage().tokens * 1.12); // 89% of it: past the 85% start
 	settings(model.contextWindow - threshold);
 	session.settingsManager.reload();
 	await prompt("Keep remembering the project code. Reply OK.");

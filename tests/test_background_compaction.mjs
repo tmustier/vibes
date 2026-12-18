@@ -26,7 +26,7 @@ function setup() {
 		calls.push({ ...request, signal });
 		return request.promise;
 	});
-	const turn = (tokens = 700) => {
+	const turn = (tokens = 850) => {
 		ctx.getContextUsage = () => ({ tokens });
 		assert.equal(hooks.turn_end({ outcome: "completed" }, ctx), undefined);
 	};
@@ -37,11 +37,11 @@ function setup() {
 	return { turn, consume, calls, branch, ctx, pi, hooks, config, event, entries, usages, compacted };
 }
 
-test("one speculative call at 70% of the model threshold, shared with the provider hook", async () => {
+test("one speculative call at 85% of the model threshold, shared with the provider hook", async () => {
 	const { turn, consume, calls, branch, ctx, pi, event } = setup();
-	turn(699);
+	turn(849);
 	assert.equal(calls.length, 0);
-	turn(); turn(800);
+	turn(); turn(900);
 	assert.equal(calls.length, 1);
 	branch.push(message("c", "later"));
 	calls[0].resolve(result);

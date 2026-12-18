@@ -2,7 +2,7 @@
 
 On by default from 18 December 2026. To turn it off, set `"background-compaction": false` under `features` in `~/.pi/agent/vibes.json`, then run `/reload`. This does not change Pi's automatic compaction settings.
 
-Pi keeps working with the full conversation. When a turn finishes at or above 70% of the model's compaction threshold (agent default, not requested), Vibes starts a second Pi process with an in-memory copy of the current branch. The threshold is the context window minus `reserveTokens`, including any override for that model. The copy uses the same model. It can use quota even if you never reach the threshold.
+Pi keeps working with the full conversation. When a turn finishes at or above 85% of the model's compaction threshold, the point where Claude Code starts its own background summary (see [Start point](#start-point)), Vibes starts a second Pi process with an in-memory copy of the current branch. The threshold is the context window minus `reserveTokens`, including any override for that model. The copy uses the same model. It can use quota even if you never reach the threshold.
 
 At the usual threshold, Pi uses the prepared summary if it is ready, the original history still matches and the retained messages fit. Otherwise Pi compacts as usual. Manual `/compact` and overflow recovery always use the normal path. Switching models or branches discards the copy.
 
@@ -19,7 +19,7 @@ outcome:
   could not be extended, or another extension wrote the summary.
 - `not-ready`: the window reached the threshold before the summary was ready.
 - `failed`: preparing it failed.
-- `no-copy`: nothing was prepared, usually because one turn went from below 70% straight past the threshold.
+- `no-copy`: nothing was prepared, usually because one turn went from below 85% straight past the threshold.
 
 A prepared summary Pi did not use was still paid for. Its usage is recorded with `pi.appendUsage` as
 `background_compaction_unused`, so `/session` and the footer's cost include it. Usage telemetry counts compactions
@@ -38,15 +38,30 @@ even that one, turn background compaction off.
 - The live check below passed on Codex with Pi summaries, Codex V2 and Claude Code (Opus 5.5). Pi swapped in the
   prepared summary in 1 to 5 ms; preparing it took 3.5 to 7 seconds in the test, and real compactions take 10 to 30
   seconds, which is the wait it removes.
-- In Thomas Mustier's sessions from 8 to 18 December, 9 of 92 context windows passed 70% of the threshold without
-  reaching it, so about one prepared summary in ten would be unused. Team compactions cost about $125 a month at API
-  prices in usage telemetry, so the extra is roughly a tenth of that, against subscription quota.
+- In Thomas Mustier's sessions from 8 to 18 December, 4 of the 73 context windows that passed 85% of the threshold
+  never compacted (9 of 83 at the earlier 70% start), so about one prepared summary in twenty would be unused. Team
+  compactions cost about $125 a month at API prices in usage telemetry, so the extra is roughly a twentieth of that,
+  against subscription quota.
 - On that Mac, `@pinet/model-aware-compaction` replaced every prepared summary, which is why the other-extension rule
   above exists. No one else's inventory showed a compaction extension.
 
 To check it is earning its keep, compare `background_compaction` with `background_compaction_unused` and
 `compaction` in usage telemetry: a high unused share, or many plain compactions on Claude and Codex, means it is
 costing more than it saves.
+
+## Start point
+
+Vibes starts at 85% of Pi's threshold because Claude Code does. On 18 December 2026 Claude Code 2.1.352 (Opus 5.5,
+default settings, interactive) logged `precomputed compact: started` at 323,899 tokens with its usual 380,000-token
+compaction point (a 400,000 window less 20,000), having not started at 318,916. With `autoCompactWindow` set to
+300,000 (compaction at 280,000) it started at 238,886, having not started at 233,904. Both are 85% of the compaction
+point. Its binary names the setting `precomputeBufferFraction` and can take it from remote configuration, so a later
+version may move it. Claude Code also checks during a turn; Pi's `turn_end` fires after each model response, which is
+about as often. Print mode (`claude -p`) never started one. Its summaries were ready in about 8 seconds.
+
+To measure it again, run Claude Code interactively with `--debug-file`, `--setting-sources project` (so personal
+compaction settings do not apply), grow the conversation by reading large files, and note the token count in the
+`precomputed compact: started` line.
 
 ## Live check
 
