@@ -66,8 +66,22 @@ In `servers.json`, each entry has the `mcp.json` shape plus an optional `broker`
 
 ## Not yet
 
-- macOS permission servers (ui-harness, Messages) are untested behind the broker: macOS may attribute
-  their Accessibility and Screen Recording access to the broker instead of the terminal. Leave them in `mcp.json`.
+- Keep macOS permission servers (ui-harness, Messages, computer-use) in `mcp.json`. Tested on 18 December 2026
+  with ui-harness in its default mode, where its helper borrows the terminal's Accessibility and Screen Recording
+  access, by calling it through a scratch broker from a terminal that has both:
+  - Broker started from that terminal: works, as when called directly.
+  - Broker started by launchd with the terminal's full environment: macOS reports neither permission. macOS credits
+    access to whatever started the broker, not to the Pi calling it. A broker lives on between sessions, so one
+    first started by a background Pi (a nightly job, or a Pi in a tmux server started outside a terminal) would
+    break every later session's calls.
+  - Broker started from that terminal with launchd's sparse environment: ui-harness refuses desktop actions ("needs
+    the screen lease") even after taking the lease. Servers that read the environment break this way too.
+
+  `vibes mcp-broker on` with no names still moves these servers; skip them by naming the others.
 - Resources and prompts are not passed through, only tools. Pi's resource tools do not reach brokered servers.
 - Servers that ask for roots get none; Pi does not support elicitation or sampling, so nothing else changes.
-- Not a Vibes default: a trial on one Mac first.
+- Not a Vibes default: a trial on one Mac first. Each person's setup inventory has an `mcpLaunch` section (from
+  18 December 2026): for every Pi MCP server, remote or local, the program or package it runs, whether its settings
+  read shell environment variables, and whether the broker runs it. Use it to see whose servers a default would move.
+  A local server gets the environment of the Pi that started the broker, so one that reads a variable from the shell,
+  named in its settings or not, can see a stale or different value; `shellEnvReferences` only catches the named ones.

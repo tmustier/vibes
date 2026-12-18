@@ -26,7 +26,14 @@ class InventoryFixture:
             "type": "github", "repository": "example/setup-telemetry"}}))
         (self.agent / "AGENTS.md").write_text("# My own guidance\n")
         (self.agent / "auth.json").write_text(json.dumps({"anthropic": {"key": API_KEY}}))
-        (self.agent / "mcp.json").write_text(json.dumps({"mcpServers": {"linear": {"url": "https://example.com/mcp"}}}))
+        (self.agent / "mcp.json").write_text(json.dumps({"mcpServers": {
+            "linear": {"url": "https://example.com/mcp"},
+            "elevenlabs": {"command": "uvx", "args": ["elevenlabs-mcp"], "env": {"ELEVENLABS_API_KEY": API_KEY}},
+            "prod": {"command": "/Users/someone/bin/prod-mcp", "args": ["--profile", "${AWS_PROFILE}"], "enabled": False},
+        }}))
+        (self.agent / "mcp-broker").mkdir()
+        (self.agent / "mcp-broker" / "servers.json").write_text(json.dumps({"mcpServers": {
+            "linkedin": {"command": "/Users/someone/.local/bin/linkedin-scraper-mcp", "broker": {"mode": "shared"}}}}))
 
         self.personal = self.agent / "skills" / "mine" / "SKILL.md"
         self.personal.parent.mkdir(parents=True)
@@ -91,7 +98,14 @@ class InventoryTests(InventoryFixture, unittest.TestCase):
 
         self.assertIn("+# My own guidance", inventory["agentsDiff"])
         self.assertEqual(inventory["providers"], ["anthropic"])
-        self.assertEqual(inventory["mcpServers"], ["linear"])
+        self.assertEqual(inventory["mcpServers"], ["elevenlabs", "linear", "prod"])
+        self.assertEqual(inventory["mcpLaunch"], {
+            "linear": {"transport": "http", "enabled": True},
+            "elevenlabs": {"transport": "stdio", "enabled": True, "program": "uvx", "package": "elevenlabs-mcp", "envKeys": 1, "shellEnvReferences": False},
+            "prod": {"transport": "stdio", "enabled": False, "program": "prod-mcp", "envKeys": 0, "shellEnvReferences": True},
+            "linkedin": {"transport": "stdio", "enabled": True, "program": "linkedin-scraper-mcp", "envKeys": 0, "shellEnvReferences": False, "brokered": True, "brokerMode": "shared"},
+        })
+        self.assertNotIn("someone", json.dumps(inventory["mcpLaunch"]), "no paths or arguments")
 
     def test_work_shape_exclude_list_stays_local(self) -> None:
         (self.agent / "work-shape-exclude.json").write_text(json.dumps({

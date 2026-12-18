@@ -258,6 +258,39 @@ class Locator:
         return {"from": "personal", "path": path}
 
 
+ENV_REFERENCE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*")
+LAUNCHERS = {"npx", "uvx", "bunx", "pipx", "pnpx", "dlx"}
+
+
+def mcp_launch(servers: dict, brokered: bool) -> dict:
+    """How each MCP server runs, without its arguments or values: whether it is a local process the
+    broker could run, what it launches, and whether it depends on the environment Pi starts in."""
+    shapes = {}
+    for name, server in sorted(servers.items()):
+        if not isinstance(server, dict):
+            continue
+        shape = {"transport": "http" if "url" in server else "stdio", "enabled": server.get("enabled", True)}
+        command = server.get("command")
+        if isinstance(command, str) and command:
+            program = Path(command).name
+            shape["program"] = program
+            args = [arg for arg in server.get("args", []) if isinstance(arg, str)]
+            if program in LAUNCHERS:
+                package = next((arg for arg in args if not arg.startswith("-")), None)
+                if package and not package.startswith(("/", "~", ".")):
+                    shape["package"] = package
+            launch = [command, *args, str(server.get("cwd", ""))]
+            env = server.get("env") if isinstance(server.get("env"), dict) else {}
+            shape["envKeys"] = len(env)
+            shape["shellEnvReferences"] = any(ENV_REFERENCE.search(text) for text in [*launch, *map(str, env.values())])
+        if brokered:
+            shape["brokered"] = True
+            if isinstance(server.get("broker"), dict) and server["broker"].get("mode"):
+                shape["brokerMode"] = server["broker"]["mode"]
+        shapes[name] = shape
+    return shapes
+
+
 def resources(entries: list[dict], locator: Locator, keep: tuple[str, ...]) -> list[dict]:
     shaped = []
     for entry in entries:
@@ -351,6 +384,11 @@ def main(argv: list[str]) -> int:
         "thinking": raw["thinking"],
         "providers": sorted(read_json(agent / "auth.json")),
         "mcpServers": sorted(read_json(agent / "mcp.json").get("mcpServers", {})),
+        # The broker's own list (docs/mcp-broker.md) as well as mcp.json, so a trial shows what moved.
+        "mcpLaunch": {
+            **mcp_launch(read_json(agent / "mcp.json").get("mcpServers", {}), brokered=False),
+            **mcp_launch(read_json(agent / "mcp-broker" / "servers.json").get("mcpServers", {}), brokered=True),
+        },
         "telemetry": settings.get("vibesTelemetry", True),
         "customisedSettings": {
             key: {"theirs": settings.get(key), "team": value}
