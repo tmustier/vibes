@@ -48,8 +48,10 @@ pi_park_resume_report() {
 		pi_park_resume_report_clear
 		return
 	fi
-	pi_park_resume_send "$fields"
+	# Marked before it is sent: Ctrl-C can arrive as soon as the report reaches the terminal, and its trap
+	# must then clear it. Clearing a record that was never sent is harmless.
 	pi_park_resume_reported=1
+	pi_park_resume_send "$fields"
 }
 
 # Removes the launcher's record: before Pi relaunches and reports its own, or when the user
