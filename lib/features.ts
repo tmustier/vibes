@@ -51,7 +51,8 @@ export const featureDefaults = {
 	"amp-orbs": true,
 	"claude-artifacts": true,
 	cachemire: false,
-	// agent-default (not a user rule): 2026-12-14. Trial: runs local MCP servers once, on first use, for every Pi process.
+	// agent-default (not a user rule): 2026-12-14. Runs local MCP servers once, on first use, for every Pi process.
+	// Off for existing setups; /onboard turns it on for new ones (`vibes mcp-broker on`). See docs/mcp-broker.md.
 	"mcp-broker": false,
 	meantime: false,
 	// The browser (logged-in Chrome over CDP) and desktop MCP: Vibes' only browser and desktop control.

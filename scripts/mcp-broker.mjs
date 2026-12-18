@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // vibes mcp-broker on|off|status|list
 //
-//   on      move local (stdio) servers from ~/.pi/agent/mcp.json to the broker's list, with a backup of mcp.json.
-//           Pass server names to move only those. Remote (url) servers stay in mcp.json: they start no process.
+//   on      move local (stdio) servers from ~/.pi/agent/mcp.json to the broker's list, with a backup of mcp.json,
+//           and turn the mcp-broker feature on. Remote (url) servers stay in mcp.json: they start no process.
+//           Without names it leaves out servers that need macOS permissions or read shell variables (see keptOut);
+//           pass names to move exactly those.
+//   sync    `on` without names, for the nightly update: moves local servers added since, only while the feature
+//           is on, and says nothing when there is nothing to move.
 //   off     move them back, exactly as they were.
 //   status  what the running broker serves: Pi processes, servers running, their calls and memory.
 //   list    the brokered servers and their cached tools, without starting anything (`pi mcp list` cannot see them,
@@ -11,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brokerDir, serversFile } from "../lib/mcp-broker/client.mjs";
+import { isFeatureEnabled, readFeatureConfig } from "../lib/features.ts";
 import { catalogKeyOf, launchOf } from "../lib/mcp-broker/backend.mjs";
 import { BROKER_VERSION } from "../lib/mcp-broker/version.mjs";
 
@@ -21,6 +26,24 @@ const [command = "status", ...names] = process.argv.slice(2);
 // agent-default (not a user rule): 2026-12-14. Servers that already hold one shared resource themselves (LinkedIn
 // keeps one browser for every client, with its own lock) are shared; everything else gets a copy per Pi process.
 const SHARED_BY_DEFAULT = new Set(["linkedin"]);
+
+const featuresFile = join(agentDir, "vibes.json");
+
+// Tested on 18 December 2026 (docs/mcp-broker.md): macOS credits Accessibility and Screen Recording to whatever
+// started the broker, not to the Pi that calls it. These servers need those grants.
+const PERMISSION_SERVERS = new Set(["ui-harness", "computer-use", "messages", "imessage", "vibes-computer-use"]);
+const SHELL_VARIABLE = /\$\{?[A-Za-z_][A-Za-z0-9_]*/;
+
+/** Why a server stays in mcp.json unless named, or undefined when the broker can run it. */
+function keptOut(name, config) {
+	const env = config.env && typeof config.env === "object" ? config.env : {};
+	if (PERMISSION_SERVERS.has(name) || "BH_COMPUTER_USE_COMMAND" in env)
+		return "it needs macOS permissions, which macOS would credit to the broker instead of your terminal";
+	const launch = [config.command, ...(config.args ?? []), config.cwd ?? "", ...Object.values(env)].map(String);
+	if (launch.some((part) => SHELL_VARIABLE.test(part)))
+		return "it reads shell variables, which the broker takes from the Pi that started it";
+	return undefined;
+}
 
 const read = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : fallback);
 const write = (file, value) => {
@@ -34,14 +57,36 @@ const backup = (file) => {
 	console.log(`Backed up ${file} to ${copy}`);
 };
 
-if (command === "on") {
+/** Turn the feature on: without it Pi would not load the broker, and moved servers would disappear. */
+function enableFeature() {
+	if (isFeatureEnabled("mcp-broker", readFeatureConfig(featuresFile))) return;
+	const config = read(featuresFile, {});
+	backup(featuresFile);
+	write(featuresFile, { ...config, features: { ...config.features, "mcp-broker": true } });
+	console.log(`Turned the mcp-broker feature on in ${featuresFile}`);
+}
+
+if (command === "on" || command === "sync") {
+	const quiet = command === "sync";
+	if (quiet && (names.length || !isFeatureEnabled("mcp-broker", readFeatureConfig(featuresFile)))) process.exit(0);
 	const mcp = read(mcpFile, { mcpServers: {} });
 	const brokered = read(serversFile(agentDir), { mcpServers: {} });
-	const local = Object.entries(mcp.mcpServers ?? {}).filter(([name, config]) => config.command && (!names.length || names.includes(name)));
+	const local = [];
+	for (const [name, config] of Object.entries(mcp.mcpServers ?? {})) {
+		if (!config.command || (names.length && !names.includes(name))) continue;
+		const why = keptOut(name, config);
+		if (why && !names.length) {
+			if (!quiet) console.log(`${name}: left in mcp.json, because ${why}. Name it to move it anyway.`);
+			continue;
+		}
+		if (why) console.log(`${name}: moving as asked, though ${why}.`);
+		local.push([name, config]);
+	}
 	if (!local.length) {
-		console.log("No local servers to move.");
+		if (!quiet) console.log("No local servers to move.");
 		process.exit(0);
 	}
+	if (!quiet) enableFeature();
 	backup(mcpFile);
 	for (const [name, config] of local) {
 		brokered.mcpServers[name] = { ...config, ...(SHARED_BY_DEFAULT.has(name) && !config.broker ? { broker: { mode: "shared" } } : {}) };
@@ -107,6 +152,6 @@ if (command === "on") {
 		console.log(`  ${b.name} (${where}): ${state}; ${b.calls} calls, ${b.starts} starts${b.lastError ? `; last error: ${b.lastError}` : ""}`);
 	}
 } else {
-	console.error("usage: vibes mcp-broker on [server...] | off [server...] | status | list");
+	console.error("usage: vibes mcp-broker on [server...] | sync | off [server...] | status | list");
 	process.exit(2);
 }

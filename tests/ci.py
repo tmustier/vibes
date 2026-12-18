@@ -40,6 +40,7 @@ SUITES = {
         "npx --no-install jiti tests/test_subagent_child_features.mjs",
         "node tests/test_mcp_broker.mjs",
         "node tests/test_mcp_broker_recovery.mjs",
+        "node tests/test_mcp_broker_cli.mjs",
         "node tests/test_cache_safe_prompts.mjs",
         "node tests/test_wut.mjs",
         "npx --no-install jiti tests/test_aside.mjs",

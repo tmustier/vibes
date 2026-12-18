@@ -31,6 +31,7 @@ class InventoryFixture:
             "elevenlabs": {"command": "uvx", "args": ["elevenlabs-mcp"], "env": {"ELEVENLABS_API_KEY": API_KEY}},
             "prod": {"command": "/Users/someone/bin/prod-mcp", "args": ["--profile", "${AWS_PROFILE}"], "enabled": False},
         }}))
+        (self.agent / "vibes.json").write_text(json.dumps({"features": {"mcp-broker": True, "goal": False, "odd": "x"}}))
         (self.agent / "mcp-broker").mkdir()
         (self.agent / "mcp-broker" / "servers.json").write_text(json.dumps({"mcpServers": {
             "linkedin": {"command": "/Users/someone/.local/bin/linkedin-scraper-mcp", "broker": {"mode": "shared"}}}}))
@@ -106,6 +107,7 @@ class InventoryTests(InventoryFixture, unittest.TestCase):
             "linkedin": {"transport": "stdio", "enabled": True, "program": "linkedin-scraper-mcp", "envKeys": 0, "shellEnvReferences": False, "brokered": True, "brokerMode": "shared"},
         })
         self.assertNotIn("someone", json.dumps(inventory["mcpLaunch"]), "no paths or arguments")
+        self.assertEqual(inventory["vibesFeatures"], {"goal": False, "mcp-broker": True})
 
     def test_work_shape_exclude_list_stays_local(self) -> None:
         (self.agent / "work-shape-exclude.json").write_text(json.dumps({

@@ -136,7 +136,7 @@ cp "$VIBES/scripts/inventory" "$VIBES/scripts/work-shape-telemetry"
 cp scripts/refresh "$VIBES/scripts/refresh"
 STATUS_FILE=$scratch/status NOTES_FILE=$scratch/notes LOG_FILE=$scratch/log
 VIBES_UPDATE_LOCKED=1 VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$scratch/previous VIBES_UPDATE_RESULTS=$'packages\tok\t'
-for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
+for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript sync_mcp_broker; do eval "$f() { :; }"; done
 # HOME is scratch here, so a job loaded into the real launchd session would point at a deleted folder.
 launchctl() { echo "$*" >>"$scratch/launchctl"; }
 cmd_update >/dev/null

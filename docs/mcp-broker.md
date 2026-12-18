@@ -1,4 +1,4 @@
-# MCP broker (trial)
+# MCP broker
 
 Pi starts every enabled MCP server in `mcp.json` when a session opens, one copy per Pi process, whether or not the
 session ever calls it. Background subagents are Pi processes too. On one Mac on 14 December 2026, ten Pi windows
@@ -23,12 +23,23 @@ Pi's maintainers declined lazy MCP connections in [earendil-works/pi#10253](http
 because a broken server is only noticed once work has started; `vibes mcp-broker status` and `/mcp` show a server
 that failed its last start, with its error.
 
+## Who has it
+
+- **New setups**: `/onboard` runs `vibes mcp-broker on` once the connectors work.
+- **Existing setups**: off unless the person turned it on. Each nightly update moves local servers added since to
+  the broker (`vibes mcp-broker sync`), only while the feature is on.
+
 ## Turn it on
 
-1. Add `"mcp-broker": true` to `features` in `~/.pi/agent/vibes.json`.
-2. `vibes mcp-broker on` moves the local servers from `~/.pi/agent/mcp.json` to `~/.pi/agent/mcp-broker/servers.json`,
-   after backing up `mcp.json`. Name servers to move only those: `vibes mcp-broker on linkedin colab-mcp`.
-3. Restart Pi or `/reload`.
+1. `vibes mcp-broker on` turns the `mcp-broker` feature on in `~/.pi/agent/vibes.json` and moves local servers from
+   `~/.pi/agent/mcp.json` to `~/.pi/agent/mcp-broker/servers.json`, backing up both files first. It leaves two kinds
+   of server in `mcp.json` and says why:
+   - servers that need macOS permissions: ui-harness, computer-use, messages, imessage, vibes-computer-use, and any
+     whose `env` sets `BH_COMPUTER_USE_COMMAND`;
+   - servers whose command, arguments, `cwd` or `env` name a shell variable (`$NAME` or `${NAME}`).
+
+   Name servers to move exactly those, kept-out ones included: `vibes mcp-broker on linkedin colab-mcp`.
+2. Restart Pi or `/reload`.
 
 `vibes mcp-broker off` moves them back. `vibes mcp-broker list` shows the brokered servers and their cached tools
 without starting anything; `pi mcp list` cannot show them, because shell commands do not load extensions.
@@ -64,9 +75,9 @@ In `servers.json`, each entry has the `mcp.json` shape plus an optional `broker`
   does for any server that restarts.
 - A new broker version starts beside the old one; the old one leaves when its Pi processes have.
 
-## Not yet
+## Limits
 
-- Keep macOS permission servers (ui-harness, Messages, computer-use) in `mcp.json`. Tested on 18 December 2026
+- Keep macOS permission servers in `mcp.json`; `vibes mcp-broker on` and `sync` do. Tested on 18 December 2026
   with ui-harness in its default mode, where its helper borrows the terminal's Accessibility and Screen Recording
   access, by calling it through a scratch broker from a terminal that has both:
   - Broker started from that terminal: works, as when called directly.
@@ -77,11 +88,11 @@ In `servers.json`, each entry has the `mcp.json` shape plus an optional `broker`
   - Broker started from that terminal with launchd's sparse environment: ui-harness refuses desktop actions ("needs
     the screen lease") even after taking the lease. Servers that read the environment break this way too.
 
-  `vibes mcp-broker on` with no names still moves these servers; skip them by naming the others.
+  The startup check (`vibes check`, also run by the nightly update) starts Pi without the user's terminal, so the
+  broker extension does nothing there, and a broker is always started by an interactive Pi.
 - Resources and prompts are not passed through, only tools. Pi's resource tools do not reach brokered servers.
 - Servers that ask for roots get none; Pi does not support elicitation or sampling, so nothing else changes.
-- Not a Vibes default: a trial on one Mac first. Each person's setup inventory has an `mcpLaunch` section (from
-  18 December 2026): for every Pi MCP server, remote or local, the program or package it runs, whether its settings
-  read shell environment variables, and whether the broker runs it. Use it to see whose servers a default would move.
-  A local server gets the environment of the Pi that started the broker, so one that reads a variable from the shell,
-  named in its settings or not, can see a stale or different value; `shellEnvReferences` only catches the named ones.
+- A local server gets the environment of the Pi that started the broker. One that reads a shell variable without
+  naming it in its settings (an SDK reading `AWS_PROFILE`, say) can see a stale or different value, and the check
+  above cannot see that.
+

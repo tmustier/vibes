@@ -87,6 +87,12 @@ package_step() {
 
 # shell/zshrc.vibes loads zsh-autosuggestions; slide deck/PDF visual rendering needs
 # imagemagick (magick) and poppler (pdftoppm). Leave previously installed formulae alone.
+# With the mcp-broker feature on, local MCP servers added since the last update move to the broker.
+# It does nothing while the feature is off (docs/mcp-broker.md).
+sync_mcp_broker() {
+	node "$VIBES/scripts/mcp-broker.mjs" sync
+}
+
 update_brew() {
 	command -v brew >/dev/null || return 0
 	brew update && brew upgrade --formula && brew install --formula --quiet zsh-autosuggestions imagemagick poppler
@@ -1184,6 +1190,7 @@ cmd_update() {
 	step hotfix-job install_hotfix_job
 	step refresh-job install_refresh_job
 	step workspace update_workspace
+	step mcp-broker sync_mcp_broker
 	INVENTORY=$(mktemp)
 	step startup cmd_check
 	! pi_1_migration_needed || step pi-1-migration run_pi_1_migration
@@ -1272,7 +1279,7 @@ main() {
 		cmd_check >&2 && "$VIBES/scripts/inventory" show "$INVENTORY"
 	) ;;
 	*)
-		echo "usage: vibes update | vibes refresh | vibes usage [collect|send] | vibes check [dir] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes mcp-broker on|off|status|list | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
+		echo "usage: vibes update | vibes refresh | vibes usage [collect|send] | vibes check [dir] | vibes inventory | vibes status | vibes install-jobs | vibes features [migrate [--apply] [--source <source>]] | vibes mcp-broker on|sync|off|status|list | vibes report <session.jsonl> <summary> | vibes hotfix <what it fixes> | vibes hotfix-check"
 		return 2
 		;;
 	esac

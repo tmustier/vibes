@@ -112,7 +112,7 @@ try {
 		VIBES=$2 STATUS_FILE=$3/status.json NOTES_FILE=$3/notes LOG_FILE=$3/log PI_1_MARKER=$3/pi-1-verified.json
 		printf '{"version":"1.0.0"}\n' >"$PI_1_MARKER"
 		VIBES_UPDATE_LOCKED=1 VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$4 VIBES_UPDATE_RESULTS=$'packages\\tok\\t'
-		for f in load_nvm ensure_claude_code ensure_amp sync_settings update_helpers install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript; do eval "$f() { :; }"; done
+		for f in load_nvm ensure_claude_code ensure_amp sync_settings update_helpers install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript sync_mcp_broker; do eval "$f() { :; }"; done
 		calls=$3/launchctl
 		launchctl() { echo "$*" >>"$calls"; }
 		mkdir -p "$VIBES/scripts"

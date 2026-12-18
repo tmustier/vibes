@@ -16,7 +16,7 @@ uvx patchright install chromium
 uvx linkedin-scraper-mcp --login
 ```
 
-Then run `pi mcp add linkedin -- uvx linkedin-scraper-mcp` (or add the same entry under `mcpServers` in `~/.pi/agent/mcp.json`, keeping other entries). Run `pi mcp list` and reload Pi to connect.
+Then run `pi mcp add linkedin -- uvx linkedin-scraper-mcp` (or add the same entry under `mcpServers` in `~/.pi/agent/mcp.json`, keeping other entries). Run `pi mcp list`, then `vibes mcp-broker sync`, which moves it to the MCP broker when that is on and otherwise does nothing, and reload Pi to connect.
 
 ## Use
 

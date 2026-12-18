@@ -1,7 +1,7 @@
-// MCP broker (trial, off by default): local MCP servers run once in a background broker instead of once per Pi
-// process. Each starts on its first call, so a session or subagent that never uses a server pays nothing for it.
-// Turn on with "mcp-broker": true in ~/.pi/agent/vibes.json, then `vibes mcp-broker on` moves local servers from
-// mcp.json to the broker. See docs/mcp-broker.md.
+// MCP broker (off by default; /onboard turns it on for new setups): local MCP servers run once in a background
+// broker instead of once per Pi process. Each starts on its first call, so a session or subagent that never uses a
+// server pays nothing for it. `vibes mcp-broker on` turns it on and moves local servers from mcp.json to the
+// broker; the nightly update moves ones added later. See docs/mcp-broker.md.
 import { randomUUID } from "node:crypto";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { feature } from "../lib/feature.ts";
@@ -12,6 +12,9 @@ import { brokeredServers, startRelay } from "../lib/mcp-broker/client.mjs";
 const clientId = randomUUID();
 
 export default feature(import.meta.url, async (pi) => {
+	// The startup check runs Pi in a hidden tmux session, often from the nightly launchd job, without the user's
+	// terminal environment or macOS grants. A broker it started would keep that environment for every later session.
+	if (process.env.VIBES_CHECK_READY) return;
 	const agentDir = getAgentDir();
 	const servers = brokeredServers(agentDir) as Record<string, { description?: string; exposure?: string; toolExposure?: Record<string, string>; timeout?: number; enabled?: boolean }>;
 	const names = Object.keys(servers).filter((name) => servers[name].enabled !== false);

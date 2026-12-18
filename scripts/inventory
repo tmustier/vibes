@@ -390,6 +390,9 @@ def main(argv: list[str]) -> int:
             **mcp_launch(read_json(agent / "mcp-broker" / "servers.json").get("mcpServers", {}), brokered=True),
         },
         "telemetry": settings.get("vibesTelemetry", True),
+        # Explicit choices in ~/.pi/agent/vibes.json; an omitted feature follows lib/features.ts.
+        "vibesFeatures": {name: value for name, value in sorted(read_json(agent / "vibes.json").get("features", {}).items())
+                          if isinstance(value, bool)},
         "customisedSettings": {
             key: {"theirs": settings.get(key), "team": value}
             for key, value in template.items()
