@@ -5,6 +5,7 @@
   "description": "A shared Pi setup and starter bundle",
   "type": "module",
   "piDependencyCutoff": "2026-12-18T01:04:20.864Z",
+  "claudeCodeMinimum": "2.1.352",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:anthropic-gzip": "node --test packages/pi-anthropic-gzip/index.test.ts && node tests/test_anthropic_gzip.mjs"
