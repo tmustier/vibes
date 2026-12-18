@@ -4,7 +4,9 @@
  *
  * 1. A message typed mid-run (steering or follow-up) starts a side request on the main model. It
  *    carries the conversation so far plus instructions to reply in a sentence or two, as the agent
- *    doing the work, and to say that anything asked for happens at the next step.
+ *    doing the work, and to say that anything asked for happens at the next step. It also carries the
+ *    earlier messages of the run that the agent has not received yet, with their replies, so a
+ *    follow-up is answered knowing them.
  * 2. The reply appears at once in a widget under the queued message (extension widgets are not folded by
  *    traceline). When the message is delivered, the reply moves into the transcript, outside the model's
  *    context, with `summary` set so traceline's folded line shows the reply itself.
@@ -59,8 +61,20 @@ export function noteFor(reply: string): string {
 	return `${NOTE_OPEN}
 The person sent the message above while you were working, and it was answered at once in your voice, without interrupting you. That reply said:
 "${reply}"
-Treat the reply as said, so do not repeat it. It was written when the message arrived, so what it says about progress was true then. Act on the message if it asks for something, and answer anything the reply did not cover. Come back to the reply only if it got something wrong or promised something you will not do.
+Treat the reply as said, so do not repeat it. Act on the message if it asks for something, and answer anything the reply did not cover. Come back to the reply only to correct it or to add what it could not know. The reply was written when the message arrived, so progress since then does not make it wrong.
 ${NOTE_CLOSE}`;
+}
+
+/**
+ * Messages typed earlier in this run that the working agent has not received yet, with the replies
+ * already given, so a follow-up is answered knowing them. Claude Code's desktop app sends earlier
+ * replies too (`history`), as conversation turns with a cache marker; as text inside the question
+ * they are read past the main request's marker and nothing is written to the cache.
+ */
+export function earlierExchanges(items: readonly { text: string; reply?: string }[]): string {
+	if (!items.length) return "";
+	const lines = items.map((item) => `<message>\n${item.text.trim()}\n</message>\n${item.reply ? `<your_reply>\n${item.reply}\n</your_reply>` : "<your_reply>(not answered)</your_reply>"}`);
+	return `<earlier_messages>\nWhile you work, the person also sent these, before the message below. Your working self has not received them yet; it will, with the replies already given.\n${lines.join("\n")}\n</earlier_messages>\n\n`;
 }
 
 export const stripNotes = (markdown: string) => markdown.replace(NOTE_PATTERN, "");
@@ -221,6 +235,8 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 		let ui: ExtensionContext["ui"] | undefined;
 		// Replies whose messages were delivered, kept for the transcript once Pi has shown the message.
 		let toRecord: Pending[] = [];
+		// Delivered messages the working agent has not yet seen in a request.
+		let deliveredUnseen: Pending[] = [];
 
 		/** Show each reply under its waiting message until the agent receives it. */
 		const showWaiting = () => {
@@ -249,7 +265,7 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 		const cancelAll = (why: string) => { for (const entry of [...pending]) cancel(entry, why); };
 
 		pi.on("session_start", (_event, ctx) => {
-			epoch++; cancelAll("session changed"); toRecord = []; requestMessages = []; since = []; mainPayload = undefined;
+			epoch++; cancelAll("session changed"); toRecord = []; deliveredUnseen = []; requestMessages = []; since = []; mainPayload = undefined;
 			ui = ctx.hasUI ? ctx.ui : undefined;
 			showWaiting();
 		});
@@ -269,7 +285,7 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 		pi.on("message_start", (event) => { if (event.message.role !== "user") record(); });
 
 		// What the working agent last saw, kept current as its replies and tool results arrive.
-		pi.on("context_with_system", (event) => { requestMessages = convertToLlm(event.messages); since = []; });
+		pi.on("context_with_system", (event) => { requestMessages = convertToLlm(event.messages); since = []; deliveredUnseen = []; });
 		pi.on("before_provider_request", (event) => {
 			if (isObject(event.payload) && ownPayloads.has(event.payload)) return;
 			mainPayload = asPayload(event.payload);
@@ -285,10 +301,11 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 			const text = textOf(message.content).trim();
 			const entry = pending.find((p) => p.text.trim() === text);
 			if (!entry) return;
-			if (!entry.reply) { cancel(entry, "delivered before the reply was ready"); showWaiting(); return; }
+			if (!entry.reply) { cancel(entry, "delivered before the reply was ready"); deliveredUnseen.push(entry); showWaiting(); return; }
 			pending.splice(pending.indexOf(entry), 1);
 			entry.controller.abort();
 			toRecord.push(entry);
+			deliveredUnseen.push(entry);
 			showWaiting();
 			observe?.({ type: "delivered", text: entry.text, withReply: true });
 			const note = { type: "text" as const, text: noteFor(entry.reply) };
@@ -310,6 +327,8 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 		async function answer(ctx: ExtensionContext, text: string, lane: Lane) {
 			const model = ctx.model!;
 			const entry: Pending = { text, lane, controller: new AbortController() };
+			// In the order sent: delivered ones first, then those still waiting.
+			const earlier = [...deliveredUnseen, ...pending].map((p) => ({ text: p.text, reply: p.reply }));
 			pending.push(entry);
 			const started = epoch;
 			observe?.({ type: "started", text, lane });
@@ -319,7 +338,7 @@ export function createAside(observe?: (event: AsideEvent) => void) {
 				const context: Context = {
 					messages: [
 						...requestMessages,
-						{ role: "user", content: [{ type: "text", text: progressSince(since) + asidePrompt(text, lane) }], timestamp: Date.now() },
+						{ role: "user", content: [{ type: "text", text: progressSince(since) + earlierExchanges(earlier) + asidePrompt(text, lane) }], timestamp: Date.now() },
 					],
 				};
 				const thinking = pi.getThinkingLevel();

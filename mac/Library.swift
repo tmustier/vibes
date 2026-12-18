@@ -29,9 +29,9 @@ struct LibraryItem: Decodable, Identifiable, Equatable {
 
     var status: String {
         switch loaded {
-        case true: "Loaded"
-        case false: "Not loaded"
-        case nil: "Not checked"
+        case .some(true): "Loaded"
+        case .some(false): "Not loaded"
+        case .none: "Not checked"
         }
     }
     var usage: String {

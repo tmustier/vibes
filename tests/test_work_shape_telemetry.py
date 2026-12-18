@@ -107,7 +107,7 @@ import json, os, sys
 from pathlib import Path
 store = Path(__file__).with_name("db.json")
 db = json.loads(store.read_text()) if store.exists() else {}
-logged_in = os.path.exists(Path(__file__).with_name("logged-in"))
+logged_in = os.path.exists(Path(__file__).with_name("logged-in")) and os.environ.get("CLAUDE_CODE_ARTIFACT") == "1"
 for line in sys.stdin:
     m = json.loads(line)
     if "id" not in m:
@@ -117,19 +117,24 @@ for line in sys.stdin:
         result = {"tools": [{"name": "Read"}] + ([{"name": "ArtifactData"}] if logged_in else [])}
     elif m["method"] == "tools/call":
         a = m["params"]["arguments"]
-        path = a["collection"] + "/" + a["doc_id"]
-        if a["action"] == "read_db":
+        if a["action"] == "list":
+            result = {"content": [{"type": "text", "text": json.dumps({"db_read": {"op": "list", "collection": a["collection"], "me_id": "u_testuser00000000000001", "docs": []}})}]}
+        elif a["action"] == "get":
+            path = a["collection"] + "/" + a["doc_id"]
             doc = db.get(path)
             result = {"content": [{"type": "text", "text": json.dumps({"document": doc} if doc else {"error": "not_found"})}],
                       "isError": doc is None}
-        else:
+        elif a["action"] == "set":
+            path = a["collection"] + "/" + a["doc_id"]
             current = db.get(path)
-            if current and a.get("if_version") != current["version"]:
+            if current and (not isinstance(a.get("if_version"), int) or a.get("if_version") != current["version"]):
                 result = {"content": [{"type": "text", "text": "version_mismatch"}], "isError": True}
             else:
                 db[path] = {"version": (current["version"] + 1) if current else 1, "data": a["data"]}
                 store.write_text(json.dumps(db))
                 result = {"content": [{"type": "text", "text": "ok"}]}
+        else:
+            result = {"content": [{"type": "text", "text": "unknown action"}], "isError": True}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
 """
 
@@ -651,12 +656,13 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         self.assertLess(max(len(json.dumps(b)) for _, b in uploads), 1024 * 1024)
 
     def test_artifact_database_gets_one_document_per_month_as_the_person(self):
+        import base64, gzip
         from work_shape import artifact
         documents, _ = self.history.collect()
         claude_bin = self.history.bin / "claude"
         claude_bin.write_text(FAKE_CLAUDE)
         claude_bin.chmod(0o755)
-        target = {"url": "https://claude.ai/artifact/example", "collection": "data/users/me"}
+        target = {"url": "https://claude.ai/artifact/example", "collection": "shapes"}
         sent = {}
         run = lambda docs: artifact.write(target, docs, "someone", lambda k, m: sent.get((k, m)),
                                           lambda k, m, f: sent.__setitem__((k, m), f), str(claude_bin))
@@ -665,25 +671,35 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         self.assertEqual(run(documents), ("written", []))
         self.assertEqual(run(documents), ("upToDate", []))
         db = json.loads((self.history.bin / "db.json").read_text())
+        uid = "u_testuser00000000000001"
         installation = documents["2026-11"]["installationId"]
-        stored = db[f"data/users/me/shape-2026-11-{installation}"]
-        self.assertEqual(json.loads(stored["data"]["body"]), documents["2026-11"])
+        stored = db[f"shapes/{uid}/months/shape-2026-11-{installation}"]
+        self.assertEqual(stored["data"]["bodyEncoding"], "gzip+base64")
+        unpacked = json.loads(gzip.decompress(base64.b64decode(stored["data"]["body"])).decode())
+        self.assertEqual(unpacked, documents["2026-11"])
         self.assertEqual(stored["data"]["login"], "someone")
+        self.assertEqual(db[f"shapes/{uid}"]["data"]["login"], "someone")
+        self.assertIn("2026-11", db[f"shapes/{uid}"]["data"]["months"])
         # A changed month overwrites its document, pinned to the version it read.
         changed = {**documents, "2026-11": {**documents["2026-11"], "compilerVersion": "next"}}
         self.assertEqual(run(changed), ("written", []))
-        stored = json.loads((self.history.bin / "db.json").read_text())[f"data/users/me/shape-2026-11-{installation}"]
+        db = json.loads((self.history.bin / "db.json").read_text())
+        stored = db[f"shapes/{uid}/months/shape-2026-11-{installation}"]
         self.assertEqual((stored["version"], stored["data"]["compilerVersion"]), (2, "next"))
+        self.assertEqual(db[f"shapes/{uid}"]["version"], 2)
         self.assertNotIn(CANARY, (self.history.bin / "db.json").read_text())
 
-    def test_artifact_setting_is_off_until_set_and_validated(self):
+    def test_artifact_setting_is_validated_and_supports_opt_out(self):
         from work_shape import artifact
+        default_cfg = artifact.config(ROOT, self.history.agent)
+        self.assertIsNone(default_cfg)
+        (self.history.agent / "settings.json").write_text(json.dumps({"workShapeArtifact": None}))
         self.assertIsNone(artifact.config(ROOT, self.history.agent))
         (self.history.agent / "settings.json").write_text(json.dumps({"workShapeArtifact": {"url": "http://evil.invalid"}}))
         with self.assertRaises(ValueError):
             artifact.config(ROOT, self.history.agent)
         (self.history.agent / "settings.json").write_text(json.dumps({"workShapeArtifact": {"url": "https://claude.ai/artifact/x"}}))
-        self.assertEqual(artifact.config(ROOT, self.history.agent)["collection"], "data/users/me")
+        self.assertEqual(artifact.config(ROOT, self.history.agent)["collection"], "shapes")
 
     def test_opt_out_reads_nothing(self):
         (self.history.agent / "settings.json").write_text(json.dumps({"vibesTelemetry": False}))

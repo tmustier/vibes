@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { alignWithMain, asidePrompt, createAside, ENTRY_TYPE, NOTE_OPEN, noteFor, progressSince, stripNotes } from "../lib/aside.ts";
+import { alignWithMain, asidePrompt, createAside, earlierExchanges, ENTRY_TYPE, NOTE_OPEN, noteFor, progressSince, stripNotes } from "../lib/aside.ts";
 
 const mark = { type: "ephemeral" };
 const markers = (messages) => messages.flatMap((m, i) => (Array.isArray(m.content) ? m.content : []).flatMap((b, j) => (b.cache_control ? [[i, j]] : [])));
@@ -223,6 +223,40 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 
 // Pi's input event stops at the first extension that handles a message, and queue-steer handles
 // every message typed mid-run, so the aside wrapper must load first.
+{
+	// A follow-up sees the earlier messages the working agent has not received yet, with their replies.
+	const h = harness();
+	const question = (call) => call.context.messages.at(-1).content[0].text;
+	await h.emit("context_with_system", { messages: [{ role: "system", content: "S", timestamp: 0 }, user("build it")] });
+	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "also write colour.txt" });
+	await tick(); await tick();
+	assert.ok(!question(h.calls[0]).includes("<earlier_messages>"), "nothing earlier for the first message");
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "will that be the only other file?" });
+	await tick(); await tick();
+	assert.ok(question(h.calls[1]).includes("<message>\nalso write colour.txt\n</message>\n<your_reply>\nOn it.\n</your_reply>"));
+	assert.ok(question(h.calls[1]).indexOf("<earlier_messages>") < question(h.calls[1]).indexOf("<aside_instructions>"));
+	// Delivered but not yet in a request: still earlier. Once the agent's next request includes it: not.
+	await h.emit("message_end", { message: user("also write colour.txt") });
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "third" });
+	await tick(); await tick();
+	assert.ok(question(h.calls[2]).includes("also write colour.txt"));
+	assert.ok(question(h.calls[2]).includes("will that be the only other file?"));
+	await h.emit("context_with_system", { messages: [{ role: "system", content: "S", timestamp: 0 }, user("build it"), user("also write colour.txt")] });
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "fourth" });
+	await tick(); await tick();
+	assert.ok(!question(h.calls[3]).includes("<message>\nalso write colour.txt"));
+	assert.ok(question(h.calls[3]).includes("<message>\nthird\n</message>"));
+	// Delivered before its reply was ready: still earlier, without a reply.
+	const slow = harness({ delay: 1 });
+	await slow.emit("input", { source: "interactive", streamingBehavior: "steer", text: "use port 8080" });
+	await slow.emit("message_end", { message: user("use port 8080") });
+	await slow.emit("input", { source: "interactive", streamingBehavior: "steer", text: "which port?" });
+	assert.ok(question(slow.calls[1]).includes("<message>\nuse port 8080\n</message>\n<your_reply>(not answered)</your_reply>"));
+	slow.release();
+	assert.equal(earlierExchanges([]), "");
+	assert.ok(earlierExchanges([{ text: "x" }]).includes("<your_reply>(not answered)</your_reply>"));
+}
+
 const wrappers = readdirSync(fileURLToPath(new URL("../extensions", import.meta.url))).filter((f) => f.endsWith(".ts")).sort();
 assert.ok(wrappers.indexOf("aside.ts") < wrappers.indexOf("queue-steer.ts"), "aside loads before queue-steer");
 

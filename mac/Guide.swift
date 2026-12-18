@@ -121,9 +121,9 @@ struct Accounts: View {
                     Item("person.crop.circle", "ChatGPT", "Use your work subscription in Pi.")
                     Group {
                         switch chatGPTReady {
-                        case true: Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Color.ready)
-                        case false: Button("Sign in") { setup.open("Login") }.buttonStyle(KeyButton())
-                        case nil: ProgressView().controlSize(.small)
+                        case .some(true): Label("Connected", systemImage: "checkmark.circle").foregroundStyle(Color.ready)
+                        case .some(false): Button("Sign in") { setup.open("Login") }.buttonStyle(KeyButton())
+                        case .none: ProgressView().controlSize(.small)
                         }
                     }.padding(.trailing)
                 }

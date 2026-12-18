@@ -574,19 +574,22 @@ more agents, and 95.10 h and 48.64% with automations.
 
 ### Artifact database
 
-The page cannot read GitHub, so `send` can also write each month into the artifact's shared
-database as the person, through Claude Code's `ArtifactData` tool (`claude mcp serve`, using
-their claude.ai login). It is off until `workShapeArtifact` is set: personal
-`settings.json` first, then `settings.template.json` (currently `null`).
+The page cannot read GitHub, so `send` also writes each month into the artifact's shared
+database as the person, through Claude Code's `ArtifactData` tool (`claude mcp serve` with
+`CLAUDE_CODE_ARTIFACT=1`, using their claude.ai login). Controlled by `workShapeArtifact`:
+personal `settings.json` first, then `settings.template.json` (`null` in this distribution, so
+nothing is written until a personal setting names a page).
 
 ```json
-"workShapeArtifact": {"url": "https://claude.ai/artifact/<id>", "collection": "data/users/me"}
+"workShapeArtifact": {"url": "https://claude.ai/artifact/<artifact id>", "collection": "shapes"}
 ```
 
-Each installation and month is one document, `<collection>/shape-<YYYY-MM>-<installation-id>`:
-`{schema, month, installationId, login, compilerVersion, body}`, where `body` is the month's
-upload document as a JSON string. A month is about 30 day records and is refused above
-900 KiB, under the 1 MiB document cap. A changed month is rewritten pinned to the version it
-read. Without Claude Code or a claude.ai login the write is skipped and recorded
-(`artifactStatus: noClaudeLogin`), not retried as a failure. The page combines a person's
-installations the way `work-shape-report` does.
+With a `{self}` prefix collection like `shapes`, `send` resolves the caller's claude.ai user ID
+via `data/users/me`, writes each installation and month to
+`shapes/<uid>/months/shape-<YYYY-MM>-<installation-id>` (`{schema, month, installationId, login,
+compilerVersion, bodyEncoding: "gzip+base64", body}` — compressed so large months stay well
+under the 256 KiB per-document cap, refused above 220 KiB), and updates the index document at
+`shapes/<uid>` (`{schema, login, months, updatedAt}`) so the page discovers every contributor.
+Changed documents are rewritten pinned to the version they read. Without Claude Code or a
+claude.ai login the write is skipped and recorded (`artifactStatus: noClaudeLogin`), not retried
+as a failure. The page combines a person's installations the way `work-shape-report` does.
