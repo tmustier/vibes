@@ -2,7 +2,8 @@
 """Daily work-shape aggregates from local agent logs. No transcript text leaves this process.
 
   collect                       update local state; print per-month documents as JSON
-  send                          collect, then upload changed months to the telemetry destination
+  send [--artifact-only]        collect, then upload changed months (with --artifact-only, skip
+                                GitHub/HTTP telemetryDestination and write only to the artifact DB)
   figures --from D --to D       print headline figures for a period from local state
   replay --from D --to D        also read the period in one pass, as the study compiler did
   --select FILE                 figures and replay only: read just the logs a local selection
@@ -157,11 +158,15 @@ def main(argv=None):
     parser.add_argument("--to", dest="end", type=dt.date.fromisoformat)
     parser.add_argument("--select", metavar="FILE", help="figures and replay: read only the logs this local "
                         "selection file chooses (see Selection); never changes what send uploads")
+    parser.add_argument("--artifact-only", action="store_true",
+                        help="send: upload only to the configured Claude artifact database (skip the telemetry repository / gh)")
     args = parser.parse_args(argv)
     if args.command in ("figures", "replay") and not (args.start and args.end and args.start <= args.end):
         parser.error("figures and replay need --from and --to (inclusive UTC dates)")
     if args.select and args.command not in ("figures", "replay"):
         parser.error("--select works only with figures and replay")
+    if args.artifact_only and args.command != "send":
+        parser.error("--artifact-only works only with send")
     try:
         selection = Selection(args.select) if args.select else None
     except (OSError, ValueError) as error:
@@ -202,21 +207,26 @@ def main(argv=None):
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
         failed = False
-        try:
-            uploader = destination(ROOT, agent)
-        except ValueError as error:
-            print(f"Not sent: {error}.")
-            uploader, failed = None, True
-        if uploader is None and not failed:
-            print("Not sent: no telemetry destination configured (local-only).")
-        elif uploader is not None:
-            failed = collector.send(uploader, documents)
-            print(f"Work shape: {len(documents)} months, {timings}. " + ("Upload failed; retrying later." if failed else "Up to date."))
+        uploader = None
+        if not args.artifact_only:
+            try:
+                uploader = destination(ROOT, agent)
+            except ValueError as error:
+                print(f"Not sent: {error}.")
+                uploader, failed = None, True
+            if uploader is None and not failed:
+                print("Not sent: no telemetry destination configured (local-only).")
+            elif uploader is not None:
+                failed = collector.send(uploader, documents)
+                print(f"Work shape: {len(documents)} months, {timings}. " + ("Upload failed; retrying later." if failed else "Up to date."))
         # The artifact's database is a second destination for the same documents.
         try:
             target = artifact.config(ROOT, agent)
         except ValueError as error:
             print(f"Artifact database not written: {error}.")
+            return 1
+        if target is None and args.artifact_only:
+            print("Artifact database not written: workShapeArtifact is disabled.")
             return 1
         if target is not None:
             status, missed = artifact.write(target, documents, uploader.identity if uploader else None,
@@ -226,7 +236,7 @@ def main(argv=None):
             print({"written": f"Artifact database: {len(missed)} months failed; retrying later." if missed else
                    "Artifact database: up to date.", "upToDate": "Artifact database: up to date.",
                    "noClaudeLogin": "Artifact database: skipped, no Claude Code claude.ai login."}[status])
-            failed |= bool(missed)
+            failed |= bool(missed) or (args.artifact_only and status == "noClaudeLogin")
         return int(failed)
     finally:
         collector.close()

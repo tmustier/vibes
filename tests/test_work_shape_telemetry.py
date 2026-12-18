@@ -724,6 +724,28 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         self.assertFalse((self.history.agent / "usage-telemetry").exists())
         self.assertFalse((self.history.bin / "calls.log").exists())
 
+    @unittest.skip("the public copy has no default artifact database")
+    def test_send_artifact_only_works_without_gh_or_vibes_settings(self):
+        claude_bin = self.history.bin / "claude"
+        claude_bin.write_text(FAKE_CLAUDE)
+        claude_bin.chmod(0o755)
+        env = {**os.environ, "HOME": str(self.history.home), "PI_CODING_AGENT_DIR": str(self.history.agent),
+               "PATH": f"{self.history.bin}:/usr/bin:/bin"}
+        # Fails clearly when Claude Code is not signed in.
+        no_login = subprocess.run([sys.executable, str(ROOT / "scripts/work-shape-telemetry"), "send", "--artifact-only"],
+                                  env=env, capture_output=True, text=True)
+        self.assertEqual(no_login.returncode, 1, no_login.stdout + no_login.stderr)
+        self.assertIn("no Claude Code claude.ai login", no_login.stdout)
+        # Succeeds with no settings.json and no gh binary once Claude Code is signed in.
+        (self.history.bin / "logged-in").touch()
+        ok = subprocess.run([sys.executable, str(ROOT / "scripts/work-shape-telemetry"), "send", "--artifact-only"],
+                            env=env, capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertIn("Artifact database: up to date.", ok.stdout)
+        self.assertNotIn("Not sent", ok.stdout)
+        db = json.loads((self.history.bin / "db.json").read_text())
+        self.assertIn("shapes/u_testuser00000000000001", db)
+
 
 class ReportTest(unittest.TestCase):
     def setUp(self):

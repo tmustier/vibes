@@ -104,7 +104,7 @@ try {
 		assert.notEqual(invalid.status, 0);
 		assert.match(invalid.stderr, message);
 	}
-	// The updater installs the CLI only for enabled users without an existing command.
+	// The updater installs the CLI for enabled users and keeps an existing one at the latest version.
 	const bin = path.join(scratch, "bin");
 	fs.mkdirSync(bin);
 	const installed = path.join(scratch, "installed");
@@ -116,7 +116,7 @@ try {
 	const setup = () => spawnSync(process.execPath, [path.join(root, "scripts/ensure-claude-code.mjs")], {
 		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, PI_CLAUDE_CODE_COMMAND: "", INSTALL_PROOF: installed }, encoding: "utf8",
 	});
-	const allowed = "install -g --ignore-scripts=false --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code";
+	const allowed = "install -g --ignore-scripts=false --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest";
 	fs.writeFileSync(configPath, JSON.stringify({ features: { "claude-code": false } }));
 	assert.equal(setup().status, 0);
 	assert.equal(fs.existsSync(installed), false, "disabled users do not install Claude Code");
@@ -124,8 +124,10 @@ try {
 	assert.equal(setup().status, 0);
 	assert.equal(fs.readFileSync(installed, "utf8").trim(), allowed, "the install allows Claude Code's own postinstall (#1918)");
 	fs.rmSync(installed);
-	assert.equal(setup().status, 0);
-	assert.equal(fs.existsSync(installed), false, "existing working Claude Code installations stay untouched");
+	const npmUpdate = setup();
+	assert.equal(npmUpdate.status, 0, npmUpdate.stderr);
+	assert.equal(fs.readFileSync(installed, "utf8").trim(), allowed, "a working npm install is updated with npm");
+	fs.rmSync(installed);
 	// npm installed it but blocked the postinstall, so `claude` is on PATH and fails: reinstall it.
 	fs.writeFileSync(npmClaude, "#!/bin/bash\nexit 1\n", { mode: 0o755 });
 	const repaired = setup();
@@ -139,6 +141,44 @@ try {
 	assert.equal(foreign.status, 1);
 	assert.match(foreign.stderr, /not installed by npm/);
 	assert.equal(fs.existsSync(installed), false, "a broken install from elsewhere is left alone");
+	fs.rmSync(path.join(bin, "claude"));
+	// A working Claude Code from Anthropic's installer updates itself, with the updater Pi's requests turn off allowed.
+	const updated = path.join(scratch, "claude-updated");
+	const native = path.join(scratch, "native", "versions", "2.1.0");
+	fs.mkdirSync(path.dirname(native), { recursive: true });
+	fs.writeFileSync(native, `#!/bin/bash\n[ "$1" = update ] && printf "%s|%s\\n" "$*" "\${DISABLE_AUTOUPDATER-unset}" > "${updated}"\n[ "$1" = update ] && exit "\${UPDATE_STATUS:-0}"\nexit 0\n`, { mode: 0o755 });
+	fs.symlinkSync(native, path.join(bin, "claude"));
+	const nativeUpdate = spawnSync(process.execPath, [path.join(root, "scripts/ensure-claude-code.mjs")], {
+		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, PI_CLAUDE_CODE_COMMAND: "", INSTALL_PROOF: installed, DISABLE_AUTOUPDATER: "1" }, encoding: "utf8",
+	});
+	assert.equal(nativeUpdate.status, 0, nativeUpdate.stderr);
+	assert.equal(fs.readFileSync(updated, "utf8").trim(), "update|unset", "a native install runs `claude update` without DISABLE_AUTOUPDATER");
+	assert.equal(fs.existsSync(installed), false, "a native install is not replaced with npm's");
+	const nativeFailure = spawnSync(process.execPath, [path.join(root, "scripts/ensure-claude-code.mjs")], {
+		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, PI_CLAUDE_CODE_COMMAND: "", UPDATE_STATUS: "3" }, encoding: "utf8",
+	});
+	assert.equal(nativeFailure.status, 3, "a failed update reaches the update result");
+	assert.match(nativeFailure.stderr, /Updating Claude Code .* failed/);
+	fs.rmSync(updated);
+	// A Claude Code the user named in PI_CLAUDE_CODE_COMMAND is theirs to update.
+	const chosen = spawnSync(process.execPath, [path.join(root, "scripts/ensure-claude-code.mjs")], {
+		env: { ...env, PATH: `${bin}:/usr/bin:/bin`, PI_CLAUDE_CODE_COMMAND: path.join(bin, "claude") }, encoding: "utf8",
+	});
+	assert.equal(chosen.status, 0, chosen.stderr);
+	assert.equal(fs.existsSync(updated), false, "PI_CLAUDE_CODE_COMMAND is left alone");
+	fs.rmSync(path.join(bin, "claude"));
+	// A Homebrew cask is upgraded with Homebrew.
+	const brewed = path.join(scratch, "brewed");
+	const caskClaude = path.join(scratch, "Caskroom", "claude-code", "2.1.0", "claude");
+	fs.mkdirSync(path.dirname(caskClaude), { recursive: true });
+	fs.writeFileSync(caskClaude, "#!/bin/bash\nexit 0\n", { mode: 0o755 });
+	fs.symlinkSync(caskClaude, path.join(bin, "claude"));
+	fs.writeFileSync(path.join(bin, "brew"), `#!/bin/bash\nprintf "%s\\n" "$*" > "${brewed}"\n`, { mode: 0o755 });
+	const caskUpdate = setup();
+	assert.equal(caskUpdate.status, 0, caskUpdate.stderr);
+	assert.equal(fs.readFileSync(brewed, "utf8").trim(), "upgrade --cask claude-code", "a Homebrew cask is upgraded with Homebrew");
+	assert.equal(fs.existsSync(installed), false, "a Homebrew install is not replaced with npm's");
+	fs.rmSync(path.join(bin, "brew"));
 	fs.rmSync(path.join(bin, "claude"));
 	fs.writeFileSync(path.join(bin, "npm"), "#!/bin/bash\nexit 7\n", { mode: 0o755 });
 	assert.equal(setup().status, 7, "installation failures reach the update result");

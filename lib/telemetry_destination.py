@@ -142,7 +142,10 @@ def destination(root: Path, agent: Path) -> GitHub | Http | None:
             raise ValueError("telemetryDestination.repository must be owner/repository")
         field: Literal["githubLogin", "sender"] = "sender" if identity else "githubLogin"
         if identity is None:
-            login = gh("api", "user", "--jq", ".login")
+            try:
+                login = gh("api", "user", "--jq", ".login")
+            except FileNotFoundError as error:
+                raise ValueError("GitHub CLI (`gh`) is not installed") from error
             if login.returncode:
                 error = login.stderr.strip()
                 reason = ("GitHub CLI authentication required; run `gh auth login`" if login.returncode == 4 else

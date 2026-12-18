@@ -54,3 +54,5 @@ Amp can silently ignore a misspelt feature. Check the model the orb actually ran
 
 - A new orb knows nothing of this conversation. Give it the goal, the decided design, files others are editing, acceptance criteria and a deadline in absolute local time.
 - Orbs act with the user's GitHub identity. Let them rebase and merge their own PRs unless someone else gates merges.
+- Amp warns orbs when a message is relayed by another agent, so orbs sometimes refuse actions (like pushing, merging or editing external records) unless the initial brief makes clear what the user has already approved.
+- Many orbs pushing directly to `main` at the same time can race each other on Git's non-fast-forward check (and any shared index or validation step), causing rebase/push loops; separate branches with a single merge avoid that contention.
