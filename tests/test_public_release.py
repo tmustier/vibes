@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The public tree: nothing names the company it is exported from, and fleet uploads are off."""
+"""The public tree: nothing names the company it used to be exported from, and fleet uploads are off."""
 import json
 import os
 from pathlib import Path
