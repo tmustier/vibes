@@ -46,7 +46,7 @@ export default feature(import.meta.url, async (pi) => {
 				spawn("/usr/bin/open", ["-R", app], { stdio: "ignore", detached: true }).unref();
 				spawn("/usr/bin/open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"], { stdio: "ignore", detached: true }).unref();
 				ctx.ui.notify(
-					`Revealed ${app} and opened System Settings → Accessibility.\n1. Turn on Accessibility and Screen & System Audio Recording for the terminal app you run Pi in; UI Harness then uses its access. For Pi without a terminal (scheduled or remote runs), add UI Harness Mac Tools.app to both lists too.\n2. In Chrome, tick "Allow remote debugging" at chrome://inspect/#remote-debugging.\nThen /reload.`,
+					`Revealed ${app} and opened System Settings → Accessibility.\n1. Turn on Accessibility for the terminal app you run Pi in; UI Harness then uses its access, and Pi can turn on Screen & System Audio Recording for it. For Pi without a terminal (scheduled or remote runs), add UI Harness Mac Tools.app to both lists too.\n2. In Chrome, tick "Allow remote debugging" at chrome://inspect/#remote-debugging.\nThen /reload.`,
 					"info",
 				);
 				return;

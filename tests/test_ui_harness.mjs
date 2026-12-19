@@ -84,7 +84,7 @@ try {
 	if (app) assert.deepEqual(server.env, { BH_COMPUTER_USE_COMMAND: app });
 	assert.equal(built.commands.has("ui-harness-setup"), true);
 
-	// A helper that reports both permissions as a child of this process runs as Pi's child, using the terminal's grants.
+	// A helper that has Accessibility as a child of this process runs as Pi's child, using the terminal's grants.
 	const fakeHelper = join(scratch, "fake-helper.mjs");
 	const answer = (granted) => `#!${process.execPath}
 import { createInterface } from "node:readline";
@@ -93,14 +93,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	const { id, method, params } = JSON.parse(line);
 	if (id === undefined) return;
 	if (method === "initialize") return send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } } });
-	if (method === "tools/call") return send({ id, result: { content: [], structuredContent: { accessibility: true, screen_recording: ${granted} } } });
+	if (method === "tools/call") return send({ id, result: { content: [], structuredContent: { accessibility: ${granted}, screen_recording: false } } });
 	send({ id, result: {} });
 });
 `;
 	writeFileSync(fakeHelper, answer(true), { mode: 0o755 });
 	assert.equal(await inheritedPermissions(fakeHelper), true);
 	writeFileSync(fakeHelper, answer(false), { mode: 0o755 });
-	assert.equal(await inheritedPermissions(fakeHelper), false, "both permissions are needed");
+	assert.equal(await inheritedPermissions(fakeHelper), false, "Accessibility is needed");
 	assert.equal(await inheritedPermissions(join(scratch, "missing")), false);
 	assert.deepEqual(uiHarnessMcpConfig("darwin", true).env, { BH_COMPUTER_USE_COMMAND: helperExecutablePath() });
 	assert.deepEqual(uiHarnessMcpConfig("darwin", false).env, { BH_COMPUTER_USE_COMMAND: helperAppPath() });
