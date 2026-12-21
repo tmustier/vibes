@@ -282,7 +282,10 @@ check "helpers: a symlinked helper is left alone" '[ -L "$helpers/home/.local/bi
 
 # Terminal browser: install/update the Homebrew cask without taking over an existing installation.
 tb=$scratch/terminal-browser
-mkdir -p "$tb/bin"
+mkdir -p "$tb/bin" "$tb/vibes/skills/macos-apps" "$tb/Caskroom/terminal-browser/1.0/Terminal Browser.app"
+# Records the apps the update trusts (skills/macos-apps/trust clears their download flag).
+printf '#!/bin/bash\necho "$1" >>"%s/trusted"\n' "$tb" >"$tb/vibes/skills/macos-apps/trust"
+chmod +x "$tb/vibes/skills/macos-apps/trust"
 tb_update() {
 	(
 		uname() { echo "${TB_OS:-Darwin}"; }
@@ -290,6 +293,7 @@ tb_update() {
 			echo "$*" >>"$tb/brew-calls"
 			case "$1" in
 			list) [ -n "${TB_MANAGED:-}" ] ;;
+			--caskroom) echo "$tb/Caskroom" ;;
 			install|upgrade)
 				[ -z "${TB_BREW_FAIL:-}" ] || return 7
 				printf '#!/bin/bash\necho "$*" >>"%s/cli-calls"\nexit "${TB_CLI_FAIL:-0}"\n' "$tb" >"$tb/bin/terminal-browser"
@@ -298,17 +302,21 @@ tb_update() {
 			esac
 		}
 		export PATH="$tb/bin:/usr/bin:/bin"
-		update_terminal_browser
+		VIBES=$tb/vibes update_terminal_browser
 	) >"$tb/output" 2>&1
 }
 tb_update
 check "terminal-browser missing: installs cask and initialises upstream skill via CLI startup" '[ $? -eq 0 ] && grep -qx "install --cask terminal-browser" "$tb/brew-calls" && grep -qx -- --version "$tb/cli-calls"'
 : >"$tb/brew-calls"
+: >"$tb/trusted"
 TB_MANAGED=1 tb_update
 check "terminal-browser managed: upgrades only that cask" '[ $? -eq 0 ] && grep -qx "upgrade --cask terminal-browser" "$tb/brew-calls"'
+check "terminal-browser managed: trusts the cask's app" '[ "$(cat "$tb/trusted")" = "$tb/Caskroom/terminal-browser/1.0/Terminal Browser.app" ]'
 : >"$tb/brew-calls"
+: >"$tb/trusted"
 tb_update
 check "terminal-browser existing curl install or fork: no install or upgrade" '[ $? -eq 0 ] && [ "$(cat "$tb/brew-calls")" = "list --cask terminal-browser" ]'
+check "terminal-browser existing curl install or fork: its app is left as it is" '[ ! -s "$tb/trusted" ]'
 TB_MANAGED=1 TB_BREW_FAIL=1 tb_update
 check "terminal-browser Homebrew failure: step fails" '[ $? -eq 7 ]'
 export TB_CLI_FAIL=9
