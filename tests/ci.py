@@ -45,6 +45,7 @@ SUITES = {
         "node tests/test_cache_safe_prompts.mjs",
         "node tests/test_wut.mjs",
         "npx --no-install jiti tests/test_aside.mjs",
+        "npx --no-install jiti tests/test_session_name.mjs",
         "node tests/test_fast_mode.mjs",
         "node --test tests/test_background_compaction.mjs",
         "npx --no-install jiti tests/test_codex_provider.mjs",

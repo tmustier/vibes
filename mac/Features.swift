@@ -35,6 +35,7 @@ extension Feature {
         case "realtime-voice": ("Live Voice", "Have a real-time conversation with Pi. Speak, hear Pi answer and interrupt to change direction without pressing Send.")
         case "send-approval": ("Send approval", "Ask before sending through Superhuman and Front.")
         case "session-hud": ("Session HUD", "Put the model in the input border and condense the footer.")
+        case "session-name": ("Session names", "Name each session after its topic, so terminal tabs are easy to tell apart. Names you set with /name stay.")
         case "shared-guidance": ("Shared guidance", "Load the shared guidance automatically before your personal AGENTS.md. Personal rules override it.")
         case "subagents": ("Subagents", "Let Pi give a task to a background worker or ask another model for a second opinion.")
         case "tips": ("Setup tips", "Show migration advice for older Pi setups.")
@@ -60,7 +61,7 @@ extension Page {
 
     var sections: [(title: String, ids: [String])] {
         switch self {
-        case .appearance: [("Terminal", ["session-hud", "composer-predictions", "contextimate", "traceline", "whimsical", "meantime", "cachemire"])]
+        case .appearance: [("Terminal", ["session-hud", "session-name", "composer-predictions", "contextimate", "traceline", "whimsical", "meantime", "cachemire"])]
         case .models: [("Providers and speed", ["claude-code", "codex-provider", "fast-mode", "anthropic-gzip"])]
         case .system: [(rawValue, ["park", "mac-app", "background-compaction", "mcp-broker", "notify", "tips", "inventory", "non-interactive-bash", "papercut", "update-status", "vibes-check"])]
         case .capabilities: [

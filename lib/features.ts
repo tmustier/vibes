@@ -36,6 +36,8 @@ export const featureDefaults = {
 	"realtime-voice": true,
 	"send-approval": true,
 	"session-hud": true,
+	// Names sessions for terminal tabs and /resume: one cached request when first unnamed and one per compaction.
+	"session-name": true,
 	// Loads Vibes' AGENTS.shared.md before ~/.pi/agent/AGENTS.md so shared guidance updates automatically.
 	"shared-guidance": true,
 	subagents: true,
@@ -67,9 +69,10 @@ export type FeatureName = keyof typeof featureDefaults;
 
 /**
  * Wrappers that only draw Pi's terminal or answer the person at it: no tools, providers or model
- * requests, and nothing to do in a session without a UI. The process hosting background subagent
- * children skips them (lib/feature.ts). Wrappers that act for the agent stay, even when they also
- * draw something: session-hud's subscription-limit retry, wut's watchdog, send-approval, voice's transcription tool.
+ * requests that a child needs, and nothing to do in a session without a UI. The process hosting
+ * background subagent children skips them (lib/feature.ts). Wrappers that act for the agent stay, even
+ * when they also draw something: session-hud's subscription-limit retry, wut's watchdog, send-approval,
+ * voice's transcription tool.
  */
 export const INTERACTIVE_ONLY_FEATURES = [
 	"aside",
@@ -82,6 +85,7 @@ export const INTERACTIVE_ONLY_FEATURES = [
 	"park",
 	"queue-steer",
 	"raw-paste",
+	"session-name",
 	"traceline",
 	"update-status",
 	"usage",
