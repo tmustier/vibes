@@ -71,6 +71,7 @@ fi
 
 remove_files() {
 	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file" "$resume_file" "$waiter_file" "$card_file"
+	rm -rf -- "$card_file.d"
 }
 
 cleanup() {
@@ -114,7 +115,11 @@ while true; do
 	card_mode=""
 	if [[ -t 0 && -t 1 && -s "$card_file" ]]; then
 		card_fields=("${(@0)$(<"$card_file")}")
-		if (( ${#card_fields} >= 6 )); then
+		# The card's format (lib/pi-park-card.zsh): "3" then the mode, or the mode first.
+		if [[ $card_fields[1] == 3 ]] && (( ${#card_fields} >= 9 )); then
+			card=1
+			card_mode=$card_fields[2]
+		elif (( ${#card_fields} >= 6 )); then
 			card=1
 			card_mode=$card_fields[1]
 		fi
@@ -131,6 +136,7 @@ while true; do
 	rm -f -- "$resume_file" "$waiter_file"
 	# The relaunched Pi republishes whatever is still pending.
 	rm -f -- "$wake_file" "$wakeon_file" "$card_file"
+	rm -rf -- "$card_file.d"
 	if (( card )) && [[ $card_mode == fullscreen ]]; then
 		# Like the first start's placeholder: the card stays up while Pi loads, and Pi holds its
 		# first frames until its screen is finished. If Pi fails before its session starts, the

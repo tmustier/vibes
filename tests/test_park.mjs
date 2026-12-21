@@ -4,8 +4,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import park, { cardText, decodeParkRecord, encodeParkRecord, holdFirstFrames, lastExchange, relaunchArgs, resumeCommand } from "../extensions/park.ts";
+import park, { decodeParkRecord, encodeParkRecord, holdFirstFrames, relaunchArgs, resumeCommand } from "../extensions/park.ts";
+import { cardText, cardVariants, encodeParkCard, grey, promptOf, renderArc, sessionArc, styleOf, terminalSafe, withoutDirectives } from "../lib/park-card.ts";
 import { homedir } from "node:os";
+
+// Pi's live theme, which the card draws with as it does inside Pi.
+const { initTheme, theme } = await import(new URL("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js", import.meta.url).href);
+initTheme("dark", false);
 
 const WRAPPER = new URL("../scripts/pi-park", import.meta.url).pathname;
 // The park wrapper reads feature choices from the agent directory; keep the host's out of the test.
@@ -194,6 +199,7 @@ function fakePi(env) {
 		getSettings() {
 			return this.settings ?? {};
 		},
+		registerToolRenderer() {},
 	};
 }
 
@@ -203,7 +209,7 @@ function fakeCtx(overrides = {}) {
 		notices,
 		mode: "tui",
 		cwd: "/work",
-		model: { provider: "p", id: "m" },
+		model: { provider: "p", id: "m", reasoning: true },
 		shutdowns: 0,
 		editorText: "",
 		confirmAnswer: true,
@@ -219,7 +225,9 @@ function fakeCtx(overrides = {}) {
 		shutdown() {
 			this.shutdowns += 1;
 		},
+		hasUI: true,
 		ui: {
+			theme,
 			notify: (message, type) => notices.push({ message, type }),
 			confirm: async () => overrides.confirmAnswer ?? true,
 			getEditorText() {
@@ -304,14 +312,22 @@ test("/park writes the record, names the session, and shuts down", async () => {
 		assert.equal(record.sessionFile, "/sessions/s.jsonl");
 		assert.deepEqual(record.argv.slice(-2), ["--session", "/sessions/s.jsonl"]);
 		assert.equal(readFileSync(`${parkFile}.draft`, "utf8"), "half-typed");
-		assert.deepEqual(readFileSync(`${parkFile}.card`, "utf8").split("\0"), [
-			"fullscreen",
-			"deal follow-up",
-			"/work",
-			"m • medium",
-			"Draft the follow-up email",
-			"Here is the draft [31m",
-		]);
+		const card = readFileSync(`${parkFile}.card`, "utf8").split("\0");
+		assert.deepEqual(card.slice(0, 5), ["3", "fullscreen", "deal follow-up", "/work", "m • medium"]);
+		// The theme's border, user message band, user text and muted colours, as greys.
+		assert.equal(card.length, 9);
+		for (const style of card.slice(5)) assert.match(style, /^\x1b\[[34]8;2;(\d+);(\d+);(\d+)m$/);
+		assert.match(card[6], /^\x1b\[48;2;(\d+);\1;\1m$/);
+		// The arc, drawn ahead at each width: the first prompt, then the latest exchange.
+		const parts = readFileSync(`${parkFile}.card.d/80`, "utf8").split("\0").map((part) => plain(part));
+		// The short latest prompt brings the end of the reply it answers.
+		assert.deepEqual(parts.map((part) => part[0]), ["F", "C", "U", "T", "R"]);
+		assert.match(parts[0], /first question/);
+		assert.match(parts[1], /first answer/);
+		assert.match(parts[2], /Draft the\s+follow-up email/);
+		assert.match(parts[3], /▏ › read/);
+		assert.match(parts[4], /Here is the\n\n\s*- draft/);
+		assert.equal(/\x1b\[31m/.test(readFileSync(`${parkFile}.card.d/80`, "utf8")), false, "the reply's own escape codes are dropped");
 		assert.deepEqual(readFileSync(`${parkFile}.resume`, "utf8").split("\0"), [
 			"/work",
 			"pi",
@@ -347,7 +363,7 @@ test("/park records the tui mode the relaunched Pi will use", async () => {
 				pi.settings = settings;
 				park(pi);
 				await pi.command("", fakeCtx());
-				assert.equal(readFileSync(`${parkFile}.card`, "utf8").split("\0")[0], mode);
+				assert.equal(readFileSync(`${parkFile}.card`, "utf8").split("\0")[1], mode);
 			} finally {
 				process.argv = savedArgv;
 			}
@@ -358,16 +374,119 @@ test("/park records the tui mode the relaunched Pi will use", async () => {
 test("card text is one plain line without control characters", () => {
 	assert.equal(cardText("# Title\n\n> quote\n1. **one**\n```ts\ncode()\n```\n\x1b]0;evil\x07\u009b2J"), "Title quote one code() ]0;evil 2J");
 	assert.equal(cardText("abcdef", 4), "abc…");
-	assert.deepEqual(lastExchange([]), { prompt: "", reply: "" });
-	assert.deepEqual(
-		lastExchange([
-			{ type: "message", message: { role: "user", content: "old" } },
-			{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "old reply" }] } },
-			{ type: "compaction", summary: "x" },
-			{ type: "message", message: { role: "user", content: "new, unanswered" } },
-		]),
-		{ prompt: "new, unanswered", reply: "" },
-	);
+});
+
+const message = (role, content, extra = {}) => ({ type: "message", message: { role, content, ...extra } });
+const call = (id, name, args) => ({ type: "toolCall", id, name, arguments: args });
+
+test("the arc is the first prompt, a count of the exchanges between, and the latest exchange", () => {
+	assert.deepEqual(sessionArc([], "/repo"), []);
+	const arc = sessionArc([
+		message("user", "Fix the card"),
+		message("assistant", [{ type: "text", text: "Fixed." }], { stopReason: "stop" }),
+		message("user", "now the tests"),
+		message("assistant", [{ type: "text", text: "Done too." }], { stopReason: "stop" }),
+		message("user", "and push it please, then tell me which commit it went out in, and whether CI passed on main"),
+		message("assistant", [{ type: "text", text: "Pushing." }, call("c1", "bash", { command: "git push" })], { stopReason: "toolUse" }),
+		message("toolResult", [{ type: "text", text: "ok" }], { toolCallId: "c1" }),
+		// A prompt sent while Pi ran joins the exchange; it does not start one.
+		message("user", "also tag it"),
+		message("assistant", [{ type: "text", text: "Pushed 906fa59 and tagged it." }], { stopReason: "stop" }),
+	], "/repo");
+	assert.deepEqual(arc, [
+		{ kind: "first", text: "Fix the card" },
+		{ kind: "gap", count: 1 },
+		{ kind: "user", text: "and push it please, then tell me which commit it went out in, and whether CI passed on main" },
+		{ kind: "text", text: "Pushing." },
+		{ kind: "tool", id: "c1", name: "bash", args: { command: "git push" }, result: { content: [{ type: "text", text: "ok" }], details: undefined, isError: undefined } },
+		{ kind: "user", text: "also tag it" },
+		{ kind: "reply", text: "Pushed 906fa59 and tagged it." },
+	]);
+});
+
+test("a short latest prompt brings the end of the reply it answers", () => {
+	const arc = sessionArc([
+		message("user", "Send the podcast to Masha?"),
+		message("assistant", [{ type: "text", text: "It is ready.\nSend it now without a caption?" }], { stopReason: "stop" }),
+		message("user", "yes"),
+		message("assistant", [{ type: "text", text: "Sent." }], { stopReason: "stop" }),
+	], "/repo");
+	assert.deepEqual(arc.map((item) => item.kind), ["first", "context", "user", "reply"]);
+	assert.equal(arc[1].text, "It is ready.\nSend it now without a caption?");
+});
+
+test("prompts other agents send are notices, and the latest exchange starts at the user's own", () => {
+	assert.deepEqual(promptOf("RALPH LOOP CYCLE: 3"), { text: "Ralph loop cycle", automated: true });
+	assert.deepEqual(promptOf("New Slack messages:\n[thread 1] hi\n[thread 2] yo"), { text: "2 Slack messages", automated: false });
+	assert.deepEqual(promptOf('<skill name="tmux" location="x">body</skill>\nopen a pane'), { text: "/skill:tmux open a pane", automated: false });
+	const arc = sessionArc([
+		message("user", "Watch the build"),
+		message("assistant", [{ type: "text", text: "Watching." }], { stopReason: "stop" }),
+		{ type: "custom_message", display: true, content: "<wut_watchdog>\nThe build finished." },
+		message("assistant", [{ type: "text", text: "It passed." }], { stopReason: "stop" }),
+	], "/repo");
+	assert.deepEqual(arc.map((item) => item.kind), ["user", "text", "notice", "reply"]);
+	assert.equal(arc[2].text, "The build finished.");
+});
+
+test("a long exchange keeps its latest steps and counts the rest", () => {
+	const steps = Array.from({ length: 30 }, (_, i) => message("assistant", [call(`c${i}`, "bash", { command: `step ${i}` })], { stopReason: "toolUse" }));
+	const arc = sessionArc([message("user", "Run every step"), ...steps, message("assistant", [{ type: "text", text: "done" }], { stopReason: "stop" })], "/repo");
+	assert.deepEqual(arc.slice(0, 2), [{ kind: "user", text: "Run every step" }, { kind: "more", count: 14 }]);
+	assert.equal(arc.filter((item) => item.kind === "tool").length, 16);
+	assert.deepEqual(arc.at(-2).args, { command: "step 29" });
+});
+
+test("directives show their title", () => {
+	assert.equal(withoutDirectives('Sent.\n::browser-complete{title="Sent the file"}\n::done\nBye'), "Sent.\n_Sent the file_\n\nBye");
+});
+
+const plain = (text) => text.replace(/\x1b\[[0-9;:]*m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
+
+test("the arc draws with Pi's Markdown and traceline's rows, one part per row, fitted to the width", () => {
+	const arc = sessionArc([
+		message("user", "Ship it"),
+		message("assistant", [call("c1", "read", { path: "/repo/notes.md" }), call("c2", "bash", { command: "npm test" })], { stopReason: "toolUse" }),
+		message("toolResult", [{ type: "text", text: "x\n".repeat(200) }], { toolCallId: "c1" }),
+		message("toolResult", [{ type: "text", text: "fail" }], { toolCallId: "c2", isError: true }),
+		message("assistant", [{ type: "text", text: "Tests **failed**:\n\n- one\n- two" }], { stopReason: "stop" }),
+	], "/repo");
+	const parts = renderArc(arc, 40, { theme, cwd: "/repo" });
+	assert.deepEqual(parts.map((part) => part[0]), ["U", "T", "T", "R"]);
+	const text = parts.map(plain);
+	assert.match(text[1], /▏ › read \.\/notes\.md +0\.4k ch/);
+	assert.match(text[2], /\$ npm test/);
+	assert.match(text[3], /Tests failed:\n\n\s*- one\n\s*- two/);
+	for (const part of parts) for (const line of part.slice(2).split("\n")) assert.ok(plain(line).length <= 40, line);
+	const variants = cardVariants(arc, { theme, cwd: "/repo" }, [30, 60]);
+	assert.deepEqual([...variants.keys()], [30, 60]);
+	assert.equal(variants.get(60).split("\0").length, 4);
+});
+
+test("the card keeps only colours and links from session text, which can carry any control sequence", () => {
+	assert.equal(terminalSafe("a\x1b[1mb\x1b[22m\x1b]8;;https://x\x07L\x1b]8;;\x07\x1b]0;title\x07\x1b[2J\x9b2J\x07\tc"), "a\x1b[1mb\x1b[22m\x1b]8;;https://x\x07L\x1b]8;;\x07]0;title[2J2Jc");
+	const evil = "\x1b]0;pwned\x07\x1b[2J\x9b2J";
+	const arc = sessionArc([
+		message("user", `go${evil}`),
+		message("assistant", [call("a", "bash", { command: `echo ${evil}` }), call("b", "mystery", { title: `t${evil}` })], { stopReason: "toolUse" }),
+		message("toolResult", [{ type: "text", text: `out${evil}` }], { toolCallId: "a" }),
+		message("assistant", [{ type: "text", text: `done${evil}` }], { stopReason: "stop" }),
+	], "/r");
+	const drawn = renderArc(arc, 60, { theme, cwd: "/r" }).join("\n");
+	assert.equal(/\x1b\]0|\x1b\[2J|\x9b|pwned\x07/.test(drawn), false);
+});
+
+test("card styles are plain SGR sequences, greyed, and the card header encodes in the waiter's field order", () => {
+	assert.equal(styleOf((text) => `\x1b[38;2;1;2;3m${text}\x1b[39m`), "\x1b[38;2;1;2;3m");
+	assert.equal(styleOf((text) => `\x1b]0;x\x07${text}`), "");
+	assert.equal(styleOf(() => { throw new Error("no theme"); }), "");
+	assert.match(grey("\x1b[48;2;200;40;40m"), /^\x1b\[48;2;(\d+);\1;\1m$/);
+	// The system theme's 256 and basic colours grey too: the terminal's own 16 become a mid grey.
+	assert.equal(grey("\x1b[38;5;5m"), "\x1b[38;5;244m");
+	assert.equal(grey("\x1b[38;5;196m\x1b[48;5;250m"), "\x1b[38;5;239m\x1b[48;5;250m");
+	assert.equal(grey("\x1b[35m\x1b[2m"), "\x1b[38;5;244m\x1b[2m");
+	const encoded = encodeParkCard({ mode: "fullscreen", name: "Name\x1b", cwd: "/repo", model: "m • high", style: { border: "B", userBg: "U", userText: "T", muted: "M" } });
+	assert.deepEqual(encoded.split("\0"), ["3", "fullscreen", "Name", "/repo", "m • high", "B", "U", "T", "M"]);
 });
 
 test("/park asks before parking a Slack or Pinet connected session", async () => {

@@ -187,16 +187,16 @@ for (const [path, text] of Object.entries(files)) {
     row.setArgsComplete();
     row.markExecutionStarted();
     rich('running-' + path, () => row.render(width));
-    rich('trace-running-' + path, () => traceRow(row));
-    row.updateResult({ content: [{ type: 'text', text }], isError: false });
+    rich('trace-running-' + path, () => traceRow({ id: path, name: 'read', args }));
+    const result = { content: [{ type: 'text', text }], isError: false };
+    row.updateResult(result);
     rich(path, () => row.render(width));
-    rich('trace-' + path, () => traceRow(row));
+    rich('trace-' + path, () => traceRow({ id: path, name: 'read', args, result }));
   });
 }
-function traceRow(row) {
-  const trace = loader(join(modules, 'pine-of-glass/extensions/pi-traceline/index.ts')).internals;
-  trace.setTracelineThemeGetter(() => theme.theme);
-  return trace.renderTraceRow(row, width);
+function traceRow(call) {
+  const { renderTraceRows } = loader(join(modules, 'pine-of-glass/extensions/pi-traceline/render.ts'));
+  return renderTraceRows([call], width, { theme: theme.theme, cwd: '/sample' }).flat();
 }
 
 for (const suffix of ['-steer', '']) {

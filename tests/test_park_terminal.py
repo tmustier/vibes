@@ -84,9 +84,15 @@ finally:
 if key == b"p":
     # Like the park extension: the card the waiter shows, and an unsent draft.
     if os.environ.get("PARK_TEST_CARD"):
-        Path(os.environ["PI_PARK_FILE"] + ".card").write_bytes(b"\\0".join(s.encode() for s in [
-            os.environ["PARK_TEST_CARD"], "card-title", os.getcwd(), "model-x • high",
-            "the last prompt", "the start of the last reply"]))
+        card = os.environ["PI_PARK_FILE"] + ".card"
+        Path(card).write_bytes(b"\\0".join(s.encode() for s in [
+            "3", os.environ["PARK_TEST_CARD"], "card-title", os.getcwd(), "model-x • high", "", "", "", ""]))
+        # Like the extension: the arc drawn ahead at a few widths, one part per row.
+        Path(card + ".d").mkdir()
+        for width in (30, 40, 60):
+            Path(card + f".d/{width}").write_bytes(b"\\0".join(s.encode() for s in [
+                "F\x1f the first prompt", "U\x1f the latest prompt", "T\x1f  \u258f \u203a $ git push",
+                f"R\x1f the end of the latest reply at {width}"]))
         Path(os.environ["PI_PARK_FILE"] + ".draft").write_text("half")
     # Like the park extension: the command a terminal restart resumes, cwd first.
     Path(os.environ["PI_PARK_FILE"] + ".resume").write_bytes(b"\\0".join(
@@ -406,8 +412,8 @@ elif key == b"e":
         self.assertNotIn(b"any key wakes it", parked)
         card = parked[parked.rfind(ENTER_ALT):]
         self.assertTrue(card, "the card is on the alternate screen, over the transcript Pi printed")
-        for text in (b"card-title", b"model-x \xe2\x80\xa2 high", b"the last prompt", b"the start of the last reply",
-                     b"parked just now"):
+        for text in (b"card-title", b"the first prompt", b"the latest prompt", b"$ git push",
+                     b"the end of the latest reply at 60", b"Parked just now", b" model-x \xe2\x80\xa2 high \xe2\x95\xae"):
             self.assertIn(text, card)
         self.assertIn(f"\x1b[{ROWS - 2};3Hhalf".encode(), card, "the draft is in the box")
         # Resizing the pane draws the card again at the new size.
@@ -418,6 +424,7 @@ elif key == b"e":
         # zsh would hold a SIGWINCH trap in the waiter until its 2-second read returned.
         self.assertLess(time.monotonic() - resized, 1, "redrawn straight away, not on the next tick")
         self.assertIn("╰" + "─" * 38 + "╯", self.output[mark:].decode(errors="replace"))
+        self.assertIn(b"the end of the latest reply at 40", self.output[mark:], "the arc drawn for the new width")
         # The key that wakes Pi is kept after the draft, and the card stays up while Pi loads.
         mark = len(self.output)
         self.send(b"x")
@@ -463,7 +470,7 @@ elif key == b"e":
         # The session's folder is the home folder here, so the card shows it as ~.
         home = os.path.realpath(self.root)
         self.park_with_card("regular", env=f"HOME={shlex.quote(home)}")
-        self.assertIn(b"\x1b[3;2H\x1b[2m~ \xc2\xb7 model-x", self.launched())
+        self.assertIn(b"\x1b[2;2H\x1b[1mcard-title\x1b[0m\x1b[2m \xc2\xb7 ~\x1b[0m", self.launched())
         mark = len(self.output)
         self.send(b"x")
         self.wait_for(lambda: len(self.runs()) == 2)

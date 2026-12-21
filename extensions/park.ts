@@ -1,4 +1,5 @@
 import { feature } from "../lib/feature.ts";
+import { cardStyle, cardVariants, encodeParkCard, sessionArc } from "../lib/park-card.ts";
 /**
  * Park idle Pi sessions: the process exits (freeing its memory), the launcher shows a card
  * about the session (scripts/lib/pi-park-card.zsh), and a keypress brings it back, keeping
@@ -17,8 +18,8 @@ import { feature } from "../lib/feature.ts";
  * confirmation on /park: parked, they look disconnected to the broker.
  */
 
-import { getAgentDir, parseArgs, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { getAgentDir, parseArgs, type ExtensionAPI, type ExtensionContext, type ToolRenderers } from "@earendil-works/pi-coding-agent";
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,68 +125,6 @@ export function resumeCommand(rawArgs: string[], session: ResumeSession, process
 	const inSessionDir = resolve(dirname(session.sessionFile)) === resolve(session.sessionDir);
 	argv.push("--session", inSessionDir ? session.sessionId : session.sessionFile, ...parsed.resumeFlags);
 	return argv;
-}
-
-export interface ParkCard {
-	mode: "fullscreen" | "regular";
-	title: string;
-	cwd: string;
-	model: string;
-	prompt: string;
-	reply: string;
-}
-
-// agent-default (not a user rule): 2026-12-21. The card shows a few lines of each; the rest
-// would only be read and dropped by the waiter.
-const CARD_TEXT_LIMIT = 1_000;
-
-/**
- * One line of plain text for the parked card: no terminal control characters, which the waiter
- * prints as they are, no Markdown markers, and whitespace collapsed.
- */
-export function cardText(text: string, limit = CARD_TEXT_LIMIT): string {
-	const plain = text
-		.replace(/```[^\n]*/g, " ")
-		.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
-		.replace(/\*\*|__|`/g, "")
-		.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
-	return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
-}
-
-type CardEntry = { type: string; message?: { role?: string; content?: unknown } };
-
-function messageText(content: unknown): string {
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block): block is { type: "text"; text: string } => block?.type === "text" && typeof block.text === "string")
-		.map((block) => block.text)
-		.join("\n");
-}
-
-/** The last prompt on the branch and the last reply with text after it. */
-export function lastExchange(entries: readonly CardEntry[]): { prompt: string; reply: string } {
-	let prompt = "";
-	let reply = "";
-	for (const entry of entries) {
-		if (entry.type !== "message" || entry.message === undefined) continue;
-		const text = messageText(entry.message.content);
-		if (!text.trim()) continue;
-		if (entry.message.role === "user") {
-			prompt = text;
-			reply = "";
-		} else if (entry.message.role === "assistant") {
-			reply = text;
-		}
-	}
-	return { prompt: cardText(prompt), reply: cardText(reply) };
-}
-
-/** NUL-separated: mode, title, cwd, model, prompt, reply (see scripts/lib/pi-park-card.zsh). */
-export function encodeParkCard(card: ParkCard): string {
-	return [card.mode, cardText(card.title), card.cwd, cardText(card.model), card.prompt, card.reply].join("\0");
 }
 
 /** NUL-separated, no trailing NUL: cwd, title, sessionFile, argv... (see bin/pi-wrapper). */
@@ -336,16 +275,38 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		const cliMode = parseArgs(process.argv.slice(2)).tuiMode;
 		const mode = (cliMode ?? pi.getSettings().tuiMode) === "regular" ? "regular" : "fullscreen";
 		const thinking = pi.getThinkingLevel();
-		const model = ctx.model ? `${ctx.model.id}${thinking && thinking !== "off" ? ` • ${thinking}` : ""}` : "";
-		writeFileSync(cardFile, encodeParkCard({
-			mode,
-			title: record.title,
-			cwd: ctx.cwd,
-			model,
-			...lastExchange(ctx.sessionManager.getBranch()),
-		}));
+		const model = ctx.model ? `${ctx.model.id}${ctx.model.reasoning && thinking ? ` • ${thinking === "off" ? "thinking off" : thinking}` : ""}` : "";
+		writeCard(ctx, mode, model, thinking);
 		writeFileSync(parkFile, encodeParkRecord(record));
 		ctx.shutdown();
+	};
+
+	// The renderers Pi draws each tool's calls with, so the card draws them the same way.
+	const renderers = new Map<string, () => ToolRenderers | undefined>();
+	pi.registerToolRenderer((toolName, next) => {
+		renderers.set(toolName, next);
+		return next();
+	});
+
+	/**
+	 * The card the waiter shows while parked: its header, and the session's arc drawn ahead at
+	 * each pane width in "<card>.d/<width>". Without the arc the waiter still shows the header.
+	 */
+	const writeCard = (ctx: ExtensionContext, mode: "fullscreen" | "regular", model: string, thinking: string | undefined): void => {
+		const theme = ctx.hasUI ? ctx.ui.theme : undefined;
+		writeFileSync(cardFile, encodeParkCard({ mode, name: pi.getSessionName() ?? "", cwd: ctx.cwd, model, style: cardStyle(theme, thinking) }));
+		if (theme === undefined) return;
+		try {
+			const variants = cardVariants(sessionArc(ctx.sessionManager.getBranch(), ctx.cwd), {
+				theme,
+				cwd: ctx.cwd,
+				renderers: (toolName) => renderers.get(toolName)?.(),
+			});
+			mkdirSync(`${cardFile}.d`, { recursive: true });
+			for (const [width, text] of variants) writeFileSync(`${cardFile}.d/${width}`, text);
+		} catch {
+			// A session the card cannot draw parks with the header alone.
+		}
 	};
 
 	const stopWatching = (): void => {

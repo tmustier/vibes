@@ -78,7 +78,7 @@ SUITES = {
         "bash tests/test_install_pinned_pi.sh",
         "bash tests/test_vibes_sources.sh",
         "bash tests/test_home_migration.sh",
-        "node tests/test_park.mjs",
+        "npx --no-install jiti tests/test_park.mjs",
         "python3 tests/test_park_wait.py",
         "node tests/test_wake.mjs",
         "python3 -m unittest discover -s tests -p test_park_terminal.py",
