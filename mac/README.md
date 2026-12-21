@@ -26,6 +26,9 @@ If `~/Applications/Vibes.app` is missing, the update builds it there, unless `"m
 
 Run `mac/lint` from the repository root. CI runs the same check. It downloads SwiftLint and Periphery on first use and verifies both archives against their pinned checksums. You only need the Xcode Command Line Tools.
 
-SwiftLint runs the rules listed in `mac/.swiftlint.yml`. Periphery checks for unused code across the app, tests and artwork generator. The baseline in `mac/periphery-baseline.json` exempts only three fields in `PreviewInputs` in the app and test builds. SwiftUI uses them to decide when to refresh the preview, but Periphery misses the reads in Swift’s generated equality check.
+SwiftLint runs the rules listed in `mac/.swiftlint.yml`. Periphery checks for unused code across the app, tests and artwork generator. The baseline in `mac/periphery-baseline.json` exempts only these, in the app and test builds:
+
+- three fields in `PreviewInputs`. SwiftUI uses them to decide when to refresh the preview, but Periphery misses the reads in Swift’s generated equality check.
+- `search` in `Features`, which is read only through its binding, `$search`. In the macOS 27 SDK, `@State` is a macro, and Periphery 3.8 does not connect the macro’s `$search` to the property. With older SDKs it does, so an ignore comment would fail there as superfluous; a baseline entry works with both.
 
 Run `mac/test` from the repository root. It builds a temporary app and runs the Swift tests, installer checks and, when Pi is installed, the inventory and preview tests. Add shared Swift files to `mac/sources`. The test script also compiles `*Tests.swift` and starts at `Tests.main()`.

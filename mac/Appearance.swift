@@ -145,7 +145,7 @@ private struct PreviewBrowser: View {
         .onChange(of: setup.features) { player.featuresChanged(setup.features) }
         .onAppear {
             guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak player] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak player = player] event in
                 player?.optionDown = event.modifierFlags.contains(.option)
                 return event
             }

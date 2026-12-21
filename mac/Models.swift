@@ -380,7 +380,8 @@ private struct ModelDetail: View {
                         Button {
                             let write = store.save(.model(name))
                             Task {
-                                try await write.value
+                                // A failed save shows in the store; only a saved default moves the selection.
+                                guard (try? await write.value) != nil else { return }
                                 setup.browser.selections[.models] = "0"
                             }
                         } label: {
