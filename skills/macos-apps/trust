@@ -8,7 +8,9 @@ status=0
 for path in "$@"; do
 	name="$(basename "$path")"
 	if [ ! -e "$path" ]; then echo "$name: not found ($path)"; status=1; continue; fi
-	if ! grep -q '^source=Notarized Developer ID' <<<"$(spctl --assess --type execute -vv "$path" 2>&1)"; then
+	# --type execute rejects any bare command-line binary as "not an app" when Gatekeeper is on; this
+	# checks the signature itself, for apps and binaries alike.
+	if ! grep -q '^source=Notarized Developer ID' <<<"$(spctl --assess --type open --context context:primary-signature -vv "$path" 2>&1)"; then
 		echo "$name: not notarized by Apple, so macOS still asks before it first opens"
 		status=1
 		continue
