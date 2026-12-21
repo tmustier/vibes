@@ -150,12 +150,13 @@ pi_park_card_wrap() {
 	fi
 }
 
-# TEXT cut to WIDTH characters, ending in … when cut.
+# TEXT cut to WIDTH columns, ending in … when cut. The (m) flag, here and below, counts the
+# columns text takes on screen: Chinese or Japanese characters and emoji take two.
 pi_park_card_clip() {
 	local text=$1
 	local -i width=$2
 	(( width < 1 )) && return
-	(( ${#text} > width )) && text="${text[1,width-1]}…"
+	(( ${(m)#text} > width )) && text="${(mr:width - 1:)text}…"
 	print -rn -- "$text"
 }
 
@@ -164,7 +165,7 @@ pi_park_card_draft_tail() {
 	local -i width=$2
 	local text=${${(f)1}[@]}
 	text=${${text//[[:cntrl:]]/ }##[[:space:]]#}
-	(( ${#text} > width )) && text="…${text[-(width - 1),-1]}"
+	(( ${(m)#text} > width )) && text="…${(ml:width - 1:)text}"
 	print -rn -- "$text"
 }
 
@@ -174,15 +175,15 @@ pi_park_card_stale() {
 	[[ $REPLY != $pi_park_card_since ]]
 }
 
-# pi_park_card_folder PATH WIDTH: PATH in at most WIDTH characters, in $REPLY. Whole folders go
+# pi_park_card_folder PATH WIDTH: PATH in at most WIDTH columns, in $REPLY. Whole folders go
 # from the start, so the session's own folder keeps its name.
 pi_park_card_folder() {
 	local folder=$1
 	local -i width=$2
-	while (( ${#folder} > width )) && [[ ${folder#…/} == */* ]]; do
+	while (( ${(m)#folder} > width )) && [[ ${folder#…/} == */* ]]; do
 		folder="…/${${folder#…/}#*/}"
 	done
-	(( ${#folder} > width && width > 1 )) && folder="…${folder[-(width - 1),-1]}"
+	(( ${(m)#folder} > width && width > 1 )) && folder="…${(ml:width - 1:)folder}"
 	REPLY=$folder
 }
 
@@ -215,9 +216,9 @@ pi_park_card_draw() {
 	if (( box > 2 && width > 4 )); then
 		# The name in bold, then the folder, on one line when both fit and on two when not.
 		local -a head
-		pi_park_card_folder "$where" $(( width - ${#branch} ))
+		pi_park_card_folder "$where" $(( width - ${(m)#branch} ))
 		local folder=$REPLY
-		if (( ${#name} )) && (( ${#name} + 3 + ${#where} + ${#branch} <= width )); then
+		if (( ${#name} )) && (( ${(m)#name} + 3 + ${(m)#where} + ${(m)#branch} <= width )); then
 			head=("$B$name$R$muted · $where$branch$R")
 		elif (( ${#name} )); then
 			head=("$B$(pi_park_card_clip "$name" $width)$R" "$muted$(pi_park_card_clip "$folder$branch" $width)$R")
@@ -447,7 +448,7 @@ pi_park_card_draw() {
 		out+=$'\e['"$rows"$';1H'"$muted$(pi_park_card_clip "$hint" $(( cols - 1 )))$R"
 		# Like the placeholder: a reverse-video block stands in for the hidden cursor, and the
 		# terminal echoes typing over it while Pi loads.
-		local -i column=$(( 3 + ${#draft} ))
+		local -i column=$(( 3 + ${(m)#draft} ))
 		out+=$'\e['"$(( box + 1 ))"$';3H'"$draft"$'\e[7m \e[27m\e['"$(( box + 1 ))"';'"$column"'H'
 	fi
 	out+=$'\e[?7h\e[?2026l'
