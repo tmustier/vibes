@@ -44,6 +44,15 @@ if [[ -z "$real_pi" ]]; then
 	exit 127
 fi
 
+# Files a launcher could not remove (killed with -9, or crashed): this user's, named for a launcher
+# that is no longer running. Each launcher's files start with its PID.
+typeset park_left park_pid
+for park_left in "${TMPDIR:-/tmp}"/pi-park.<->.<->(|.*)(NU); do
+	park_pid=${${park_left:t}#pi-park.}
+	park_pid=${park_pid%%.*}
+	kill -0 $park_pid 2>/dev/null || rm -rf -- "$park_left"
+done
+
 export PI_PARK_FILE="${TMPDIR:-/tmp}/pi-park.$$.$RANDOM"
 export PI_PARK_WRAPPER_PID=$$
 wake_file="$PI_PARK_FILE.wake"
@@ -67,12 +76,19 @@ if pi_park_wants_placeholder "$@" && pi_park_paint_placeholder; then
 	# A signal that ends the launcher before Pi starts must not strand the terminal there.
 	trap 'printf "\e[?25h\e[?1049l"; exit 129' HUP
 	trap 'printf "\e[?25h\e[?1049l"; exit 143' TERM
+else
+	trap 'exit 129' HUP
+	trap 'exit 143' TERM
 fi
 
 remove_files() {
 	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file" "$resume_file" "$waiter_file" "$card_file"
 	rm -rf -- "$card_file.d"
 }
+# However the launcher ends, its files go with it: a hangup or TERM while Pi runs (closing the
+# tab) exits through these traps, and exit runs the EXIT trap. Set at the top level, since
+# emulate -L makes traps set in a function local to it.
+trap remove_files EXIT
 
 cleanup() {
 	# A signal that ends the launcher ends a waiter still running, keeping its resume record.
@@ -88,7 +104,8 @@ cleanup() {
 while true; do
 	source "${self:h}/lib/pi-park-run.zsh"
 	if (( placeholder )); then
-		trap - HUP TERM
+		trap 'exit 129' HUP
+		trap 'exit 143' TERM
 		pi_park_leave_placeholder "$status_code" "$started_file"
 		placeholder=0
 		unset PI_PARK_HOLD
@@ -132,7 +149,9 @@ while true; do
 	PATH="$park_bin:$PATH" ZDOTDIR=/var/empty /bin/zsh "$park_bin/pi" --pi-park-wait
 	waited=$?
 	(( waited == 0 )) || cleanup
-	trap - INT TERM HUP
+	trap - INT
+	trap 'exit 129' HUP
+	trap 'exit 143' TERM
 	rm -f -- "$resume_file" "$waiter_file"
 	# The relaunched Pi republishes whatever is still pending.
 	rm -f -- "$wake_file" "$wakeon_file" "$card_file"

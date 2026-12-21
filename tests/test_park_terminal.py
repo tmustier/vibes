@@ -9,6 +9,7 @@ from pathlib import Path
 import pty
 import select
 import shlex
+import subprocess
 import signal
 import struct
 import sys
@@ -273,6 +274,36 @@ elif key == b"e":
         self.wait_for(lambda: b"WRAPPER-EXIT:" in self.launched())
         self.wait_for(lambda: os.system(f"kill -0 {waiter} 2>/dev/null") != 0)
         self.assertEqual([r.get("clear") for r in self.resume_reports()], [None])
+
+    def test_closing_the_terminal_while_pi_runs_removes_the_launchers_files(self):
+        self.start()
+        run = self.runs()[0]
+        park = Path(run["park"])
+        self.assertTrue(Path(run["park"] + ".started").exists())
+        # Like closing the tab: the kernel signals Pi, the user's shell signals its job (the launcher).
+        os.killpg(os.tcgetpgrp(self.fd), signal.SIGHUP)
+        os.kill(int(run["wrapper"]), signal.SIGHUP)
+        self.wait_for(lambda: b"WRAPPER-EXIT:" in self.launched())
+        self.assertEqual(sorted(park.parent.glob(park.name + "*")), [])
+
+    def test_a_launcher_removes_files_left_by_launchers_that_are_gone(self):
+        tmp = self.root / "tmp"
+        tmp.mkdir()
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        left = [tmp / f"pi-park.{gone.pid}.123.started", tmp / f"pi-park.{gone.pid}.123.resume", tmp / f"pi-park.{gone.pid}.123"]
+        for path in left:
+            path.write_text("")
+        (tmp / f"pi-park.{gone.pid}.123.card.d").mkdir()
+        (tmp / f"pi-park.{gone.pid}.123.card.d/80").write_text("")
+        # A running launcher's files, and files that only look alike, stay.
+        kept = [tmp / f"pi-park.{os.getpid()}.456.started", tmp / "pi-park.notes", tmp / f"pi-park.{gone.pid}.x"]
+        for path in kept:
+            path.write_text("")
+        self.launch(env=f"TMPDIR={shlex.quote(str(tmp))}")
+        self.wait_for(lambda: len(self.runs()) == 1)
+        own = Path(self.runs()[0]["park"]).name
+        self.assertEqual(sorted(p.name for p in tmp.iterdir() if not p.name.startswith(own)), sorted(p.name for p in kept))
 
     def test_control_c_reaches_pi(self):
         self.start()
