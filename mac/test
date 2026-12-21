@@ -19,7 +19,7 @@ if PATH="$work/bin:$PATH" mac/build --update "$app"; then exit 1; else [[ $? == 
 codesign --verify --strict "$app"
 mac/build --update "$app" &
 build=$!
-(cd mac && source ./sources && swiftc -parse-as-library *Tests.swift "${sources[@]}" -o "$work/tests")
+(cd mac && source ./sources && use_swiftui_sdk "$work" && swiftc -parse-as-library *Tests.swift "${sources[@]}" -o "$work/tests")
 wait "$build"
 [[ $(stat -f '%i' "$app") != "$before" ]]
 codesign --verify --strict "$app"

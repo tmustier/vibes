@@ -42,18 +42,7 @@ cp Info.plist "$app/Contents/"
 plutil -insert VibesBuild -string "$fingerprint" "$app/Contents/Info.plist"
 cp "${resources[@]}" "$res/"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-# The macOS 27 SDKs in Apple's Command Line Tools declare SwiftUI's @State and @Environment as
-# macros, but only Xcode ships their plugin, so the app fails to compile there ("plugin for module
-# 'SwiftUIMacros' not found"). Fall back to the newest older SDK the Tools also carry that compiles.
-swiftui_compiles() {
-    printf 'import SwiftUI\nstruct P: View { @State var n = 0; var body: some View { Text("") } }\n' >"$work/probe.swift"
-    swiftc -typecheck "$work/probe.swift" >/dev/null 2>&1
-}
-if [[ -z ${SDKROOT:-} ]] && ! swiftui_compiles; then
-    for sdk in $(ls -d "$(xcode-select -p)"/SDKs/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV); do
-        if SDKROOT=$sdk swiftui_compiles; then export SDKROOT=$sdk; break; fi
-    done
-fi
+use_swiftui_sdk "$work"
 compile() {
     swiftc -O -parse-as-library App.swift "${sources[@]}" "$@"
 }

@@ -6,3 +6,17 @@ sources=(
     Keyboard.swift Theme.swift Components.swift Window.swift Guide.swift Features.swift
     Appearance.swift Extensions.swift Library.swift Capabilities.swift Permissions.swift Models.swift
 )
+
+# The macOS 27 SDKs in Apple's Command Line Tools declare SwiftUI's @State and @Environment as
+# macros, but only Xcode ships their plugin, so the app fails to compile there ("plugin for module
+# 'SwiftUIMacros' not found"). Everything that compiles the app (build, test, lint) calls this to
+# fall back to the newest older SDK the Tools also carry that compiles. With Xcode selected, or
+# SDKROOT already set, nothing changes.
+use_swiftui_sdk() {
+    local probe="$1/swiftui-probe.swift" sdk
+    printf 'import SwiftUI\nstruct P: View { @State var n = 0; var body: some View { Text("") } }\n' >"$probe"
+    if [[ -n ${SDKROOT:-} ]] || swiftc -typecheck "$probe" >/dev/null 2>&1; then return 0; fi
+    for sdk in $(ls -d "$(xcode-select -p)"/SDKs/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV); do
+        if SDKROOT=$sdk swiftc -typecheck "$probe" >/dev/null 2>&1; then export SDKROOT=$sdk; return 0; fi
+    done
+}
