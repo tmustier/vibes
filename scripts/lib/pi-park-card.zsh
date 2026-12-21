@@ -1,7 +1,7 @@
 # Sourced by lib/pi-park-wait.zsh. While a session is parked, the waiter shows a short card on the
 # alternate screen instead of Pi's last frame, which the terminal cannot reflow: what the session
 # was about at the top, and at the bottom an editor box where the placeholder and Pi draw theirs.
-# The card is drawn again whenever the pane is resized.
+# The card is drawn again whenever the pane is resized (pi_park_card_watch_resize).
 #
 # The park extension writes the card's text to "$PI_PARK_FILE.card", NUL-separated: tui mode
 # ("fullscreen" or "regular"), title, cwd, model, the last prompt, the start of the last reply.
@@ -17,7 +17,6 @@ typeset -ga pi_park_card
 pi_park_card_parked_at=$EPOCHSECONDS
 pi_park_card_branch=""
 pi_park_card_since=""
-pi_park_card_size=""
 
 # pi_park_card_load FILE: reads the card. False when there is none, as from an older extension.
 pi_park_card_load() {
@@ -28,13 +27,34 @@ pi_park_card_load() {
 	return 0
 }
 
+# How long ago the session parked, in $REPLY. Set rather than printed, so the waiter's idle
+# loop can check it without starting a process.
 pi_park_card_age() {
-	local seconds=$(( EPOCHSECONDS - pi_park_card_parked_at ))
-	if (( seconds < 60 )); then print -rn -- "just now"
-	elif (( seconds < 3600 )); then print -rn -- "$(( seconds / 60 ))m ago"
-	elif (( seconds < 86400 )); then print -rn -- "$(( seconds / 3600 ))h ago"
-	else print -rn -- "$(( seconds / 86400 ))d ago"
+	local -i seconds=$(( EPOCHSECONDS - pi_park_card_parked_at ))
+	if (( seconds < 60 )); then REPLY="just now"
+	elif (( seconds < 3600 )); then REPLY="$(( seconds / 60 ))m ago"
+	elif (( seconds < 86400 )); then REPLY="$(( seconds / 3600 ))h ago"
+	else REPLY="$(( seconds / 86400 ))d ago"
 	fi
+}
+
+# pi_park_card_watch_resize PID: starts a helper that sends PID SIGUSR1 whenever the pane is
+# resized, and puts the helper's PID in $REPLY. zsh holds a SIGWINCH trap while a script runs,
+# reads or waits in zselect, and runs it only once those return; the waiter spends its time in
+# `read -t`, so its own trap would redraw seconds late. The one place zsh runs the trap at once
+# is the `wait` builtin, so the helper waits on a sleeping child and forwards the signal. SIGUSR1
+# interrupts the waiter's read straight away. Idle, neither process uses CPU. The helper ends
+# when told to, or by itself within the hour once PID is gone.
+pi_park_card_watch_resize() {
+	/bin/zsh -f -c '
+		trap "kill -USR1 $1 2>/dev/null || exit" WINCH
+		trap "kill \$! 2>/dev/null; exit" TERM HUP
+		while kill -0 $1 2>/dev/null; do
+			/bin/sleep 3600 &
+			wait $!
+			kill $! 2>/dev/null
+		done' pi-park-resize "$1" </dev/null >/dev/null 2>&1 &
+	REPLY=$!
 }
 
 # pi_park_card_wrap TEXT WIDTH MAX: TEXT's words in lines of at most WIDTH characters, in $reply.
@@ -87,10 +107,10 @@ pi_park_card_draft_tail() {
 	print -rn -- "$text"
 }
 
-# True when the card on screen is out of date: the pane changed size, which SIGWINCH does not
-# always report, or the time since parking moved on.
+# True when the time since parking shown on the card has moved on. No process is started.
 pi_park_card_stale() {
-	[[ $(stty size 2>/dev/null) != $pi_park_card_size || $(pi_park_card_age) != $pi_park_card_since ]]
+	pi_park_card_age
+	[[ $REPLY != $pi_park_card_since ]]
 }
 
 # pi_park_card_draw STATE DRAFT: STATE is "waiting" or "resuming".
@@ -99,9 +119,9 @@ pi_park_card_draw() {
 	size=$(stty size 2>/dev/null) || return
 	local -i rows=${size% *} cols=${size#* } row=2 width
 	(( rows > 0 && cols > 0 )) || return
-	pi_park_card_size=$size
-	pi_park_card_since=$(pi_park_card_age)
-	age=$pi_park_card_since
+	pi_park_card_age
+	pi_park_card_since=$REPLY
+	age=$REPLY
 	title=$pi_park_card[2]
 	local where=${pi_park_card[3]/#$HOME/~} rest=""
 	[[ -n $pi_park_card_branch ]] && rest+=" ($pi_park_card_branch)"

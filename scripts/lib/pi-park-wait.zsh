@@ -55,18 +55,21 @@ if [[ -t 0 && -t 1 ]] && pi_park_card_load "$PI_PARK_FILE.card"; then
 	card=1
 	printf '\e[?1049h'
 	pi_park_card_draw waiting "$draft"
-	TRAPWINCH() { pi_park_card_draw waiting "$draft" }
+	TRAPUSR1() { pi_park_card_draw waiting "$draft" }
+	pi_park_card_watch_resize $$
+	resize_helper=$REPLY
+	# Ends the helper however the waiter ends. SIGHUP and SIGTERM still end the waiter without
+	# clearing the resume record.
+	trap 'kill $resize_helper 2>/dev/null' EXIT
+	trap 'exit 129' HUP
+	trap 'exit 143' TERM
 else
 	printf '\e[2m⏸ parked · any key wakes it\e[0m'
 fi
 
 if [[ -t 0 ]]; then
 	key=""
-	# agent-default (not a user rule): 2026-12-21. With a card, check every second so a resize
-	# is redrawn soon even when no SIGWINCH arrives; without one, the old 2 seconds.
-	tick=2
-	(( card )) && tick=1
-	until read -s -k 1 -t $tick key; do
+	until read -s -k 1 -t 2 key; do
 		[[ -e "$wake_file" ]] && break
 		wake_due && break
 		(( card )) && pi_park_card_stale && pi_park_card_draw waiting "$draft"
@@ -80,7 +83,8 @@ if [[ -t 0 ]]; then
 		while read -s -k 1 -t 0.05 key; do :; done
 	fi
 	if (( card )); then
-		unfunction TRAPWINCH
+		kill $resize_helper 2>/dev/null
+		unfunction TRAPUSR1
 		pi_park_card_draw resuming "$draft"
 	fi
 else

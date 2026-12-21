@@ -385,8 +385,23 @@ elif key == b"e":
         self.wait_for(lambda: os.tcgetpgrp(self.fd) == waiter)
         return waiter
 
+    def resize_helpers(self, waiter):
+        """The waiter's resize helpers still running, and their sleeping children."""
+        with os.popen(f"pgrep -P {waiter} -f pi-park-resize") as pg:
+            helpers = [int(pid) for pid in pg.read().split()]
+        sleepers = []
+        for helper in helpers:
+            with os.popen(f"pgrep -P {helper}") as pg:
+                sleepers += [int(pid) for pid in pg.read().split()]
+        return helpers, sleepers
+
+    def assert_gone(self, pids):
+        self.wait_for(lambda: all(os.system(f"kill -0 {pid} 2>/dev/null") != 0 for pid in pids))
+
     def test_parked_card_replaces_the_frozen_frame_and_keeps_the_wake_key(self):
-        self.park_with_card()
+        waiter = self.park_with_card()
+        helpers, sleepers = self.resize_helpers(waiter)
+        self.assertEqual((len(helpers), len(sleepers)), (1, 1), "one helper, sleeping, watches for resizes")
         parked = self.launched()
         self.assertNotIn(b"any key wakes it", parked)
         card = parked[parked.rfind(ENTER_ALT):]
@@ -397,14 +412,18 @@ elif key == b"e":
         self.assertIn(f"\x1b[{ROWS - 2};3Hhalf".encode(), card, "the draft is in the box")
         # Resizing the pane draws the card again at the new size.
         mark = len(self.output)
+        resized = time.monotonic()
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 20, 40, 0, 0))
         self.wait_for(lambda: b"\x1b[18;3Hhalf" in self.output[mark:])
+        # zsh would hold a SIGWINCH trap in the waiter until its 2-second read returned.
+        self.assertLess(time.monotonic() - resized, 1, "redrawn straight away, not on the next tick")
         self.assertIn("╰" + "─" * 38 + "╯", self.output[mark:].decode(errors="replace"))
         # The key that wakes Pi is kept after the draft, and the card stays up while Pi loads.
         mark = len(self.output)
         self.send(b"x")
         self.wait_for(lambda: len(self.runs()) == 2)
         self.assertEqual(self.runs()[1]["draft"], "halfx")
+        self.assert_gone(helpers + sleepers)
         self.assertEqual(self.runs()[1]["hold"], "1", "Pi holds its first frames over the card")
         self.assertIn(b"resuming", self.output[mark:])
         self.assertNotIn(LEAVE_ALT, self.output[mark:])
@@ -419,12 +438,26 @@ elif key == b"e":
         self.assertEqual(self.runs()[1]["draft"], "half", "an arrow key is not text")
         self.send(b"p")
         self.wait_for(lambda: self.launched().count(b"any key resumes") == 2)
+        waiter, _ = self.waiter()
+        self.wait_for(lambda: os.tcgetpgrp(self.fd) == waiter)
+        helpers, sleepers = self.resize_helpers(waiter)
+        self.assertEqual(len(helpers), 1)
         mark = len(self.output)
         self.send(b"\x03")
         self.wait_for(lambda: b"WRAPPER-EXIT:130" in self.output)
+        self.assert_gone(helpers + sleepers)
         closed = self.output[mark:]
         self.assertLess(closed.find(LEAVE_ALT), closed.find(b"Parked session closed"))
         self.assertEqual(list(self.root.glob("pi-park.*")), [])
+
+    def test_terminal_hangup_ends_the_resize_helper(self):
+        waiter = self.park_with_card()
+        helpers, sleepers = self.resize_helpers(waiter)
+        self.assertEqual(len(helpers), 1)
+        os.killpg(os.tcgetpgrp(self.fd), signal.SIGHUP)
+        os.kill(int(self.runs()[0]["wrapper"]), signal.SIGHUP)
+        self.wait_for(lambda: b"WRAPPER-EXIT:" in self.launched())
+        self.assert_gone([waiter] + helpers + sleepers)
 
     def test_regular_mode_leaves_the_card_before_pi_starts(self):
         self.park_with_card("regular")
