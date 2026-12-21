@@ -316,8 +316,10 @@ test("/park writes the record, names the session, and shuts down", async () => {
 		assert.deepEqual(card.slice(0, 5), ["3", "fullscreen", "deal follow-up", "/work", "m • medium"]);
 		// The theme's border, user message band, user text and muted colours, as greys.
 		assert.equal(card.length, 9);
-		for (const style of card.slice(5)) assert.match(style, /^\x1b\[[34]8;2;(\d+);(\d+);(\d+)m$/);
-		assert.match(card[6], /^\x1b\[48;2;(\d+);\1;\1m$/);
+		// 24-bit or 256 colours, as the terminal supports: CI has no truecolor.
+		for (const style of card.slice(5)) assert.match(style, /^(?:\x1b\[[0-9;]*m)+$/);
+		assert.match(card[5], /^\x1b\[38;(?:2;(\d+);\1;\1|5;(?:23[2-9]|24\d|25[0-5]))m$/, "the border is grey");
+		assert.match(card[6], /^\x1b\[48;(?:2;(\d+);\1;\1|5;(?:23[2-9]|24\d|25[0-5]))m$/, "the band is grey");
 		// The arc, drawn ahead at each width: the first prompt, then the latest exchange.
 		const parts = readFileSync(`${parkFile}.card.d/80`, "utf8").split("\0").map((part) => plain(part));
 		// The short latest prompt brings the end of the reply it answers.
