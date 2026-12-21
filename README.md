@@ -105,7 +105,6 @@ Run `/onboard` again whenever you want your setup to catch up with the shared on
 - Pi can **generate and edit images** with your OpenAI login, and **transcribe** audio and video files locally. **Ctrl+Alt+Z** starts and stops dictation with the local model; `/voice-settings` changes the model, language and shortcut.
 - **Ctrl+Alt+Space** starts realtime voice and **`/live-voice`** changes its settings; hold **Ctrl+Alt+D** to dictate.
 - **Terminal browser** shows a live website beside your conversation in cmux, Ghostty, Rex and other supported terminals. Ask Pi to open a page beside you, or run `terminal-browser open https://example.com --split right`. Pi can read and interact with the page using the upstream `terminal-browser` skill. `vibes update` installs the browser and updates Homebrew copies; installations from elsewhere stay intact.
-- **macOS apps**: Pi turns on Accessibility, Screen Recording and Full Disk Access for an app or tool itself (once your terminal has Accessibility), and lets apps it installs open without macOS's "downloaded from the Internet" question when Apple has notarized them. See the `macos-apps` skill.
 - **Esc** cancels anything.
 
 Ask in plain language: "What's unread in my email?", "Prep me for my 2pm call", "Process my call with [customer]", "Draft a follow-up to [person]". If Pi can't do something yet, ask it to build the tool.

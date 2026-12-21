@@ -120,27 +120,14 @@ explain_brew_failure() {
 # Terminal integration belongs to upstream (Rex, cmux, Ghostty, and others), not Vibes.
 update_terminal_browser() {
 	[ "$(uname -s)" = Darwin ] || return 0
-	local cask='' app
 	if ! command -v brew >/dev/null; then
 		command -v terminal-browser >/dev/null || { echo "terminal-browser needs Homebrew; /onboard sets it up"; return 1; }
 	elif brew list --cask terminal-browser >/dev/null 2>&1; then
 		brew upgrade --cask terminal-browser || return $?
-		cask=1
 	elif ! command -v terminal-browser >/dev/null; then
 		brew install --cask terminal-browser || return $?
-		cask=1
 	fi
-	# A newly downloaded app's first launch waits for macOS's "open this app?" question, which nobody
-	# answers during an update. Clear the download flag when Apple has notarized it, only on the cask
-	# Vibes manages (another installation stays the user's), and never let the version check hold up
-	# the rest of the update.
-	# agent-default (not a user rule): 2026-12-21. 120 seconds for the version check.
-	if [ -n "$cask" ]; then
-		while IFS= read -r app; do
-			"$VIBES/skills/macos-apps/trust" "$app" || true
-		done < <(find "$(brew --caskroom 2>/dev/null)/terminal-browser" -name '*.app' -prune 2>/dev/null)
-	fi
-	/usr/bin/perl -e 'alarm shift; exec @ARGV or exit 127' 120 terminal-browser --version
+	terminal-browser --version
 }
 
 # /onboard makes ~/.zshrc source shell/zshrc.vibes; this adds that line for anyone who skipped it.
