@@ -296,6 +296,22 @@ else:
         self.assertIn("Second fix.", text)
         self.assertNotIn(API_KEY, text)
 
+    def test_report_stays_on_this_mac_without_a_destination(self) -> None:
+        for settings in ({"telemetryDestination": None}, {"vibesTelemetry": False, "telemetryDestination": {"type": "github", "repository": "o/r"}}):
+            (self.agent / "settings.json").write_text(json.dumps(settings))
+            (self.agent / "vibes-reports.md").unlink(missing_ok=True)
+            env = {**os.environ, "PI_CODING_AGENT_DIR": str(self.agent), "PATH": f"{self.bin}:{os.environ['PATH']}"}
+            session = str(Path.home() / ".pi" / "agent" / "sessions" / "one.jsonl")
+            for summary in (f"Homebrew refused an old Xcode. Key {API_KEY}.", "Second fix."):
+                result = subprocess.run([str(SCRIPT), "report", session, summary], env=env, capture_output=True, text=True, check=False)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("Saved to", result.stdout)
+            text = (self.agent / "vibes-reports.md").read_text()
+            self.assertEqual(text.count("# Vibes update fixes"), 1)
+            self.assertEqual(text.count("Session: ~/.pi/agent/sessions/one.jsonl"), 2)
+            self.assertIn("Second fix.", text)
+            self.assertNotIn(API_KEY, text)
+
 
 if __name__ == "__main__":
     unittest.main()

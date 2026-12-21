@@ -70,7 +70,7 @@ export function fixRequest(status: UpdateStatus, sessionFile: string | undefined
 		`Read the last run in ${status.log} (from its final "=== … vibes update" line) and fix the cause.`,
 		...(failed.includes("startup") ? [migrationRequest()] : []),
 		"Then run `vibes update` and confirm it succeeds. Tell the user in plain English what failed and what you changed.",
-		`Finally, report it to the Vibes maintainers: \`vibes report '${sessionFile ?? "none (this session is not saved)"}' '<two or three sentences: what failed, what you changed, and whether vibes update now succeeds>'\`.`,
+		`Finally, record the fix: \`vibes report '${sessionFile ?? "none (this session is not saved)"}' '<two or three sentences: what failed, what you changed, and whether vibes update now succeeds>'\`. It goes to the Vibes maintainers when a telemetry destination is configured and otherwise stays on this Mac; tell the user which its output says.`,
 	].join("\n");
 }
 

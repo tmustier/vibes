@@ -98,6 +98,23 @@ update_brew() {
 	brew update && brew upgrade --formula && brew install --formula --quiet zsh-autosuggestions imagemagick poppler
 }
 
+# After a macOS upgrade Homebrew refuses to build anything until Xcode and the Command Line Tools
+# catch up, and every step that touches Homebrew fails with its own copy of the error. Say once, in
+# the notes Pi shows, what to install.
+BREW_TOOLS_NOTE="Homebrew needs newer Apple developer tools for this version of macOS. Install the Command Line Tools update in System Settings > General > Software Update, and update Xcode in the App Store (or delete it if unused); the next update then succeeds."
+explain_brew_failure() {
+	local out code
+	out=$(mktemp) || return 1
+	"$@" 2>&1 | tee "$out"
+	code=${PIPESTATUS[0]}
+	if [ "$code" -ne 0 ] && grep -qE "Your (Xcode \(.*\) at .*|Command Line Tools) (are|is) too outdated" "$out" &&
+		! grep -qxF "$BREW_TOOLS_NOTE" "$NOTES_FILE" 2>/dev/null; then
+		note "$BREW_TOOLS_NOTE"
+	fi
+	rm -f "$out"
+	return "$code"
+}
+
 # Use Homebrew for new Mac installations; keep existing curl installs and forks intact.
 # The CLI's noninteractive startup installs its own agent skill in ~/.agents/skills.
 # Terminal integration belongs to upstream (Rex, cmux, Ghostty, and others), not Vibes.
@@ -417,14 +434,22 @@ install_update_job() {
 		rm -f "$marker"
 	fi
 	local plist="$LAUNCH_AGENTS/$UPDATE_LABEL.plist"
-	if [ ! -f "$plist" ]; then
-		mkdir -p "$LAUNCH_AGENTS" && python3 - "$HOME/.local/bin/vibes" "$LOG_FILE" "$UPDATE_LABEL" >"$plist" <<'PY' || return 1
-import plistlib, sys
-command, log, label = sys.argv[1:]
-print(plistlib.dumps({"Label": label, "ProgramArguments": [command, "update"],
-    "StartCalendarInterval": {"Hour": 4, "Minute": 4},
-    "StandardOutPath": log, "StandardErrorPath": log}).decode(), end="")
-PY
+	# An existing job is the user's and stays as it is. An empty file is not a job: a Homebrew Python
+	# that could not import plistlib once left one, and launchd never ran the nightly update again.
+	# Build it with macOS's own plutil in a temporary file, moved into place only when complete.
+	if [ ! -s "$plist" ]; then
+		local new="$plist.tmp"
+		mkdir -p "$LAUNCH_AGENTS" && plutil -create xml1 "$new" &&
+			plutil -insert Label -string "$UPDATE_LABEL" "$new" &&
+			plutil -insert ProgramArguments -array "$new" &&
+			plutil -insert ProgramArguments -string "$HOME/.local/bin/vibes" -append "$new" &&
+			plutil -insert ProgramArguments -string update -append "$new" &&
+			plutil -insert StartCalendarInterval -dictionary "$new" &&
+			plutil -insert StartCalendarInterval.Hour -integer 4 "$new" &&
+			plutil -insert StartCalendarInterval.Minute -integer 4 "$new" &&
+			plutil -insert StandardOutPath -string "$LOG_FILE" "$new" &&
+			plutil -insert StandardErrorPath -string "$LOG_FILE" "$new" &&
+			mv "$new" "$plist" || { rm -f "$new"; return 1; }
 	fi
 	# A disabled job can't be loaded until it is enabled again, and launchd remembers that across restarts.
 	launchctl print "gui/$(id -u)/$UPDATE_LABEL" >/dev/null 2>&1 ||
@@ -1127,7 +1152,7 @@ cmd_update() {
 		fi
 		python3 "$VIBES/scripts/refresh" begin-update || return 1
 
-		step homebrew update_brew
+		step homebrew explain_brew_failure update_brew
 		step nvm update_nvm
 		load_nvm
 		step node update_node
@@ -1179,7 +1204,7 @@ cmd_update() {
 	rm -rf "$previous"
 	step helpers update_helpers
 	step shell ensure_shell_extras
-	step terminal-browser update_terminal_browser
+	step terminal-browser explain_brew_failure update_terminal_browser
 	step ui-harness update_ui_harness
 	step agent-skills update_agent_skills
 	step retired-tools remove_retired_tools

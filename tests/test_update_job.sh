@@ -31,6 +31,24 @@ touch "$scratch/loaded"
 : >"$scratch/launchctl"
 install_update_job
 [ "$(cat "$scratch/launchctl")" = print ]
+# An empty plist, left by a failed write, is not a job: it is replaced with the real one.
+: >"$LAUNCH_AGENTS/$UPDATE_LABEL.plist"
+install_update_job
+plutil -lint -s "$LAUNCH_AGENTS/$UPDATE_LABEL.plist"
+[ "$(plutil -extract Label raw "$LAUNCH_AGENTS/$UPDATE_LABEL.plist")" = ai.vibes.pi-update ]
+[ ! -e "$LAUNCH_AGENTS/$UPDATE_LABEL.plist.tmp" ]
+
+# Homebrew's outdated-Xcode refusal becomes one plain note, however many steps hit it.
+NOTES_FILE="$scratch/notes"
+old_tools() { echo "Error: Your Xcode (26.2) at /Applications/Xcode.app is too outdated."; echo "Error: Your Command Line Tools are too outdated."; return 1; }
+code=0; explain_brew_failure old_tools >/dev/null || code=$?
+[ "$code" = 1 ]
+explain_brew_failure old_tools >/dev/null || :
+[ "$(grep -c 'Homebrew needs newer Apple developer tools' "$NOTES_FILE")" = 1 ]
+other_failure() { echo "Error: something else"; return 3; }
+rm -f "$NOTES_FILE"; code=0; explain_brew_failure other_failure >/dev/null || code=$?
+[ "$code" = 3 ] && [ ! -e "$NOTES_FILE" ]
+explain_brew_failure true >/dev/null
 
 # Offline, a real update run (network denied by the macOS sandbox) stops before doing anything
 # and records nothing, so Pi doesn't try to repair a network outage; the hourly refresh retries.

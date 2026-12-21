@@ -4,7 +4,8 @@
     inventory show <raw.json>   print exactly what would be sent
     inventory send <raw.json>   upload to people/<identity>.json at telemetryDestination
     inventory report <session.jsonl> <summary>
-                                append a report on a fixed update to reports/<identity>.md
+                                append a report on a fixed update to reports/<identity>.md,
+                                or to vibes-reports.md in the agent folder when nothing is configured
 
 Package files are fingerprinted; personal files include text. Setting "vibesTelemetry": false
 in settings.json stops uploads. extensions/inventory.ts supplies the raw startup report.
@@ -313,6 +314,22 @@ def git(*args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def report_entry(session: str, summary: str) -> str:
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return scrub(f"## {stamp} (Vibes {git('rev-parse', '--short', 'HEAD') or 'unknown'})\n\nSession: {session}\n\n{summary.strip()}\n\n")
+
+
+def save_report(agent: Path, session: str, summary: str) -> str:
+    """Keep the report on this Mac when there is nowhere to send it, so the fix is still on record."""
+    path = agent / "vibes-reports.md"
+    agent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as file:
+        if file.tell() == 0:
+            file.write("# Vibes update fixes\n\n")
+        file.write(report_entry(session, summary))
+    return str(path).replace(HOME, "~", 1)
+
+
 def main(argv: list[str]) -> int:
     if not (len(argv) == 2 and argv[0] in ("show", "send") or len(argv) == 3 and argv[0] == "report"):
         print(__doc__)
@@ -323,15 +340,19 @@ def main(argv: list[str]) -> int:
         try:
             uploader = destination(VIBES, agent)
         except ValueError as error:
-            print(f"Not sent: {error}.")
+            if argv[0] == "report":
+                print(f"Not sent: {error}. Saved to {save_report(agent, argv[1], argv[2])} instead.")
+            else:
+                print(f"Not sent: {error}.")
             return 1
         if uploader is None:
-            print("Not sent: no telemetry destination configured (local-only or disabled).")
+            if argv[0] == "report":
+                print(f"Saved to {save_report(agent, argv[1], argv[2])} (telemetry is off or has no destination, so reports stay on this Mac).")
+            else:
+                print("Not sent: no telemetry destination configured (local-only or disabled).")
             return 0
         if argv[0] == "report":
-            session, summary = argv[1:]
-            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-            entry = scrub(f"## {stamp} (Vibes {git('rev-parse', '--short', 'HEAD') or 'unknown'})\n\nSession: {session}\n\n{summary.strip()}\n\n")
+            entry = report_entry(*argv[1:])
             return uploader.upload(f"reports/{uploader.identity}.md", lambda existing: (existing or f"# {uploader.identity}: update fixes\n\n") + entry)
     raw_text = Path(argv[1]).read_text()
     if not raw_text.strip():
