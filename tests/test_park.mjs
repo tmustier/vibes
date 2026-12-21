@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import park, { decodeParkRecord, encodeParkRecord, holdFirstFrames, relaunchArgs, resumeCommand } from "../extensions/park.ts";
-import { cardText, cardVariants, encodeParkCard, grey, promptOf, renderArc, sessionArc, styleOf, terminalSafe, withoutDirectives } from "../lib/park-card.ts";
+import { cardText, cardVariants, encodeParkCard, grey, promptOf, renderArc, sessionArc, styleOf, terminalSafe, traceRendererLoaded, withoutDirectives } from "../lib/park-card.ts";
 import { homedir } from "node:os";
 
 // Pi's live theme, which the card draws with as it does inside Pi.
+assert.equal(await traceRendererLoaded, true, "Traceline's renderer loads from pine-of-glass");
 const { initTheme, theme } = await import(new URL("../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js", import.meta.url).href);
 initTheme("dark", false);
 

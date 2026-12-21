@@ -12,7 +12,6 @@ import {
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { renderTraceRows } from "../node_modules/pine-of-glass/extensions/pi-traceline/render.ts";
 
 /** One part of the session's arc, in the order the card shows them. */
 export type ArcItem =
@@ -331,10 +330,26 @@ export interface RenderOptions {
 	renderers?: (toolName: string) => ToolRenderers | undefined;
 }
 
+type TraceRenderer = typeof import("../node_modules/pine-of-glass/extensions/pi-traceline/render.ts").renderTraceRows;
+let renderTraceRows: TraceRenderer | undefined;
+/**
+ * Traceline's renderer, loaded apart from this module: if a checkout's code is updated before its
+ * dependencies, a pine-of-glass without render.ts must not stop Pi from starting. Until it loads,
+ * or if it cannot, a card names each tool call instead.
+ */
+export const traceRendererLoaded: Promise<boolean> = import("../node_modules/pine-of-glass/extensions/pi-traceline/render.ts").then(
+	(module) => {
+		renderTraceRows = module.renderTraceRows;
+		return true;
+	},
+	() => false,
+);
+
 /** Traceline's rows for a run of tool calls, one line each (folded calls share one). */
 function traceRows(items: Extract<ArcItem, { kind: "tool" }>[], width: number, options: RenderOptions): string[][] {
 	if (!items.length) return [];
 	try {
+		if (renderTraceRows === undefined) throw new Error("Traceline's renderer is not loaded");
 		const calls = items.map((item) => ({ id: item.id, name: item.name, args: (item.args ?? {}) as Record<string, unknown>, result: item.result }));
 		return renderTraceRows(calls, width, { theme: options.theme, cwd: options.cwd, wrap: false, renderers: options.renderers });
 	} catch {
