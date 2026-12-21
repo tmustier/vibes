@@ -127,7 +127,15 @@ update_terminal_browser() {
 	elif ! command -v terminal-browser >/dev/null; then
 		brew install --cask terminal-browser || return $?
 	fi
-	terminal-browser --version
+	# A newly downloaded app's first launch waits for macOS's "open this app?" question, which nobody
+	# answers during an update. Clear the download flag when Apple has notarized it, and never let the
+	# version check hold up the rest of the update.
+	# agent-default (not a user rule): 2026-12-21. 120 seconds for the version check.
+	local app
+	while IFS= read -r app; do
+		"$VIBES/skills/macos-apps/trust" "$app" || true
+	done < <(find "$(brew --caskroom 2>/dev/null)/terminal-browser" -name '*.app' -prune 2>/dev/null)
+	/usr/bin/perl -e 'alarm shift; exec @ARGV or exit 127' 120 terminal-browser --version
 }
 
 # /onboard makes ~/.zshrc source shell/zshrc.vibes; this adds that line for anyone who skipped it.
