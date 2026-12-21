@@ -287,6 +287,24 @@ pi_park_card_draw() {
 			: ${(P)1::=$(( have + extra ))}
 			left=$(( left - cost - extra ))
 		}
+		# pi_park_card_trim PART LINES MAX: PART shows the end of the array LINES. When that cuts
+		# it, gives back the rows of blank lines at the cut, and of the lines before a paragraph
+		# that starts within MAX lines of it, so the text doesn't start mid-table or mid-list.
+		pi_park_card_trim() {
+			local -a lines=("${(@P)2}")
+			local -i n=${(P)1} max=$3 drop=0 k
+			(( n && n < ${#lines} )) || return
+			lines=("${(@)lines[-n,-1]}")
+			for (( k = 1; k < n; k++ )); do
+				if [[ -z ${${lines[k]//$'\e'\[[0-9;:]#m/}//[[:space:]]/} ]]; then
+					drop=k
+				elif (( drop || k >= max )); then
+					break
+				fi
+			done
+			: ${(P)1::=$(( n - drop ))}
+			left+=$drop
+		}
 		pi_park_card_fit n_latest $(( ${#latest_lines} < 6 ? ${#latest_lines} : 6 ))
 		pi_park_card_fit n_opening $(( ${#opening_lines} < 3 ? ${#opening_lines} : 3 ))
 		if (( ${#first_lines} )); then
@@ -296,6 +314,10 @@ pi_park_card_draw() {
 		pi_park_card_fit n_context $(( ${#context_lines} < 2 ? ${#context_lines} : 2 ))
 		pi_park_card_fit n_first $(( ${#first_lines} < 3 ? ${#first_lines} : 3 ))
 		pi_park_card_fit n_latest $(( ${#latest_lines} < 15 ? ${#latest_lines} : 15 ))
+		# Trimmed before the steps are counted, so they get the rows given back.
+		# agent-default (not a user rule): 2026-12-21. At most 3 lines dropped to reach a paragraph.
+		pi_park_card_trim n_context context_lines 0
+		pi_park_card_trim n_latest latest_lines $(( n_latest / 2 < 3 ? n_latest / 2 : 3 ))
 		# The steps: the latest that fit, after a line counting the rest.
 		local -i cost=0 total=0 shown=0
 		for item in $entries; do
@@ -328,6 +350,8 @@ pi_park_card_draw() {
 		pi_park_card_fit n_latest ${#latest_lines}
 		pi_park_card_fit n_opening $(( ${#opening_lines} < 6 ? ${#opening_lines} : 6 ))
 		pi_park_card_fit n_context $(( ${#context_lines} < 4 ? ${#context_lines} : 4 ))
+		pi_park_card_trim n_context context_lines 0
+		pi_park_card_trim n_latest latest_lines $(( n_latest / 2 < 3 ? n_latest / 2 : 3 ))
 		# Rows still free pad the prompts' bands, as Pi pads a user message.
 		local -i pad_first=0 pad_opening=0
 		(( n_opening && opening_code == U && left >= 2 )) && { pad_opening=1; left=$(( left - 2 )); }
@@ -350,7 +374,14 @@ pi_park_card_draw() {
 			done
 			case $cut in
 				1) out+=$'\e['"$(( row - 1 ))"';'"$cols"'H'"$user_bg$muted…$R" ;;
-				2) out+=$'\e['"$first_row"$';1H'"$muted…$R" ;;
+				2)
+					# Beside a list's marker it would read as part of it, so it takes the blank row above.
+					l=${1//($'\e'\[[0-9;:]#m|$'\e'\]8;[^$'\a\e']#($'\a'|$'\e'\\))/}
+					if (( sep && first_row > top )) && [[ $l == [[:space:]]#([-*•]|[0-9]##.)[[:space:]]* ]]; then
+						out+=$'\e['"$(( first_row - 1 ))"$';2H'"$muted…$R"
+					else
+						out+=$'\e['"$first_row"$';1H'"$muted…$R"
+					fi ;;
 			esac
 		}
 		# pi_park_card_band PAD CUT LINE...: a prompt on its band, padded when PAD is set.
@@ -397,22 +428,9 @@ pi_park_card_draw() {
 		fi
 		if (( n_latest )); then
 			pi_park_card_gap
-			local -a shown_lines=("${(@)latest_lines[-n_latest,-1]}")
-			if (( n_latest < ${#latest_lines} )); then
-				# A cut reply starts at a paragraph when one starts in its first few lines, rather
-				# than in the middle of a table or list.
-				# agent-default (not a user rule): 2026-12-21. At most 3 rows left blank for it.
-				for (( i = 2; i <= n_latest / 2 + 1 && i <= 4; i++ )); do
-					if [[ -z ${${shown_lines[i - 1]//$'\e'\[[0-9;:]#m/}//[[:space:]]/} ]]; then
-						shown_lines=("${(@)shown_lines[i,-1]}")
-						row+=$(( i - 1 ))
-						break
-					fi
-				done
-			fi
-			pi_park_card_lines $(( n_latest < ${#latest_lines} ? 2 : 0 )) "${(@)shown_lines}"
+			pi_park_card_lines $(( n_latest < ${#latest_lines} ? 2 : 0 )) "${(@)latest_lines[-n_latest,-1]}"
 		fi
-		unfunction pi_park_card_fit pi_park_card_gap pi_park_card_band pi_park_card_lines
+		unfunction pi_park_card_fit pi_park_card_trim pi_park_card_gap pi_park_card_band pi_park_card_lines
 	fi
 
 	if (( box >= 1 && cols > 10 )); then

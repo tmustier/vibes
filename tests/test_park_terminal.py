@@ -511,5 +511,49 @@ elif key == b"e":
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
 
 
+class ParkCardRowsTest(unittest.TestCase):
+    """The card drawn at a pane size, as the text on each row (from 1)."""
+
+    def draw(self, parts, rows=30, cols=80):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "card"
+            card.write_bytes("\0".join(["3", "fullscreen", "name", "/work", "model", "", "", "", ""]).encode())
+            Path(f"{card}.d").mkdir()
+            Path(f"{card}.d/{cols}").write_bytes("\0".join(f"{code}\x1f{body}" for code, body in parts).encode())
+            master, slave = pty.openpty()
+            try:
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+                script = 'zmodload zsh/datetime; source "$1"; pi_park_card_load "$2"; pi_park_card_draw waiting ""'
+                library = WRAPPER.parent / "lib/pi-park-card.zsh"
+                # The card goes to a pipe, so all of it is read once zsh exits.
+                drawn = subprocess.run(["zsh", "-fc", script, "zsh", str(library), str(card)],
+                                       stdin=slave, stdout=subprocess.PIPE, check=True).stdout.decode()
+            finally:
+                os.close(master)
+                os.close(slave)
+        screen = {}
+        for row, col, text in re.findall(r"\x1b\[(\d+);(\d+)H((?:(?!\x1b\[\d+;\d+H).)*)", drawn, re.S):
+            line = screen.setdefault(int(row), [" "] * cols)
+            for i, char in enumerate(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)):
+                if int(col) - 1 + i < cols:
+                    line[int(col) - 1 + i] = char
+        return [""] + ["".join(screen.get(row, [])).rstrip() for row in range(1, rows + 1)]
+
+    def test_context_cut_at_a_blank_line_takes_one_row(self):
+        screen = self.draw([("F", " first"), ("C", " The gap.\n\n Shall I make the fix?"), ("U", " yes"),
+                            *[("T", f"  step {i}") for i in range(30)], ("R", " Done.")])
+        row = screen.index("…Shall I make the fix?")
+        self.assertEqual(screen[row - 1], "")
+        self.assertNotIn("…", screen)
+
+    def test_rows_freed_by_a_cut_reply_go_to_the_steps(self):
+        reply = "\n".join([f" intro {i}" for i in range(10)] + ["", *[f" - item {i}" for i in range(13)]])
+        screen = self.draw([("U", " a prompt"), *[("T", f"  step {i}") for i in range(30)], ("R", reply)])
+        first = screen.index(" - item 0")
+        # One row between the steps and the reply, holding the mark of the cut.
+        self.assertEqual(screen[first - 2:first], ["  step 29", " …"])
+        self.assertEqual(screen[first + 12], " - item 12")
+
+
 if __name__ == "__main__":
     unittest.main()
