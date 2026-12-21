@@ -123,7 +123,9 @@ pi_park_card_draw() {
 	pi_park_card_since=$REPLY
 	age=$REPLY
 	title=$pi_park_card[2]
-	local where=${pi_park_card[3]/#$HOME/~} rest=""
+	local where=$pi_park_card[3] rest=""
+	# Spelled out: in a `local` assignment zsh expands a `~` replacement back into $HOME.
+	[[ -n $HOME && ( $where == $HOME || $where == $HOME/* ) ]] && where="~${where#$HOME}"
 	[[ -n $pi_park_card_branch ]] && rest+=" ($pi_park_card_branch)"
 	[[ -n $pi_park_card[4] ]] && rest+=" · $pi_park_card[4]"
 	# A long path loses its start rather than pushing the branch and model off the line.

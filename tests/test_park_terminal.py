@@ -376,8 +376,8 @@ elif key == b"e":
         self.assertNotIn(EDITOR_TOP, self.output[before:])
         self.assertEqual([run["hold"] for run in self.runs()], ["1", None], "only the first Pi holds its frames")
 
-    def park_with_card(self, mode="fullscreen"):
-        self.launch(args="", env=f"PARK_TEST_CARD={mode} PI_PARK_PLACEHOLDER=0")
+    def park_with_card(self, mode="fullscreen", env=""):
+        self.launch(args="", env=f"PARK_TEST_CARD={mode} PI_PARK_PLACEHOLDER=0 {env}")
         self.wait_for(lambda: len(self.runs()) == 1)
         self.send(b"p")
         self.wait_for(lambda: b"any key resumes" in self.launched())
@@ -460,7 +460,10 @@ elif key == b"e":
         self.assert_gone([waiter] + helpers + sleepers)
 
     def test_regular_mode_leaves_the_card_before_pi_starts(self):
-        self.park_with_card("regular")
+        # The session's folder is the home folder here, so the card shows it as ~.
+        home = os.path.realpath(self.root)
+        self.park_with_card("regular", env=f"HOME={shlex.quote(home)}")
+        self.assertIn(b"\x1b[3;2H\x1b[2m~ \xc2\xb7 model-x", self.launched())
         mark = len(self.output)
         self.send(b"x")
         self.wait_for(lambda: len(self.runs()) == 2)
