@@ -57,8 +57,6 @@ LAUNCH_AGENTS="$HOME/Library/LaunchAgents"
 AGENT_TIMEOUT_SECONDS=1800 # agent-default (not a user rule): 2026-09-28
 CHECK_TIMEOUT_SECONDS=120 # agent-default (not a user rule): 2026-09-28
 AGENT_MODEL="openai-codex/gpt-6.1-sol:medium" # default; preserve the selected route below
-PI_1_MARKER="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes-pi-1.0.0-verified.json"
-MCP_BEFORE="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes-pi-1.0.0-mcp-before.json"
 
 RESULTS=()
 
@@ -382,32 +380,6 @@ prune_pi_versions() {
 	done
 }
 
-# The first update to the Pi 1.0 pin runs a Pi agent that checks the MCP migration and repairs
-# sign-ins, and writes the marker only once scripts/verify-pi-1-migration.mjs accepts the run. The
-# MCP servers connected before Pi moved are the baseline; a retry keeps the original one. `mcp list`
-# exits 1 when any server needs sign-in, with complete JSON.
-pi_1_migration_needed() { [ ! -f "$PI_1_MARKER" ] && [ "$(pinned_pi)" = 1.0.0 ]; }
-
-capture_pi_1_baseline() {
-	[ -s "$MCP_BEFORE" ] && return 0
-	"$(pi_bin)" mcp list --json >"$MCP_BEFORE" 2>/dev/null
-	[ -s "$MCP_BEFORE" ]
-}
-
-run_pi_1_migration() {
-	[ "$("$(pi_bin)" --version)" = 1.0.0 ] || { echo "Pi 1.0.0 is not installed"; return 1; }
-	local run prompt
-	run=$(mktemp -d "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/vibes-pi-1-XXXXXX") || return 1
-	prompt="$(<"$VIBES/docs/pi-1-migration-agent.md")
-
-Pre-upgrade \`pi mcp list --json\` output: $MCP_BEFORE
-Subagent proof file: $run/subagent-proof.txt"
-	echo "--- starting a Pi 1.0 migration agent; private record: $run"
-	(cd "$run" && perl -e 'alarm shift; exec @ARGV' "$AGENT_TIMEOUT_SECONDS" "$(pi_bin)" --mode json --session-dir "$run/sessions" -p "$prompt" >"$run/events.jsonl" 2>"$run/stderr.log") || return 1
-	"$(pi_bin)" mcp list --json >"$run/after.json" 2>/dev/null
-	node "$VIBES/scripts/verify-pi-1-migration.mjs" "$MCP_BEFORE" "$run/after.json" "$run/events.jsonl" "$PI_1_MARKER" "$run/subagent-proof.txt" && rm -f "$MCP_BEFORE"
-}
-
 # Settings the shared templates set, against the templates as they were before the packages updated.
 sync_settings() {
 	node "$VIBES/scripts/sync-settings.mjs" "$1" "$VIBES" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}" &&
@@ -579,10 +551,8 @@ cmd_hotfix_check() {
 	step ui-harness update_ui_harness
 	step agent-skills update_agent_skills
 	step retired-tools remove_retired_tools
-	! pi_1_migration_needed || step mcp-before capture_pi_1_baseline
 	step pi install_pinned_pi
 	step startup cmd_check
-	! pi_1_migration_needed || step pi-1-migration run_pi_1_migration
 	update_mac_app
 	local failed=() row
 	for row in "${RESULTS[@]}"; do
@@ -1208,7 +1178,6 @@ cmd_update() {
 	step ui-harness update_ui_harness
 	step agent-skills update_agent_skills
 	step retired-tools remove_retired_tools
-	! pi_1_migration_needed || step mcp-before capture_pi_1_baseline
 	step pi install_pinned_pi
 	step models update_models
 	step update-job install_update_job
@@ -1218,7 +1187,6 @@ cmd_update() {
 	step mcp-broker sync_mcp_broker
 	INVENTORY=$(mktemp)
 	step startup cmd_check
-	! pi_1_migration_needed || step pi-1-migration run_pi_1_migration
 	update_mac_app
 	# Keep the last valid startup report locally so a failed upload can retry without another
 	# full update. This raw file stays on the Mac; scripts/inventory shapes/redacts uploads.

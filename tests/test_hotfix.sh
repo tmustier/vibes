@@ -43,8 +43,6 @@ run() {
 		remove_retired_tools() { echo retired-tools >>"$scratch/calls"; }
 		install_pinned_pi() { echo pi >>"$scratch/calls"; }
 		cmd_check() { echo startup >>"$scratch/calls"; [ ! -e "$scratch/startup-fails" ]; }
-		capture_pi_1_baseline() { echo mcp-before >>"$scratch/calls"; }
-		run_pi_1_migration() { echo pi-1-migration >>"$scratch/calls"; touch "$PI_1_MARKER"; }
 		pi_bin() { echo "$scratch/pi"; }
 		pi_bins() { echo "$scratch/pi"; [ ! -e "$scratch/second-pi" ] || echo "$scratch/second-pi"; }
 		pi_running() { [ -e "$scratch/pi-running" ]; }
@@ -66,7 +64,7 @@ check "no hotfix tags: nothing runs" '[ -z "$(calls)" ] && [ ! -e "$scratch/log"
 
 (cd "$scratch/work" && hotfix hotfix-20260101-000000 "Fix the MCP login")
 run
-check "new hotfix: the narrow update runs migration once" '[ "$(calls)" = "packages rolling-packages claude-code amp settings helpers shell ui-harness agent-skills retired-tools mcp-before pi startup pi-1-migration mac-app " ]'
+check "new hotfix: the narrow update runs once" '[ "$(calls)" = "packages rolling-packages claude-code amp settings helpers shell ui-harness agent-skills retired-tools pi startup mac-app " ]'
 check "new hotfix: recorded" '[ "$(applied)" = hotfix-20260101-000000 ]'
 check "new hotfix: the user is told what it fixes" 'grep -q "Fix the MCP login. Restart Pi" "$HOME/.pi/agent/vibes-update.json"'
 rm -f "$scratch/calls"

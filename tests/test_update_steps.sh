@@ -148,18 +148,16 @@ cp "$scratch/migration/scripts/inventory" "$scratch/migration/scripts/work-shape
 migration_update() {
 	(
 		source scripts/vibes
-		VIBES=$scratch/migration LOG_FILE=$scratch/migration-log STATUS_FILE=$scratch/migration-status.json NOTES_FILE=$scratch/migration-notes VIBES_UPDATE_LOCKED=1 PI_1_MARKER=$scratch/migration-marker
-		for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript capture_pi_1_baseline sync_mcp_broker; do eval "$f() { :; }"; done
+		VIBES=$scratch/migration LOG_FILE=$scratch/migration-log STATUS_FILE=$scratch/migration-status.json NOTES_FILE=$scratch/migration-notes VIBES_UPDATE_LOCKED=1
+		for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo cmd_check osascript sync_mcp_broker; do eval "$f() { :; }"; done
 		update_workspace() { return "${WORKSPACE_RESULT:-0}"; }
 		install_pinned_pi() { return "${PI_RESULT:-0}"; }
-		run_pi_1_migration() { touch "$PI_1_MARKER"; }
 		export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$(mktemp -d) VIBES_UPDATE_RESULTS=$'packages\tok\t\n'
 		cmd_update
 	) >/dev/null 2>&1
 	node -e "const s=require(process.argv[1]); console.log(s.steps.map(x=>x.name).join(' '))" "$scratch/migration-status.json"
 }
-check "first 1.0 update: baseline before Pi moves, migration after the startup check" '[ "$(migration_update)" = "packages claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools mcp-before pi models update-job hotfix-job refresh-job workspace mcp-broker startup pi-1-migration telemetry usage-telemetry work-shape-telemetry" ]'
-check "verified laptop: no migration steps" '[ "$(migration_update)" = "packages claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools pi models update-job hotfix-job refresh-job workspace mcp-broker startup telemetry usage-telemetry work-shape-telemetry" ]'
+check "update steps, in order" '[ "$(migration_update)" = "packages claude-code amp rolling-packages settings helpers shell terminal-browser ui-harness agent-skills retired-tools pi models update-job hotfix-job refresh-job workspace mcp-broker startup telemetry usage-telemetry work-shape-telemetry" ]'
 
 # A local app needs Pi and startup to succeed, not every maintenance task.
 mkdir -p "$scratch/migration/mac" "$VIBES_APP_PATH"
@@ -206,7 +204,6 @@ pending_update() {
 		VIBES=$scratch/migration LOG_FILE=$scratch/pending-log STATUS_FILE=$PI_CODING_AGENT_DIR/vibes-update.json NOTES_FILE=$scratch/pending-notes VIBES_UPDATE_LOCKED=1
 		for f in load_nvm ensure_claude_code ensure_amp refresh_rolling_packages sync_settings update_helpers ensure_shell_extras install_pinned_pi update_models update_terminal_browser update_workspace update_ui_harness update_agent_skills remove_retired_tools install_update_job install_hotfix_job install_refresh_job update_repo sync_mcp_broker; do eval "$f() { :; }"; done
 		update_models() { return "$models_code"; }
-		pi_1_migration_needed() { return 1; }
 		cmd_check() { printf '{}\n' >"$INVENTORY"; return "$startup_code"; }
 		osascript() { echo notification >>"$scratch/notifications"; }
 		export VIBES_UPDATE_CONTINUED=1 VIBES_UPDATE_PREVIOUS=$(mktemp -d) VIBES_UPDATE_RESULTS=$'homebrew\tok\t\n'

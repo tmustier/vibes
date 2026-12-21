@@ -285,7 +285,7 @@ class Collector:
 
     def scan(self):
         pending = []
-        roots = [self.agent / "sessions", *self.agent.glob("vibes-pi-1-*/sessions")]
+        roots = [self.agent / "sessions"]
         for session_root in roots:
             # The configured sessions root may be a symlink (for example to another disk).
             # os.walk does not follow nested directory links, so it cannot recurse in a loop.

@@ -467,17 +467,16 @@ else:
 
     def test_discovery_excludes_package_fixtures_and_requires_custom_references(self):
         self.session("sessions/real.jsonl", [assistant("real")])
-        self.session("vibes-pi-1-ABC123/sessions/migration.jsonl", [assistant("migration")])
         custom = self.session("custom-dir/child.jsonl", [assistant("child")])
         for directory in ("git/package/tests", "npm/package", "extensions/package", "node_modules/package", "other"):
             self.session(directory + "/fixture.jsonl", [assistant(directory)])
-        self.assertEqual(self.bucket()["models"][0]["records"], 2)
+        self.assertEqual(self.bucket()["models"][0]["records"], 1)
         result = entry("child-ref", message=dict(role="toolResult", toolName="subagent", toolCallId="c",
             details=dict(results=[dict(sessionFile=str(custom), usage=tokens())])))
         self.session("sessions/reference.jsonl", [result])
-        self.assertEqual(self.bucket()["models"][0]["records"], 3)
+        self.assertEqual(self.bucket()["models"][0]["records"], 2)
         self.restart()
-        self.assertEqual(self.bucket()["models"][0]["records"], 3)
+        self.assertEqual(self.bucket()["models"][0]["records"], 2)
 
     def test_builtin_source_labels_are_not_paths_relative_to_collector_cwd(self):
         (self.agent / "vibes-inventory.json").write_text(json.dumps({

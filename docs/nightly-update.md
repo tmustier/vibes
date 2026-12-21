@@ -76,7 +76,7 @@ When the job owner must act (held work waits on them, a broken rolling release r
 
 These come from the update pull requests before this job existed (0.99.0 to 1.5.2) and from its trial on 12 November 2026.
 
-- Seven of twelve updates were routine: pins only, merged as they were. The other five were not. 0.99.0 moved everyone to native MCP; 1.0.0 needed a credential migration on each Mac, run by `vibes update` (`docs/pi-1-migration-agent.md`); 1.4 broke Contextimate; 1.5.0 waited on an unreleased pi-subagents fix and used a `github:` pin until it shipped; 1.5.2 needed a Surf native-host migration.
+- Seven of twelve updates were routine: pins only, merged as they were. The other five were not. 0.99.0 moved everyone to native MCP; 1.0.0 needed a credential migration on each Mac, run by `vibes update`; 1.4 broke Contextimate; 1.5.0 waited on an unreleased pi-subagents fix and used a `github:` pin until it shipped; 1.5.2 needed a Surf native-host migration.
 - CI was green on a broken build twice. On 1.0.0 background subagents could not start. On 1.4 Contextimate failed on the first model request, and only on a production install (`npm ci --omit=dev`). A real prompt with tools and a background worker, against the production install, caught both. The startup check alone does not prove an update.
 - A Pi release a few hours old is often followed by a fix release within a day (0.99.0 to 0.99.1 in an hour, 1.5.1 to 1.5.2 in 13 hours). Waiting a night before taking a new Pi minor or major release is a reasonable call; say so in the report.
 - Once an agent designed a new fix for a problem that already had an upstream issue and an open pull request.

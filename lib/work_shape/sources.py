@@ -50,7 +50,7 @@ def roots(agent: Path):
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home() / ".claude").expanduser()
     codex = Path(os.environ.get("CODEX_HOME") or home() / ".codex").expanduser()
     return {
-        "pi": [agent / "sessions", *sorted(agent.glob("vibes-pi-1-*/sessions"))],
+        "pi": [agent / "sessions"],
         "claude": [claude / "projects"],
         "codex": [codex / "sessions", codex / "archived_sessions"],
     }

@@ -123,8 +123,7 @@ older collectors after a rollback. The next current collector rebuilds the index
 before scanning. Index changes, monthly aggregates and file offsets share the
 collection transaction, so an interrupted run can retry without losing work.
 
-Discovery visits only `<agent>/sessions/` and the Vibes Pi migration roots
-`<agent>/vibes-pi-1-*/sessions/`, including their nested forks. It does not discover
+Discovery visits only `<agent>/sessions/`, including nested forks. It does not discover
 sessions inside installed `git`, `npm`, `extensions`, or `node_modules` trees.
 The sessions root may be a symlink, and linked files are deduplicated normally;
 nested directory symlinks are not recursively followed. Custom session directories outside those known roots
@@ -403,7 +402,7 @@ and trimmed logs and lists patterns that matched nothing.
 
 | Source | Read from | Coverage when absent |
 | --- | --- | --- |
-| Pi | `<agent>/sessions/`, `<agent>/vibes-pi-1-*/sessions/` | `missing` |
+| Pi | `<agent>/sessions/` | `missing` |
 | Claude Code | `$CLAUDE_CONFIG_DIR` or `~/.claude`, `projects/` | `missing` |
 | Codex | `$CODEX_HOME` or `~/.codex`, `sessions/` and `archived_sessions/` (`.zst` needs Python 3.14) | `missing` |
 | Amp | the signed-in `amp` CLI: the person's own threads, cloud orb threads included | `missing` |

@@ -292,16 +292,6 @@ With Pi's bundled CLI, a foreground child could leave a provider WebSocket open 
 
 Pi 1.5.2 is paired with pi-subagents 0.88.0. The [upstream fix (#3141)](https://github.com/nicobailon/pi-subagents/pull/3141) was released in 0.85.0, so the temporary Git commit pin is no longer needed. After updating, run `vibes check` and a real subagent task, and confirm the parent process exits normally.
 
-## Pi 1.0 migration on an existing Mac
-
-Pi 1.0 stores MCP OAuth credentials per server name and URL. The first connection moves credentials stored under a URL alone to that server, after which Pi 0.99.2 may report the server as needing sign-in: do not downgrade without restoring an earlier credential backup. When several server names share one URL, check each account separately.
-
-The first `vibes update` with the Pi 1.0 pin saves `pi mcp list --json` to `~/.pi/agent/vibes-pi-1.0.0-mcp-before.json` before installing Pi. After `vibes check`, it starts a Pi agent (`docs/pi-1-migration-agent.md`) with the user's model and full tools in a private `~/.pi/agent/vibes-pi-1-*` directory. The agent compares the MCP connections with that baseline, completes OAuth sign-ins with UI Harness where it can, calls a read-only MCP tool, and delegates a worker to prove background subagents start. `scripts/verify-pi-1-migration.mjs` then writes `vibes-pi-1.0.0-verified.json` only if every server connected before the upgrade still connects, the agent called a shell tool and `subagent`, and the worker wrote its proof file. Otherwise `vibes status` shows `pi-1-migration` failed, the run directory stays for diagnosis (it is never sent to telemetry), and the next update retries against the same baseline. Servers that were already unavailable do not count as a regression.
-
-If a sign-in cannot finish unattended, complete the approval named in the run record, then rerun `vibes update`. Do not remove a working account or personal package to make the check pass. The check does not exercise the interactive TUI or session resume: open a fresh Pi session for those.
-
-The bundled pi-subagents pin is newer than 0.74.0 and includes the upstream fix for Pi 1.0's removed `pi-agent-core/node` export. 0.74.0 also replaced `workflowScript` and `workflowScriptPath` with `workflow`; migrate personal workflow scripts that use them. Ordinary worker and oracle calls are unchanged.
-
 ## Native MCP after Pi 0.99.0
 
 Pi now connects MCP servers itself. The old `pi-mcp-adapter` reads `~/.pi/agent/mcp-adapter.json`; native Pi reads `~/.pi/agent/mcp.json` (or a trusted project's `.pi/mcp.json`). Merely upgrading Pi does not move any servers. Leaving the adapter installed may also duplicate the `/mcp` command. Vibes retains its adapter-specific per-send approval during this transition, but an adapter session does not gain native codemode access to the old server entries. [Pi's MCP reference](https://github.com/earendil-works/pi/blob/v0.99.0/packages/coding-agent/docs/mcp.md) documents native config, supported fields and OAuth.

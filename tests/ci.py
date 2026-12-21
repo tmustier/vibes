@@ -58,7 +58,6 @@ SUITES = {
         "python3 tests/test_papercut.py",
         "python3 tests/test_send_gate.py",
         "python3 tests/test_imessage.py",
-        "node tests/test_pi_1_migration.mjs",
         "node tests/test_agent_skills.mjs",
         "npx --no-install jiti tests/test_ui_harness.mjs",
         "node tests/test_retired_tools.mjs",
