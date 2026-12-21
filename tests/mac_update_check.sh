@@ -28,7 +28,6 @@ EVIDENCE=${1:-$HOME/vibes-mac-check}
 shift || true
 [ "${1:-}" = -- ] && shift
 extra=("$@")
-PROMPT_TIMEOUT_SECONDS=1200 # agent-default (not a user rule): 2026-11-12
 
 # A fixed folder, so a sign-in a killed run left behind is found and returned by the next run.
 ROOT=$HOME/.vibes-mac-check
@@ -58,8 +57,53 @@ give_back_sign_in() {
 		;;
 	esac
 }
+# There is no time limit: whoever runs the test stops a run they judge stuck (docs/nightly-update.md),
+# and a stopped run fails. It first stops everything it started, so nothing keeps using the sign-in
+# after it goes back.
+# Everything this run started, as PIDs: its descendants, found by parent before anything is stopped
+# (a stopped parent's children move to launchd; Pi's background workers run in their own process
+# groups), and any process already orphaned that works in this run's folders.
+run_processes() {
+	local snapshot pid ppid found=" $$ " changed=1 path self root evidence
+	self=$(sh -c 'echo $PPID') # this subshell (macOS's bash 3.2 has no BASHPID)
+	# lsof reports real paths (/private/tmp, not /tmp).
+	root=$(cd "$ROOT" 2>/dev/null && pwd -P) || root=$ROOT
+	evidence=$(cd "$EVIDENCE" 2>/dev/null && pwd -P) || evidence=$EVIDENCE
+	snapshot=$(ps -axo pid=,ppid=)
+	while [ $changed = 1 ]; do
+		changed=0
+		while read -r pid ppid; do
+			[[ $found == *" $ppid "* && $found != *" $pid "* ]] || continue
+			found+="$pid "
+			changed=1
+		done <<<"$snapshot"
+	done
+	while read -r line; do
+		case $line in
+		p*) pid=${line#p} ;;
+		n*)
+			path=${line#n}
+			[[ $path == "$root" || $path == "$root"/* || $path == "$evidence" || $path == "$evidence"/* ]] && found+="$pid "
+			;;
+		esac
+	done < <(lsof -a -d cwd -Fpn 2>/dev/null)
+	for pid in $found; do
+		[ "$pid" = $$ ] || [ "$pid" = "$self" ] || echo "$pid"
+	done | sort -u
+}
+stop_run_processes() {
+	local pids
+	pids=$(run_processes)
+	[ -z "$pids" ] || kill -KILL $pids 2>/dev/null || true
+}
 give_back_sign_in || exit 1
-trap 'status=$?; give_back_sign_in || status=1; exit $status' EXIT
+trap 'status=$?; stop_run_processes; give_back_sign_in || status=1; exit $status' EXIT
+for signal in HUP INT TERM; do
+	# shellcheck disable=SC2064 # the signal name is fixed now
+	trap "echo; echo 'STOPPED: the test was stopped before it finished'; exit 1" $signal
+done
+# A step that may run long runs in the background, so a stop does not wait for it to finish.
+stoppable() { "$@" & wait $!; }
 rm -rf "$EVIDENCE" && mkdir -p "$EVIDENCE/work" "$VIBES"
 
 step() { echo; echo "=== $*"; }
@@ -124,7 +168,7 @@ prompt="This is an automated check of a freshly installed Pi. Nobody is watching
 Reply with one line saying which steps worked."
 start=$(date +%s)
 pi_status=0
-(cd "$EVIDENCE/work" && perl -e 'alarm shift; exec @ARGV' "$PROMPT_TIMEOUT_SECONDS" pi --mode json --model openai-codex/gpt-6.1-sol --thinking medium --session-dir "$EVIDENCE/sessions" -p "$prompt" >"$EVIDENCE/events.jsonl" 2>"$EVIDENCE/stderr.log") || pi_status=$?
+stoppable bash -c 'cd "$1" && shift && exec "$@"' _ "$EVIDENCE/work" pi --mode json --model openai-codex/gpt-6.1-sol --thinking medium --session-dir "$EVIDENCE/sessions" -p "$prompt" >"$EVIDENCE/events.jsonl" 2>"$EVIDENCE/stderr.log" || pi_status=$?
 echo "prompt took $(($(date +%s) - start))s; pi exited with status $pi_status"
 node -e '
 	const events = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } });
@@ -137,7 +181,7 @@ node "$VIBES/tests/mac_update_check.mjs" verify "$EVIDENCE"
 if [ ${#extra[@]} -gt 0 ]; then
 	step "Extra check: ${extra[*]}"
 	# Same setup: Pi and Vibes installed, PI_CODING_AGENT_DIR set, the sign-in present.
-	(cd "$EVIDENCE/work" && "${extra[@]}") || { echo "EXTRA CHECK FAILED"; exit 1; }
+	stoppable bash -c 'cd "$1" && shift && exec "$@"' _ "$EVIDENCE/work" "${extra[@]}" || { echo "EXTRA CHECK FAILED"; exit 1; }
 fi
 echo
 echo "MAC CHECK PASSED (pi $pinned, node $(node -v), evidence in $EVIDENCE)"
