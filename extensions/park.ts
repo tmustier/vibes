@@ -1,7 +1,8 @@
 import { feature } from "../lib/feature.ts";
 /**
- * Park idle Pi sessions: the process exits (freeing its memory) while the rendered
- * transcript stays on screen, and a keypress brings it back. Opt-in: parking requires
+ * Park idle Pi sessions: the process exits (freeing its memory), the launcher shows a card
+ * about the session (scripts/lib/pi-park-card.zsh), and a keypress brings it back, keeping
+ * the key and anything typed while Pi loads in the editor. Opt-in: parking requires
  * launching Pi through scripts/pi-park (see the README), which keeps the terminal and
  * relaunches `pi --session <file>` on demand.
  *
@@ -125,6 +126,68 @@ export function resumeCommand(rawArgs: string[], session: ResumeSession, process
 	return argv;
 }
 
+export interface ParkCard {
+	mode: "fullscreen" | "regular";
+	title: string;
+	cwd: string;
+	model: string;
+	prompt: string;
+	reply: string;
+}
+
+// agent-default (not a user rule): 2026-12-21. The card shows a few lines of each; the rest
+// would only be read and dropped by the waiter.
+const CARD_TEXT_LIMIT = 1_000;
+
+/**
+ * One line of plain text for the parked card: no terminal control characters, which the waiter
+ * prints as they are, no Markdown markers, and whitespace collapsed.
+ */
+export function cardText(text: string, limit = CARD_TEXT_LIMIT): string {
+	const plain = text
+		.replace(/```[^\n]*/g, " ")
+		.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+		.replace(/\*\*|__|`/g, "")
+		.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+	return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
+}
+
+type CardEntry = { type: string; message?: { role?: string; content?: unknown } };
+
+function messageText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.filter((block): block is { type: "text"; text: string } => block?.type === "text" && typeof block.text === "string")
+		.map((block) => block.text)
+		.join("\n");
+}
+
+/** The last prompt on the branch and the last reply with text after it. */
+export function lastExchange(entries: readonly CardEntry[]): { prompt: string; reply: string } {
+	let prompt = "";
+	let reply = "";
+	for (const entry of entries) {
+		if (entry.type !== "message" || entry.message === undefined) continue;
+		const text = messageText(entry.message.content);
+		if (!text.trim()) continue;
+		if (entry.message.role === "user") {
+			prompt = text;
+			reply = "";
+		} else if (entry.message.role === "assistant") {
+			reply = text;
+		}
+	}
+	return { prompt: cardText(prompt), reply: cardText(reply) };
+}
+
+/** NUL-separated: mode, title, cwd, model, prompt, reply (see scripts/lib/pi-park-card.zsh). */
+export function encodeParkCard(card: ParkCard): string {
+	return [card.mode, cardText(card.title), card.cwd, cardText(card.model), card.prompt, card.reply].join("\0");
+}
+
 /** NUL-separated, no trailing NUL: cwd, title, sessionFile, argv... (see bin/pi-wrapper). */
 export function encodeParkRecord(record: ParkRecord): string {
 	return [record.cwd, record.title, record.sessionFile, ...record.argv].join("\0");
@@ -226,6 +289,8 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 	// The command the launcher reports while parked, so a terminal restart reopens the session
 	// (scripts/lib/pi-park-wait.zsh): cwd, then argv, NUL-separated.
 	const resumeFile = `${parkFile}.resume`;
+	// What the launcher's waiter shows while parked (scripts/lib/pi-park-card.zsh).
+	const cardFile = `${parkFile}.card`;
 
 	pi.registerFlag("park-after", {
 		description: `Park automatically after this many idle minutes (default ${DEFAULT_PARK_AFTER_MINUTES}, 0 disables)`,
@@ -268,6 +333,17 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		}, process.cwd());
 		if (resume) writeFileSync(resumeFile, [ctx.cwd, ...resume].join("\0"));
 		else rmSync(resumeFile, { force: true });
+		const cliMode = parseArgs(process.argv.slice(2)).tuiMode;
+		const mode = (cliMode ?? pi.getSettings().tuiMode) === "regular" ? "regular" : "fullscreen";
+		const thinking = pi.getThinkingLevel();
+		const model = ctx.model ? `${ctx.model.id}${thinking && thinking !== "off" ? ` • ${thinking}` : ""}` : "";
+		writeFileSync(cardFile, encodeParkCard({
+			mode,
+			title: record.title,
+			cwd: ctx.cwd,
+			model,
+			...lastExchange(ctx.sessionManager.getBranch()),
+		}));
 		writeFileSync(parkFile, encodeParkRecord(record));
 		ctx.shutdown();
 	};
@@ -287,7 +363,7 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 	};
 
 	pi.registerCommand("park", {
-		description: "Park now (keeps the transcript on screen; any key wakes it). /park off|on toggles auto-park",
+		description: "Park now (frees memory; type to wake it). /park off|on toggles auto-park",
 		handler: async (args, ctx) => {
 			if (ctx.mode !== "tui") return;
 			const name = args.trim();
@@ -333,7 +409,9 @@ export default feature(import.meta.url, (pi: ExtensionAPI) => {
 		if (hold) setTimeout(() => hold.releaseAfterNextFrame(), 0);
 		writeFileSync(startedFile, "");
 		if (existsSync(draftFile)) {
-			ctx.ui.setEditorText(readFileSync(draftFile, "utf8"));
+			// Pi reads typing while it loads, so the editor may already hold what the user typed
+			// after waking it. The draft, which ends with the key that woke Pi, goes before that.
+			ctx.ui.setEditorText(readFileSync(draftFile, "utf8") + ctx.ui.getEditorText());
 			unlinkSync(draftFile);
 		}
 		unsubscribeInput = ctx.ui.onTerminalInput(() => {

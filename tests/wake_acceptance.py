@@ -190,7 +190,8 @@ class Scenario:
 
     def parked_on_screen(self):
         lines = [l for l in self.screen().splitlines() if l.strip()]
-        return bool(lines) and "parked · any key wakes it" in lines[-1]
+        # The parked card's last row, or the plain line when no card is shown.
+        return bool(lines) and ("any key resumes" in lines[-1] or "parked · any key wakes it" in lines[-1])
 
     # --- checks -----------------------------------------------------------------------------
     def check(self, ok, claim, evidence):

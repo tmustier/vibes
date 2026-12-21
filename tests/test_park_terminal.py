@@ -60,7 +60,9 @@ with log.open("a") as f:
     f.write(json.dumps(dict(pid=os.getpid(), ppid=os.getppid(), group=os.getpgrp(),
         foreground=os.tcgetpgrp(0), wrapper=os.environ["PI_PARK_WRAPPER_PID"],
         park=os.environ["PI_PARK_FILE"], args=sys.argv[1:], cwd=os.getcwd(),
-        hold=os.environ.get("PI_PARK_HOLD"))) + "\\n")
+        hold=os.environ.get("PI_PARK_HOLD"),
+        draft=(Path(os.environ["PI_PARK_FILE"] + ".draft").read_text()
+               if Path(os.environ["PI_PARK_FILE"] + ".draft").exists() else None))) + "\\n")
 print("\\033]0;pi - transparent-test\\007", end="", flush=True)
 if os.environ.get("PARK_TEST_STDERR"):
     print("RUNTIME-STDERR", file=sys.stderr, flush=True)
@@ -80,6 +82,12 @@ finally:
     if os.environ.get("PARK_TEST_FULLSCREEN"):
         print("\\033[?1049l", end="", flush=True)
 if key == b"p":
+    # Like the park extension: the card the waiter shows, and an unsent draft.
+    if os.environ.get("PARK_TEST_CARD"):
+        Path(os.environ["PI_PARK_FILE"] + ".card").write_bytes(b"\\0".join(s.encode() for s in [
+            os.environ["PARK_TEST_CARD"], "card-title", os.getcwd(), "model-x • high",
+            "the last prompt", "the start of the last reply"]))
+        Path(os.environ["PI_PARK_FILE"] + ".draft").write_text("half")
     # Like the park extension: the command a terminal restart resumes, cwd first.
     Path(os.environ["PI_PARK_FILE"] + ".resume").write_bytes(b"\\0".join(
         s.encode() for s in [os.getcwd(), "pi", "--session", "01a27f32-6112-7474-8223-0e9535c14a64"]))
@@ -146,7 +154,7 @@ elif key == b"e":
                     os.kill(pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-            for suffix in ("", ".wake", ".draft", ".started", ".resume", ".waiter"):
+            for suffix in ("", ".wake", ".draft", ".started", ".resume", ".waiter", ".card"):
                 Path(run["park"] + suffix).unlink(missing_ok=True)
         try:
             os.kill(self.shell, signal.SIGKILL)
@@ -367,6 +375,66 @@ elif key == b"e":
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
         self.assertNotIn(EDITOR_TOP, self.output[before:])
         self.assertEqual([run["hold"] for run in self.runs()], ["1", None], "only the first Pi holds its frames")
+
+    def park_with_card(self, mode="fullscreen"):
+        self.launch(args="", env=f"PARK_TEST_CARD={mode} PI_PARK_PLACEHOLDER=0")
+        self.wait_for(lambda: len(self.runs()) == 1)
+        self.send(b"p")
+        self.wait_for(lambda: b"any key resumes" in self.launched())
+        waiter, _ = self.waiter()
+        self.wait_for(lambda: os.tcgetpgrp(self.fd) == waiter)
+        return waiter
+
+    def test_parked_card_replaces_the_frozen_frame_and_keeps_the_wake_key(self):
+        self.park_with_card()
+        parked = self.launched()
+        self.assertNotIn(b"any key wakes it", parked)
+        card = parked[parked.rfind(ENTER_ALT):]
+        self.assertTrue(card, "the card is on the alternate screen, over the transcript Pi printed")
+        for text in (b"card-title", b"model-x \xe2\x80\xa2 high", b"the last prompt", b"the start of the last reply",
+                     b"parked just now"):
+            self.assertIn(text, card)
+        self.assertIn(f"\x1b[{ROWS - 2};3Hhalf".encode(), card, "the draft is in the box")
+        # Resizing the pane draws the card again at the new size.
+        mark = len(self.output)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 20, 40, 0, 0))
+        self.wait_for(lambda: b"\x1b[18;3Hhalf" in self.output[mark:])
+        self.assertIn("╰" + "─" * 38 + "╯", self.output[mark:].decode(errors="replace"))
+        # The key that wakes Pi is kept after the draft, and the card stays up while Pi loads.
+        mark = len(self.output)
+        self.send(b"x")
+        self.wait_for(lambda: len(self.runs()) == 2)
+        self.assertEqual(self.runs()[1]["draft"], "halfx")
+        self.assertEqual(self.runs()[1]["hold"], "1", "Pi holds its first frames over the card")
+        self.assertIn(b"resuming", self.output[mark:])
+        self.assertNotIn(LEAVE_ALT, self.output[mark:])
+        self.assert_foreground(self.runs()[1])
+        self.send(b"e")
+        self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
+
+    def test_control_keys_wake_without_typing_and_control_c_leaves_the_card(self):
+        self.park_with_card()
+        self.send(b"\x1b[A")
+        self.wait_for(lambda: len(self.runs()) == 2)
+        self.assertEqual(self.runs()[1]["draft"], "half", "an arrow key is not text")
+        self.send(b"p")
+        self.wait_for(lambda: self.launched().count(b"any key resumes") == 2)
+        mark = len(self.output)
+        self.send(b"\x03")
+        self.wait_for(lambda: b"WRAPPER-EXIT:130" in self.output)
+        closed = self.output[mark:]
+        self.assertLess(closed.find(LEAVE_ALT), closed.find(b"Parked session closed"))
+        self.assertEqual(list(self.root.glob("pi-park.*")), [])
+
+    def test_regular_mode_leaves_the_card_before_pi_starts(self):
+        self.park_with_card("regular")
+        mark = len(self.output)
+        self.send(b"x")
+        self.wait_for(lambda: len(self.runs()) == 2)
+        self.assertIn(b"\x1b[?25h" + LEAVE_ALT, self.output[mark:])
+        self.assertIsNone(self.runs()[1]["hold"])
+        self.send(b"e")
+        self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
 
 
 if __name__ == "__main__":

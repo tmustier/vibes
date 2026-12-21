@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import park, { decodeParkRecord, encodeParkRecord, holdFirstFrames, relaunchArgs, resumeCommand } from "../extensions/park.ts";
+import park, { cardText, decodeParkRecord, encodeParkRecord, holdFirstFrames, lastExchange, relaunchArgs, resumeCommand } from "../extensions/park.ts";
 import { homedir } from "node:os";
 
 const WRAPPER = new URL("../scripts/pi-park", import.meta.url).pathname;
@@ -191,6 +191,9 @@ function fakePi(env) {
 		getThinkingLevel() {
 			return "medium";
 		},
+		getSettings() {
+			return this.settings ?? {};
+		},
 	};
 }
 
@@ -208,6 +211,7 @@ function fakeCtx(overrides = {}) {
 			getSessionFile: () => "/sessions/s.jsonl",
 			getSessionId: () => "01a27f32-6112-7474-8223-0e9535c14a64",
 			getSessionDir: () => "/sessions",
+			getBranch: () => overrides.branch ?? [],
 		},
 		isIdle: () => true,
 		hasPendingMessages: () => false,
@@ -280,7 +284,17 @@ test("/park writes the record, names the session, and shuts down", async () => {
 	await withWrapperEnv(async (parkFile) => {
 		const pi = fakePi();
 		park(pi);
-		const ctx = fakeCtx({ editorText: "half-typed" });
+		const message = (role, content) => ({ type: "message", message: { role, content } });
+		const ctx = fakeCtx({
+			editorText: "half-typed",
+			branch: [
+				message("user", "first question"),
+				message("assistant", [{ type: "text", text: "first answer" }]),
+				message("user", [{ type: "text", text: "## Draft the\n**follow-up** email" }]),
+				message("assistant", [{ type: "toolCall", name: "read" }]),
+				message("assistant", [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "Here is the\n\n- draft\x1b[31m" }]),
+			],
+		});
 		await pi.command("deal follow-up", ctx);
 		assert.equal(ctx.shutdowns, 1);
 		assert.equal(pi.sessionName, "deal follow-up");
@@ -290,6 +304,14 @@ test("/park writes the record, names the session, and shuts down", async () => {
 		assert.equal(record.sessionFile, "/sessions/s.jsonl");
 		assert.deepEqual(record.argv.slice(-2), ["--session", "/sessions/s.jsonl"]);
 		assert.equal(readFileSync(`${parkFile}.draft`, "utf8"), "half-typed");
+		assert.deepEqual(readFileSync(`${parkFile}.card`, "utf8").split("\0"), [
+			"fullscreen",
+			"deal follow-up",
+			"/work",
+			"m • medium",
+			"Draft the follow-up email",
+			"Here is the draft [31m",
+		]);
 		assert.deepEqual(readFileSync(`${parkFile}.resume`, "utf8").split("\0"), [
 			"/work",
 			"pi",
@@ -299,14 +321,53 @@ test("/park writes the record, names the session, and shuts down", async () => {
 			"01a27f32-6112-7474-8223-0e9535c14a64",
 		]);
 
-		const restored = {};
+		// The launcher's waiter adds the key that woke Pi to the draft; Pi read more typing as it loaded.
+		writeFileSync(`${parkFile}.draft`, "half-typed a");
+		const restored = { editorText: "nd more" };
 		assert.equal(existsSync(`${parkFile}.started`), false);
 		pi.events.get("session_start")({ reason: "startup" }, fakeCtx(restored));
 		assert.equal(existsSync(`${parkFile}.started`), true, "tells the launcher Pi has started");
-		assert.equal(restored.restored, "half-typed");
+		assert.equal(restored.restored, "half-typed and more");
 		assert.equal(existsSync(`${parkFile}.draft`), false);
 		pi.events.get("session_shutdown")({}, fakeCtx());
 	});
+});
+
+test("/park records the tui mode the relaunched Pi will use", async () => {
+	for (const [argv, settings, mode] of [
+		[[], { tuiMode: "regular" }, "regular"],
+		[["--tui-mode", "fullscreen"], { tuiMode: "regular" }, "fullscreen"],
+		[["--tui-mode", "regular"], {}, "regular"],
+	]) {
+		await withWrapperEnv(async (parkFile) => {
+			const savedArgv = process.argv;
+			process.argv = [savedArgv[0], "pi", ...argv];
+			try {
+				const pi = fakePi();
+				pi.settings = settings;
+				park(pi);
+				await pi.command("", fakeCtx());
+				assert.equal(readFileSync(`${parkFile}.card`, "utf8").split("\0")[0], mode);
+			} finally {
+				process.argv = savedArgv;
+			}
+		});
+	}
+});
+
+test("card text is one plain line without control characters", () => {
+	assert.equal(cardText("# Title\n\n> quote\n1. **one**\n```ts\ncode()\n```\n\x1b]0;evil\x07\u009b2J"), "Title quote one code() ]0;evil 2J");
+	assert.equal(cardText("abcdef", 4), "abc…");
+	assert.deepEqual(lastExchange([]), { prompt: "", reply: "" });
+	assert.deepEqual(
+		lastExchange([
+			{ type: "message", message: { role: "user", content: "old" } },
+			{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "old reply" }] } },
+			{ type: "compaction", summary: "x" },
+			{ type: "message", message: { role: "user", content: "new, unanswered" } },
+		]),
+		{ prompt: "new, unanswered", reply: "" },
+	);
 });
 
 test("/park asks before parking a Slack or Pinet connected session", async () => {

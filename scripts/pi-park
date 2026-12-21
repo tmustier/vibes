@@ -1,9 +1,10 @@
 #!/bin/zsh
 # Opt-in wrapper for extensions/park.ts. Runs the real pi; when a session is parked, keeps the
-# terminal exactly as pi left it and waits for a keypress, a touch of "$PI_PARK_FILE.wake", or
+# terminal and waits for a keypress, a touch of "$PI_PARK_FILE.wake", or
 # one of the session's wake-ups (extensions/wake.ts writes them to "$PI_PARK_FILE.wakeon")
 # before relaunching pi on the parked session. On the first start it paints a placeholder of
-# Pi's editor while Pi loads (scripts/lib/pi-park-placeholder.zsh).
+# Pi's editor while Pi loads (scripts/lib/pi-park-placeholder.zsh); while parked, its waiter
+# shows a card about the session instead of Pi's last frame (scripts/lib/pi-park-card.zsh).
 #
 # shell/zshrc.vibes puts park-bin/pi, a link to this file, first on PATH unless the `park` feature
 # is off; an alias to this file works too. It finds the first pi on PATH that is not itself, so it
@@ -51,8 +52,10 @@ wakeon_file="$PI_PARK_FILE.wakeon"
 started_file="$PI_PARK_FILE.started"
 resume_file="$PI_PARK_FILE.resume"
 waiter_file="$PI_PARK_FILE.waiter"
-typeset -a args record
+card_file="$PI_PARK_FILE.card"
+typeset -a args record card_fields
 args=("$@")
+card=0
 session_file=""
 
 source "${self:h}/lib/pi-park-placeholder.zsh"
@@ -67,13 +70,15 @@ if pi_park_wants_placeholder "$@" && pi_park_paint_placeholder; then
 fi
 
 remove_files() {
-	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file" "$resume_file" "$waiter_file"
+	rm -f -- "$PI_PARK_FILE" "$wake_file" "$draft_file" "$wakeon_file" "$started_file" "$resume_file" "$waiter_file" "$card_file"
 }
 
 cleanup() {
 	# A signal that ends the launcher ends a waiter still running, keeping its resume record.
 	[[ -s "$waiter_file" ]] && kill -HUP "$(<"$waiter_file")" 2>/dev/null
 	remove_files
+	# Back to the shell screen, where Pi printed the transcript when it parked.
+	(( card )) && printf '\e[?1049l'
 	tput cnorm 2>/dev/null
 	printf '\n\e[2mParked session closed. To resume it: pi --session %s\e[0m\n' "${(q)session_file}"
 	exit 130
@@ -104,10 +109,19 @@ while true; do
 	session_file="$record[3]"
 	args=("${(@)record[4,-1]}")
 
-	# zsh gives tput the foreground. Reclaim it before announcing that a key can wake Pi.
+	# The waiter shows the card when the extension wrote one and both ends are a terminal.
+	card=0
+	card_mode=""
+	if [[ -t 0 && -t 1 && -s "$card_file" ]]; then
+		card_fields=("${(@0)$(<"$card_file")}")
+		if (( ${#card_fields} >= 6 )); then
+			card=1
+			card_mode=$card_fields[1]
+		fi
+	fi
+	# zsh gives tput the foreground. Reclaim it before the waiter announces that a key wakes Pi.
 	tput civis 2>/dev/null
 	printf '\e]0;⏸ %s\a' "$title"
-	printf '\e[2m⏸ parked · any key wakes it\e[0m'
 	trap cleanup INT TERM HUP
 	# No startup files: the waiter must not run the user's ~/.zshenv on every park.
 	PATH="$park_bin:$PATH" ZDOTDIR=/var/empty /bin/zsh "$park_bin/pi" --pi-park-wait
@@ -116,8 +130,23 @@ while true; do
 	trap - INT TERM HUP
 	rm -f -- "$resume_file" "$waiter_file"
 	# The relaunched Pi republishes whatever is still pending.
-	rm -f -- "$wake_file" "$wakeon_file"
-	tput cnorm 2>/dev/null
-	printf '\r\e[2K'
+	rm -f -- "$wake_file" "$wakeon_file" "$card_file"
+	if (( card )) && [[ $card_mode == fullscreen ]]; then
+		# Like the first start's placeholder: the card stays up while Pi loads, and Pi holds its
+		# first frames until its screen is finished. If Pi fails before its session starts, the
+		# launcher leaves the alternate screen itself.
+		rm -f -- "$started_file"
+		placeholder=1
+		export PI_PARK_HOLD=1
+		trap 'printf "\e[?25h\e[?1049l"; exit 129' HUP
+		trap 'printf "\e[?25h\e[?1049l"; exit 143' TERM
+	elif (( card )); then
+		# Regular mode draws on the shell screen, below the transcript.
+		printf '\e[?25h\e[?1049l'
+	else
+		tput cnorm 2>/dev/null
+		printf '\r\e[2K'
+	fi
+	card=0
 	cd -- "$cwd" || exit 1
 done
