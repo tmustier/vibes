@@ -29,7 +29,7 @@
     "pi-subagents": "0.90.0",
     "pi-web-access": "0.49.0",
     "pi-you-should-know": "github:tmustier/pi-you-should-know#0ef0d2b8df1fd9aba8e288e3fe1d9516980560a6",
-    "pine-of-glass": "github:tmustier/pine-of-glass#f89869d8f1b8079d3e48876ff9d4037bfa3bf597",
+    "pine-of-glass": "github:tmustier/pine-of-glass#866c984edabf88a4a88bc5e4bc43e58ff9f480b1",
     "read-agent-instructions": "github:tmustier/read-agent-instructions"
   },
   "pi": {
