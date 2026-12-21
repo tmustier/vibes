@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { modelId, syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
 
 const template = JSON.parse(readFileSync("settings.template.json", "utf8"));
+// Current Claude versions come from the template, so a model bump needs no test edits.
+const current = (family) => template.enabledModels.map((ref) => ref.replace(/^[^/]*\/|:.*$/g, "")).find((id) => id.startsWith(`claude-${family}-`));
+const opus = current("opus"), fable = current("fable");
 const before63 = template.enabledModels.map((ref) => ref.replace("gpt-6.3-astra", "gpt-6-astra"));
 
 const root = mkdtempSync(join(tmpdir(), "vibes-model-sync-"));
@@ -28,15 +31,15 @@ try {
 
 	// Thomas's list on 12 December: edited (own Fable route, no thinking levels), so the old
 	// whole-list rule kept it and GPT-6.3 Astra never arrived. Now 6 Astra becomes 6.3 Astra in place.
-	const edited = ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-6:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6-astra"];
+	const edited = [`anthropic/${fable}`, `claude-code/${opus}:medium`, "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6-astra"];
 	let synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: edited } });
-	assert.deepEqual(synced.enabledModels, ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-6:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
+	assert.deepEqual(synced.enabledModels, [`anthropic/${fable}`, `claude-code/${opus}:medium`, "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
 	const variants = ["openai-codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "openai-codex/gpt-6.3-astra:high"];
 	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: ["openai-codex/gpt-6-astra", ...variants] } });
 	assert.deepEqual(synced.enabledModels, variants, "only identical references collapse on upgrade");
 
 	// An edited list without either Astra still gets the template's new model, once.
-	const noAstra = ["anthropic/claude-fable-5-2", "openai-codex/gpt-6.1-sol"];
+	const noAstra = [`anthropic/${fable}`, "openai-codex/gpt-6.1-sol"];
 	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: noAstra } });
 	assert.deepEqual(synced.enabledModels, [...noAstra, "openai-codex/gpt-6.3-astra:medium"]);
 	// Removed afterwards, it stays removed on later updates.
@@ -55,17 +58,17 @@ try {
 	let settings = own();
 	assert.deepEqual(upgradeSettings(settings, new Set()), ["enabledModels", "defaultModel", "subagents", "compaction"]);
 	assert.deepEqual(settings, {
-		enabledModels: ["anthropic/claude-opus-5-6:high", "openai-codex/gpt-6.1-sol"],
+		enabledModels: [`anthropic/${opus}:high`, "openai-codex/gpt-6.1-sol"],
 		defaultProvider: "anthropic",
-		defaultModel: "claude-opus-5-6",
-		subagents: { agentOverrides: { worker: { model: "anthropic/claude-opus-5-6:low" } } },
-		compaction: { modelOverrides: { "anthropic/claude-opus-5-6": { reserveTokens: 600000 } } },
+		defaultModel: opus,
+		subagents: { agentOverrides: { worker: { model: `anthropic/${opus}:low` } } },
+		compaction: { modelOverrides: { [`anthropic/${opus}`]: { reserveTokens: 600000 } } },
 	});
 	const voicePath = join(agent, "pi-live-voice.json");
 	write(voicePath, { openai: { taskDelegationModel: "anthropic/claude-opus-5-5", taskDelegationReasoning: "high" } });
 	assert.equal(upgradeLiveVoice(agent, new Set(["claude-opus-5-5"])), false);
 	assert.equal(upgradeLiveVoice(agent, new Set()), true);
-	assert.equal(read(voicePath).openai.taskDelegationModel, "anthropic/claude-opus-5-6");
+	assert.equal(read(voicePath).openai.taskDelegationModel, `anthropic/${opus}`);
 	// keepModels: an old model kept on purpose stays everywhere.
 	settings = own();
 	assert.deepEqual(upgradeSettings(settings, new Set(["claude-opus-5-5"])), []);
@@ -75,14 +78,14 @@ try {
 	const statePath = join(agent, "vibes-models.json");
 	const offeredAll = () => write(statePath, { offered: template.enabledModels.map(modelId) });
 	const dropped = template.enabledModels.filter((ref) => !ref.includes("fable"));
-	const withOwn = () => ({ enabledModels: ["claude-code/claude-fable-5-2", "openai-codex/gpt-6.1-sol", "openai-codex/my-own"] });
+	const withOwn = () => ({ enabledModels: [`claude-code/${fable}`, "openai-codex/gpt-6.1-sol", "openai-codex/my-own"] });
 	offeredAll();
 	settings = withOwn();
-	assert.deepEqual(syncModelList(settings, dropped, undefined, new Set(), statePath), { added: [], removed: ["claude-fable-5-2"] });
+	assert.deepEqual(syncModelList(settings, dropped, undefined, new Set(), statePath), { added: [], removed: [fable] });
 	assert.deepEqual(settings.enabledModels, ["openai-codex/gpt-6.1-sol", "openai-codex/my-own"]);
 	offeredAll();
 	settings = withOwn();
-	syncModelList(settings, dropped, undefined, new Set(["claude-fable-5-2"]), statePath);
+	syncModelList(settings, dropped, undefined, new Set([fable]), statePath);
 	assert.deepEqual(settings.enabledModels, withOwn().enabledModels, "kept models are not dropped");
 
 	// An unedited list still follows the template exactly, and a repeat sync changes nothing.

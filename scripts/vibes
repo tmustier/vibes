@@ -993,7 +993,11 @@ cmd_check() {
 	# the last screen, so a long What's New list after a Pi upgrade pushed earlier errors out of the
 	# capture and put changelog lines in it.
 	pi_args+=(--tui-mode regular)
+	# The check must not join live services. With `runtimeMode: broker`, slack-bridge would report the
+	# running broker as an error, or with none running become it and take real Slack messages until the
+	# check ended. As a managed worker without a broker socket, it stays off in every mode.
 	"${tmux[@]}" start-server \; set-option -g history-limit 100000 \; new-session -d -x 220 -y 80 -c "$dir" -e "PATH=$PATH" -e "VIBES_CHECK_READY=$scratch/ready" \
+		-e PINET_BROKER_MANAGED=1 -e "PINET_SOCKET_PATH=$scratch/no-broker.sock" \
 		${PI_CODING_AGENT_DIR:+-e "PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR"} ${inv_file:+-e "VIBES_INVENTORY=$inv_file"} \
 		"pi ${pi_args[*]}; echo '[pi exited]'; sleep 600" || { rm -rf "$scratch"; return 1; }
 	# Pi has finished starting when extensions/vibes-check.ts writes the marker, or it has exited.

@@ -35,6 +35,7 @@ SUITES = {
         "node tests/test_sync_settings.mjs",
         "node tests/test_subagent_tools.mjs",
         "node tests/test_model_sync.mjs",
+        "node tests/test_bump_claude.mjs",
         "npx --no-install jiti tests/test_oracle_context.mjs",
         "npx --no-install jiti tests/test_realtime_voice_transcript.mjs",
         "npx --no-install jiti tests/test_subagent_mcp.mjs",

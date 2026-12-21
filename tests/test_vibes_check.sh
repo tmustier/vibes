@@ -78,6 +78,21 @@ export default function (pi) {
 TS
 expect_problem "slow session_start" 'late session_start failure'
 
+# The check must not start a live Slack broker. The stub decides as slack-bridge's runtime-mode.ts does.
+mv "$PI_CODING_AGENT_DIR/extensions/late.ts" "$PI_CODING_AGENT_DIR/late.ts"
+cat >"$PI_CODING_AGENT_DIR/extensions/bridge.ts" <<'TS'
+import { existsSync } from "node:fs";
+export default function (pi) {
+	pi.on("session_start", (_event, ctx) => {
+		const { PINET_BROKER_MANAGED: managed, PINET_SOCKET_PATH: socket } = process.env;
+		if (managed !== "1" || !socket || existsSync(socket)) ctx.ui.notify("slack-bridge went live", "error");
+	});
+}
+TS
+scripts/vibes check || { echo 'FAIL the check started slack-bridge'; exit 1; }
+rm "$PI_CODING_AGENT_DIR/extensions/bridge.ts"
+mv "$PI_CODING_AGENT_DIR/late.ts" "$PI_CODING_AGENT_DIR/extensions/late.ts"
+
 # The first start after a Pi upgrade (an old lastChangelogVersion) prints every newer changelog entry,
 # hundreds of lines that quote errors Pi fixed. In fullscreen, the template's mode, the check saw only
 # the last screen: an error printed before the notes scrolled away, and changelog lines were reported.

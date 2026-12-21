@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const template = JSON.parse(readFileSync("settings.template.json", "utf8"));
+// Current Claude versions come from the template, so a model bump needs no test edits.
+const current = (family) => template.enabledModels.map((ref) => ref.replace(/^[^/]*\/|:.*$/g, "")).find((id) => id.startsWith(`claude-${family}-`));
+const opus = current("opus"), fable = current("fable");
 const forProvider = (value, provider) => {
  const result = JSON.parse(JSON.stringify(value).replaceAll("openai-codex", provider));
  if (provider === "openai") {
@@ -15,19 +18,19 @@ const forProvider = (value, provider) => {
  return result;
 };
 assert.equal(template.defaultProvider, "claude-code");
-assert.equal(template.defaultModel, "claude-opus-5-6");
+assert.equal(template.defaultModel, opus);
 const solEntry = template.enabledModels.indexOf("openai-codex/gpt-6.1-sol:medium");
 for (const id of ["gpt-6.1-sol", "gpt-6.3-astra"]) {
  assert.ok(template.enabledModels.includes(`openai-codex/${id}:medium`));
  assert.deepEqual(template.compaction.modelOverrides[`openai-codex/${id}`], id === "gpt-6.1-sol" ? { reserveTokens: 50000 } : undefined);
 }
-assert.ok(template.enabledModels.includes("claude-code/claude-fable-5-2:high"));
+assert.ok(template.enabledModels.includes(`claude-code/${fable}:high`));
 for (const claude of ["anthropic", "claude-code"]) {
- assert.deepEqual(template.compaction.modelOverrides[`${claude}/claude-fable-5-2`], { reserveTokens: 600000 });
+ assert.deepEqual(template.compaction.modelOverrides[`${claude}/${fable}`], { reserveTokens: 600000 });
  assert.equal(template.compaction.modelOverrides[`${claude}/claude-fable-5-1`], undefined);
  assert.equal(template.subagents.agentOverridesByProvider[claude].oracle.model, "openai-codex/gpt-6.1-sol");
 }
-assert.equal(template.subagents.agentOverridesByProvider["openai-codex"].oracle.model, "claude-code/claude-fable-5-2");
+assert.equal(template.subagents.agentOverridesByProvider["openai-codex"].oracle.model, `claude-code/${fable}`);
 assert.match(readFileSync("prompts/onboard.md", "utf8"), /Do not require an `openai` login/);
 assert.match(readFileSync("scripts/vibes", "utf8"), /local AGENT_MODEL="\$provider\/gpt-6\.1-sol:medium"/);
 
@@ -62,10 +65,10 @@ try {
    assert.deepEqual(run(prev, synced), synced, "repeat sync is idempotent");
   }
   // Fable upgrades move the model list, compaction key and oracle together on either route.
-  const previousFable = JSON.parse(JSON.stringify(expected).replaceAll("claude-fable-5-2", "claude-fable-5-1"));
+  const previousFable = JSON.parse(JSON.stringify(expected).replaceAll(fable, "claude-fable-5-1"));
   assert.deepEqual(run(previousFable, previousFable), expected);
   const customFable = structuredClone(previousFable);
-  customFable.subagents.agentOverridesByProvider[provider].oracle.model = "anthropic/claude-opus-5-6";
+  customFable.subagents.agentOverridesByProvider[provider].oracle.model = `anthropic/${opus}`;
   const expectedCustom = structuredClone(expected);
   expectedCustom.subagents = customFable.subagents;
   assert.deepEqual(run(previousFable, customFable), expectedCustom, "personal oracle choice survives the Fable upgrade");

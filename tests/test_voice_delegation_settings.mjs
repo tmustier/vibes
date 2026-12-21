@@ -34,7 +34,7 @@ try {
 	assert.deepEqual(read(config), { lan: { port: 43120 }, openai: { ...devices, ...team } });
 
 	// A model the user chose stays theirs, on the first update and later ones.
-	const own = { taskDelegationModel: "anthropic/claude-opus-5-6", taskDelegationReasoning: "high" };
+	const own = { taskDelegationModel: `anthropic/${JSON.parse(readFileSync("settings.template.json", "utf8")).enabledModels.find((ref) => ref.includes("claude-opus")).replace(/^[^/]*\/|:.*$/g, "")}`, taskDelegationReasoning: "high" };
 	write(config, { openai: { ...devices, ...own } });
 	sync();
 	assert.deepEqual(read(config), { openai: { ...devices, ...own } });

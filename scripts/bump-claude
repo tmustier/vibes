@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+// Move Vibes to a new Claude model: scripts/bump-claude claude-opus-5-7
+//
+// Checks that Claude Code runs the model, then replaces the same family's current version in
+// settings.template.json and records the successor, so `vibes update` moves existing settings.
+// The Claude Code plugin takes a new version's window and prices from the version before it.
+//
+// `--no-check` skips the live request (tests, or a Mac that is not signed in to Claude Code).
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { modelId } from "../lib/model-sync.mjs";
+
+const root = process.env.VIBES_BUMP_ROOT ?? join(import.meta.dirname, "..");
+const fail = (message) => { console.error(message); process.exit(1); };
+const args = process.argv.slice(2);
+const next = args.find((arg) => !arg.startsWith("--"));
+const family = /^claude-([a-z]+)-\d{1,2}(?:-\d{1,2})?$/.exec(next ?? "")?.[1];
+if (!family) fail("usage: scripts/bump-claude [--no-check] claude-<family>-<version>, such as claude-opus-5-7");
+
+const templatePath = join(root, "settings.template.json");
+const successorsPath = join(root, "lib/model-successors.json");
+const template = readFileSync(templatePath, "utf8");
+const old = JSON.parse(template).enabledModels.map(modelId).find((id) => id.startsWith(`claude-${family}-`));
+if (!old) fail(`settings.template.json has no claude-${family} model to replace`);
+if (old === next) fail(`${next} is already the ${family} model`);
+
+if (!args.includes("--no-check")) {
+	const run = spawnSync("pi", ["-p", "--no-session", "--no-tools", "--model", `claude-code/${next}`, "Reply with exactly: ready"],
+		{ cwd: tmpdir(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+	if (run.status !== 0 || !/\bready\b/i.test(run.stdout)) fail(`Claude Code did not run ${next}; nothing changed.\n${run.stdout ?? ""}${run.stderr ?? run.error ?? ""}`);
+}
+
+const successors = JSON.parse(readFileSync(successorsPath, "utf8"));
+delete successors[next]; // Going back to an earlier version must not loop.
+successors[old] = next;
+writeFileSync(templatePath, template.replace(new RegExp(`\\b${old}(?![\\w-])`, "g"), next));
+writeFileSync(successorsPath, `${JSON.stringify(successors, null, 2)}\n`);
+console.log(`${old} -> ${next}\nNow: review git diff, commit and push to main, then run \`vibes update\`.`);

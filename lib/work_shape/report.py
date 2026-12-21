@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -10,9 +11,14 @@ from .clock import spans, clock, primary_streams, with_jobs
 
 DAY=86400
 DAYS=22
-MODELS={'gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6-astra','gpt-6.3-astra',
-        'claude-opus-4-8','claude-opus-5-5','claude-opus-5-6','claude-fable-5-1','claude-fable-5-2','claude-sonnet-4-6','claude-sonnet-5-5','claude-sonnet-5-6'}
+MODELS={'gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6-astra','gpt-6.3-astra'}
+CLAUDE=re.compile(r'claude-(?:opus|sonnet|haiku|fable)-\d{1,2}(?:-\d{1,2})?')
 SOURCES={'pi','claude','desktop','cowork','chat','chatgpt','antigravity','codex','other','amp'}
+
+
+def public_model(model):
+    # Only released model names leave the Mac; anything else could be a private name.
+    return isinstance(model,str) and (model in MODELS or CLAUDE.fullmatch(model) is not None)
 
 
 def distribution(values):
@@ -54,7 +60,7 @@ def amp_evidence(audit):
     coverage.update({k:audit['evidence'][k] for k in ('mixed','partial','steering')})
     counts = Counter()
     for model,n in audit['workerModels'].items():
-        counts[model if model in MODELS | {'mixed','missing'} else 'other'] += n
+        counts[model if public_model(model) or model in ('mixed','missing') else 'other'] += n
     return dict(coverage=coverage,workerModels=counts)
 
 
@@ -472,7 +478,7 @@ def summarize(dataset, audit=None):
         while j<len(active) and active[j][1]<=r['t']:j+=1
         r['busy']=int(j<len(active) and active[j][0]<=r['t'] and bool(active[j][2]-{r['sid']}))
         if r.get('model'):
-            key=r['model'] if r['model'] in MODELS else 'other'
+            key=r['model'] if public_model(r['model']) else 'other'
             models[key].append(r);daily[r['day']][key]+=1
         while cursor<len(delegated_steps) and delegated_steps[cursor][1]<=r['t']:
             cursor+=1
@@ -546,7 +552,7 @@ def keep_local(path, dataset):
         row['finish'] = q.get('finish') if q.get('finish') in (
             'stop','end_turn','task_complete','turn_complete','error','aborted','turn_aborted',
             'tool_use','toolUse') else None
-        row['model'] = q.get('model') if q.get('model') in MODELS else None
+        row['model'] = q.get('model') if public_model(q.get('model')) else None
         rows.append(row)
     payload = dict(schema='private-replay/1', prompts=rows, primary=[primary[sid] for sid in ids])
     with path.open('xb') as f:
