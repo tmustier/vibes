@@ -387,10 +387,10 @@ import SwiftUI
 
         try await reject(.modelThinking("persistent", for: astra))
 
-        let opus = "claude-opus-5-5"
-        let source = "claude-code/" + opus, alternate = "anthropic/" + opus
+        let fable = "claude-fable-5-2"
+        let source = "claude-code/" + fable, alternate = "anthropic/" + fable
         let sol = "openai-codex/gpt-6.1-sol"
-        let prefs = Settings(defaultProvider: "claude-code", defaultModel: opus, theme: "light",
+        let prefs = Settings(defaultProvider: "claude-code", defaultModel: fable, theme: "light",
                              enabledModels: [source + ":high", "custom/*", sol],
                              modelThinkingLevels: [alternate: "low", sol: "medium"])
         try JSONEncoder().encode(prefs).write(to: file)

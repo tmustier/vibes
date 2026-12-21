@@ -1,12 +1,12 @@
 {
   "enabledModels": [
-    "claude-code/claude-opus-5-5:medium",
+    "claude-code/claude-opus-5-6:medium",
     "claude-code/claude-fable-5-2:high",
     "openai-codex/gpt-6.1-sol:medium",
     "openai-codex/gpt-6.3-astra:medium"
   ],
   "defaultProvider": "claude-code",
-  "defaultModel": "claude-opus-5-5",
+  "defaultModel": "claude-opus-5-6",
   "defaultThinkingLevel": "medium",
   "modelThinkingLevels": {
     "anthropic/claude-fable-5-2": "high",
@@ -40,10 +40,10 @@
       "openai-codex/gpt-6.1-sol": {
         "reserveTokens": 50000
       },
-      "anthropic/claude-opus-5-5": {
+      "anthropic/claude-opus-5-6": {
         "reserveTokens": 600000
       },
-      "claude-code/claude-opus-5-5": {
+      "claude-code/claude-opus-5-6": {
         "reserveTokens": 600000
       },
       "anthropic/claude-fable-5-2": {

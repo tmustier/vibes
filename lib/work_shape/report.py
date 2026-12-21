@@ -11,7 +11,7 @@ from .clock import spans, clock, primary_streams, with_jobs
 DAY=86400
 DAYS=22
 MODELS={'gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-6.2-sol','gpt-6-astra','gpt-6.3-astra',
-        'claude-opus-4-8','claude-opus-5-5','claude-fable-5-1','claude-fable-5-2','claude-sonnet-4-6','claude-sonnet-5-5'}
+        'claude-opus-4-8','claude-opus-5-5','claude-opus-5-6','claude-fable-5-1','claude-fable-5-2','claude-sonnet-4-6','claude-sonnet-5-5','claude-sonnet-5-6'}
 SOURCES={'pi','claude','desktop','cowork','chat','chatgpt','antigravity','codex','other','amp'}
 
 

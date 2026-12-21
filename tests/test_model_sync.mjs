@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SUCCESSORS, modelId, syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
+import { modelId, syncModelList, upgradeLiveVoice, upgradeSettings } from "../lib/model-sync.mjs";
 
 const template = JSON.parse(readFileSync("settings.template.json", "utf8"));
 const before63 = template.enabledModels.map((ref) => ref.replace("gpt-6.3-astra", "gpt-6-astra"));
@@ -28,9 +28,9 @@ try {
 
 	// Thomas's list on 12 December: edited (own Fable route, no thinking levels), so the old
 	// whole-list rule kept it and GPT-6.3 Astra never arrived. Now 6 Astra becomes 6.3 Astra in place.
-	const edited = ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-5:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6-astra"];
+	const edited = ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-6:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6-astra"];
 	let synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: edited } });
-	assert.deepEqual(synced.enabledModels, ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-5:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
+	assert.deepEqual(synced.enabledModels, ["anthropic/claude-fable-5-2", "claude-code/claude-opus-5-6:medium", "openai-codex/gpt-6.1-sol", "openai-codex/gpt-6.3-astra"]);
 	const variants = ["openai-codex/gpt-6.3-astra", "openai/gpt-6.3-astra", "openai-codex/gpt-6.3-astra:high"];
 	synced = run({ prev: prevTemplate, settings: { ...template, enabledModels: ["openai-codex/gpt-6-astra", ...variants] } });
 	assert.deepEqual(synced.enabledModels, variants, "only identical references collapse on upgrade");
@@ -44,35 +44,32 @@ try {
 	assert.deepEqual(run({ prev: template, settings: removed, fresh: false }).enabledModels, noAstra);
 	assert.deepEqual(run({ prev: template, settings: undefined, fresh: false }).enabledModels, noAstra, "and on the update after");
 
-	// Upgrades reach every model setting and keep the user's provider and thinking level. A future
-	// successor is added in this process only; the script's end-to-end path is covered above.
-	SUCCESSORS["claude-opus-5-4"] = "claude-opus-5-5";
+	// Upgrades reach every model setting and keep the user's provider and thinking level.
 	const own = () => ({
-		enabledModels: ["anthropic/claude-opus-5-4:high", "openai-codex/gpt-6.1-sol"],
-		defaultProvider: "anthropic",
-		defaultModel: "claude-opus-5-4",
-		subagents: { agentOverrides: { worker: { model: "anthropic/claude-opus-5-4:low" } } },
-		compaction: { modelOverrides: { "anthropic/claude-opus-5-4": { reserveTokens: 600000 } } },
-	});
-	let settings = own();
-	assert.deepEqual(upgradeSettings(settings, new Set()), ["enabledModels", "defaultModel", "subagents", "compaction"]);
-	assert.deepEqual(settings, {
 		enabledModels: ["anthropic/claude-opus-5-5:high", "openai-codex/gpt-6.1-sol"],
 		defaultProvider: "anthropic",
 		defaultModel: "claude-opus-5-5",
 		subagents: { agentOverrides: { worker: { model: "anthropic/claude-opus-5-5:low" } } },
 		compaction: { modelOverrides: { "anthropic/claude-opus-5-5": { reserveTokens: 600000 } } },
 	});
+	let settings = own();
+	assert.deepEqual(upgradeSettings(settings, new Set()), ["enabledModels", "defaultModel", "subagents", "compaction"]);
+	assert.deepEqual(settings, {
+		enabledModels: ["anthropic/claude-opus-5-6:high", "openai-codex/gpt-6.1-sol"],
+		defaultProvider: "anthropic",
+		defaultModel: "claude-opus-5-6",
+		subagents: { agentOverrides: { worker: { model: "anthropic/claude-opus-5-6:low" } } },
+		compaction: { modelOverrides: { "anthropic/claude-opus-5-6": { reserveTokens: 600000 } } },
+	});
 	const voicePath = join(agent, "pi-live-voice.json");
-	write(voicePath, { openai: { taskDelegationModel: "anthropic/claude-opus-5-4", taskDelegationReasoning: "high" } });
-	assert.equal(upgradeLiveVoice(agent, new Set(["claude-opus-5-4"])), false);
+	write(voicePath, { openai: { taskDelegationModel: "anthropic/claude-opus-5-5", taskDelegationReasoning: "high" } });
+	assert.equal(upgradeLiveVoice(agent, new Set(["claude-opus-5-5"])), false);
 	assert.equal(upgradeLiveVoice(agent, new Set()), true);
-	assert.equal(read(voicePath).openai.taskDelegationModel, "anthropic/claude-opus-5-5");
+	assert.equal(read(voicePath).openai.taskDelegationModel, "anthropic/claude-opus-5-6");
 	// keepModels: an old model kept on purpose stays everywhere.
 	settings = own();
-	assert.deepEqual(upgradeSettings(settings, new Set(["claude-opus-5-4"])), []);
+	assert.deepEqual(upgradeSettings(settings, new Set(["claude-opus-5-5"])), []);
 	assert.deepEqual(settings, own());
-	delete SUCCESSORS["claude-opus-5-4"];
 
 	// A model the template drops leaves lists it was offered to; a user's own model, or a kept one, stays.
 	const statePath = join(agent, "vibes-models.json");
@@ -108,7 +105,7 @@ try {
 	assert.deepEqual(synced.compaction.modelOverrides[kept], { reserveTokens: 50000 });
 
 	// keepModels takes model IDs only.
-	write(join(agent, "vibes.json"), { keepModels: ["anthropic/claude-opus-5-4"] });
+	write(join(agent, "vibes.json"), { keepModels: ["anthropic/claude-opus-5-5"] });
 	const bad = spawnSync(process.execPath, ["scripts/sync-settings.mjs", previous, process.cwd(), agent], { encoding: "utf8" });
 	assert.notEqual(bad.status, 0);
 	assert.match(bad.stderr, /keepModels must list model IDs/);

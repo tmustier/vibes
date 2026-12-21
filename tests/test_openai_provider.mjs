@@ -15,7 +15,7 @@ const forProvider = (value, provider) => {
  return result;
 };
 assert.equal(template.defaultProvider, "claude-code");
-assert.equal(template.defaultModel, "claude-opus-5-5");
+assert.equal(template.defaultModel, "claude-opus-5-6");
 const solEntry = template.enabledModels.indexOf("openai-codex/gpt-6.1-sol:medium");
 for (const id of ["gpt-6.1-sol", "gpt-6.3-astra"]) {
  assert.ok(template.enabledModels.includes(`openai-codex/${id}:medium`));
@@ -65,7 +65,7 @@ try {
   const previousFable = JSON.parse(JSON.stringify(expected).replaceAll("claude-fable-5-2", "claude-fable-5-1"));
   assert.deepEqual(run(previousFable, previousFable), expected);
   const customFable = structuredClone(previousFable);
-  customFable.subagents.agentOverridesByProvider[provider].oracle.model = "anthropic/claude-opus-5-5";
+  customFable.subagents.agentOverridesByProvider[provider].oracle.model = "anthropic/claude-opus-5-6";
   const expectedCustom = structuredClone(expected);
   expectedCustom.subagents = customFable.subagents;
   assert.deepEqual(run(previousFable, customFable), expectedCustom, "personal oracle choice survives the Fable upgrade");
