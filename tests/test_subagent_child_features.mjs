@@ -59,7 +59,7 @@ try {
 		assert.equal(find(child, name)?.registers ?? 0, 0, `${name} registers nothing in a subagent child`);
 		assert.deepEqual(find(interactive, name)?.tools ?? [], [], `${name} has no tools to lose`);
 	}
-	// pi-subagents registers its own tools only in the parent; the child runner supplies bg_wait and
+	// pi-subagents registers its own tools only in the parent; the child runner supplies subagent_wait and
 	// contact_supervisor itself. That is pi-subagents' choice, not this one.
 	const tools = (map) => [...map].filter(([path]) => !path.includes("subagents")).flatMap(([, entry]) => entry.tools).sort();
 	assert.ok(tools(interactive).includes("web_search"), "the comparison covers tool wrappers");
