@@ -4,7 +4,7 @@ On by default from 18 December 2026. To turn it off, set `"background-compaction
 
 Pi keeps working with the full conversation. When a turn finishes at or above 85% of the model's compaction threshold, the point where Claude Code starts its own background summary (see [Start point](#start-point)), Vibes starts a second Pi process with an in-memory copy of the current branch. The threshold is the context window minus `reserveTokens`, including any override for that model. The copy uses the same model. It can use quota even if you never reach the threshold.
 
-You keep working while it is prepared; messages sent after the copy was taken are kept after the summary. At the usual threshold, and on a `/compact` without instructions (as Claude Code does), Pi uses the prepared summary if the original history still matches and the later messages fit. If the summary is still being prepared, Pi waits for it: it started earlier, so this is never slower than compacting afresh, and cancelling the compaction stops it. Otherwise Pi compacts as usual. `/compact` with instructions and overflow recovery always use the normal path. Switching models or branches discards the copy.
+You keep working while it is prepared; messages sent after the copy was taken are kept after the summary. At the usual threshold, and on a `/compact` without instructions (as Claude Code does), Pi uses the prepared summary if the original history still matches and the later messages fit. If the summary is still being prepared, Pi waits for it: it started earlier, so this is never slower than compacting afresh, and cancelling the compaction stops it. Otherwise Pi compacts as usual. `/compact` with instructions and overflow recovery always use the normal path. Switching models or branches discards the copy, and so does editing the conversation, except when Pi removes something added after the copy, as it does with a failed reply before retrying.
 
 Pi itself only compacts at the threshold once a run has finished, before the next message is sent, so the wait this removes is felt when you reply, or a queued message, wake-up or subagent result starts the next run, before an ordinary compaction would finish. In Thomas Mustier's sessions from 1 to 18 December, ordinary compactions took a median of 25 seconds, and for about one compaction in eight (20 of 151) the next message was sent within 3 seconds of it ending, which suggests it was waiting. Most of those compactions were triggered by `@pinet/model-aware-compaction`, which compacts at the same point as Pi.
 
@@ -20,7 +20,7 @@ leaves a `background-compaction` entry in the session with its outcome (`trigger
 - `unused`, with a `reason`: settings or model changed, history changed, later turns do not fit, the Codex V2 input
   could not be extended, the compaction had its own instructions, or another extension wrote the summary.
 - `not-ready`: the compaction was cancelled while it waited for the summary.
-- `failed`: preparing it failed.
+- `failed`: preparing it failed; `reason` has the error.
 - `no-copy`: nothing was prepared, usually because one turn went from below 85% straight past the threshold.
 
 A prepared summary Pi did not use was still paid for. Its usage is recorded with `pi.appendUsage` as

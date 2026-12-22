@@ -28,14 +28,15 @@ export async function prepareCopy(ctx: ExtensionContext, entries: SessionEntry[]
 	const header = { ...ctx.sessionManager.getHeader(), id: randomUUID() };
 	signal.throwIfAborted();
 	return new Promise<CompactionResult>((resolve, reject) => {
-		const child = fork(new URL("../lib/compact-copy.mjs", import.meta.url), [getPackageDir(), model.provider, model.id, ctx.thinkingLevel ?? "off"], {
+		const child = fork(new URL("../lib/compact-copy.mjs", import.meta.url), [getPackageDir(), ctx.thinkingLevel ?? "off"], {
 			cwd: ctx.cwd, execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"], signal,
 		});
-		let result: CompactionResult | undefined;
-		child.once("message", message => { result = message as CompactionResult; });
+		let reply: { result?: CompactionResult; error?: string } = {};
+		child.once("message", message => { reply = message as typeof reply; });
 		child.once("error", reject);
-		child.once("exit", code => code === 0 && result?.summary?.trim() ? resolve(result) : reject(new Error("No prepared summary")));
-		child.send({ entries: [header, ...entries], api: model.api, baseUrl: model.baseUrl });
+		child.once("exit", (code, exitSignal) => reply.result?.summary?.trim() ? resolve(reply.result)
+			: reject(new Error(reply.error ?? (reply.result ? "The summary was empty" : `The summary process stopped (${exitSignal ?? `exit ${code}`})`))));
+		child.send({ entries: [header, ...entries], model });
 	});
 }
 
@@ -56,10 +57,23 @@ export async function withTail(result: CompactionResult, tail: SessionEntry[], m
 	return { ...result, details: { ...details, compactedWindow: [...details.compactedWindow, ...input] } };
 }
 
+// Pi removes a failed reply (a dropped connection, say) from the conversation before it retries. When that reply came
+// after the copy, the prepared summary never saw it and still holds. Any other edit may change what was summarised.
+function withoutRemoved(tail: SessionEntry[]): SessionEntry[] | undefined {
+	const later = new Set(tail.map(entry => entry.id));
+	const removed = new Set<string>();
+	for (const entry of tail) {
+		if (entry.type !== "context_edit") continue;
+		if (entry.replacement !== null || !later.has(entry.targetId)) return;
+		removed.add(entry.targetId);
+	}
+	return tail.filter(entry => !removed.has(entry.id));
+}
+
 export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 	type Job = {
 		key: string; count: number; hash: string; controller: AbortController; startedAt: number; provider: string; model: string;
-		done: Promise<void>; readyAt?: number; failed?: boolean; result?: CompactionResult;
+		done: Promise<void>; readyAt?: number; error?: string; result?: CompactionResult;
 	};
 	// What happened at the last automatic or plain manual compaction, recorded once Pi has written it (session_compact).
 	type Decision = { outcome: "used" | "unused" | "not-ready" | "failed" | "no-copy"; reason?: string; job?: Job; offered?: boolean; trigger: string };
@@ -93,7 +107,7 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		// One attempt per window. A failed copy must not block or repeatedly bill the session.
 		current.done = prepare(ctx, entries, controller.signal)
 			.then(result => { current.result = result; current.readyAt = Date.now(); })
-			.catch(() => { current.failed = true; });
+			.catch(error => { current.error = error instanceof Error ? error.message : String(error); });
 	});
 	const hook = registerCompactionPreparation(pi, async (event, ctx) => {
 		const pending = job;
@@ -112,10 +126,10 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 			return;
 		}
 		// The copy started earlier than a fresh compaction would, so waiting for it is never slower.
-		if (!pending.result && !pending.failed && !event.signal.aborted) {
+		if (!pending.result && pending.error === undefined && !event.signal.aborted) {
 			await Promise.race([pending.done, new Promise(resolve => event.signal.addEventListener("abort", resolve, { once: true }))]);
 		}
-		decision = pending.failed ? { outcome: "failed", job: pending, trigger: event.reason }
+		decision = pending.error !== undefined ? { outcome: "failed", reason: pending.error, job: pending, trigger: event.reason }
 			: !pending.result ? { outcome: "not-ready", job: pending, trigger: event.reason }
 			: { outcome: "unused", job: pending, trigger: event.reason };
 		if (!pending.result || event.signal.aborted || pending !== job) { if (job === pending) clear(); return; }
@@ -130,10 +144,11 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		try {
 			if (identity(ctx, settings) !== pending.key) return unused("settings or model changed");
 			if (digest(prefix) !== pending.hash || !prefix.some(e => e.id === result.firstKeptEntryId)) return unused("history changed");
-			if (tail.some(e => ["context_edit", "compaction", "branch_summary", "model_change", "thinking_level_change"].includes(e.type))) return unused("history changed");
-			const extra = tail.flatMap(entry => sessionEntryToContextMessages(entry)).reduce((sum, m) => sum + estimateTokens(m), 0);
+			const kept = withoutRemoved(tail);
+			if (!kept || tail.some(e => ["compaction", "branch_summary", "model_change", "thinking_level_change"].includes(e.type))) return unused("history changed");
+			const extra = kept.flatMap(entry => sessionEntryToContextMessages(entry)).reduce((sum, m) => sum + estimateTokens(m), 0);
 			if (result.estimatedTokensAfter === undefined || result.estimatedTokensAfter + extra >= threshold) return unused("later turns do not fit");
-			const ready = await withTail(result, tail, model);
+			const ready = await withTail(result, kept, model);
 			if (!ready) return unused("Codex V2 input could not be extended");
 			if (pending !== job || event.signal.aborted) return unused("cancelled");
 			if (decision) decision.offered = true;

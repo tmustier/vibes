@@ -74,10 +74,13 @@ try {
 			throw e;
 		},
 	});
-	const model = session.modelRuntime.getModel(
-		...(claude ? ["claude-code", "claude-opus-5-5"] : ["openai-codex", "gpt-6.3-astra"]),
+	const listed = session.modelRuntime.getModel(
+		...(claude ? ["claude-code", "claude-opus-5-6"] : ["openai-codex", "gpt-6.3-astra"]),
 	);
-	assert(model);
+	assert(listed);
+	// A working model that a new process does not list yet, as every new Claude release is at first.
+	const model = claude ? { ...listed, id: "claude-opus-5-5", name: "Claude Opus 5.5" } : listed;
+	if (claude) assert.equal(session.modelRuntime.getModel(model.provider, model.id), undefined);
 	await session.setModel(model);
 	await session.setThinkingLevel("medium");
 	const early = randomBytes(6).toString("hex"),

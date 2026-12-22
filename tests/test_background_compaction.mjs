@@ -84,7 +84,8 @@ test("cancelling a compaction that waits for a copy stops the copy", async () =>
 
 for (const [reason, change] of Object.entries({
 	"edit with unchanged ID": s => { s.branch[0].message.content = "different"; },
-	"context edit": s => s.branch.push({ type: "context_edit" }),
+	"removal of a message the summary covers": s => s.branch.push({ type: "context_edit", id: "e", targetId: "b", replacement: null }),
+	"rewrite of a later message": s => s.branch.push(message("c", "later"), { type: "context_edit", id: "e", targetId: "c", replacement: { content: "new" } }),
 	"oversized tail": s => s.branch.push(message("c", "a".repeat(5000))),
 	"overflow": s => { s.event.reason = "overflow"; },
 	"instructions": s => { s.event.customInstructions = "focus"; },
@@ -99,6 +100,16 @@ for (const [reason, change] of Object.entries({
 	await Promise.resolve();
 	change(s);
 	assert.equal(await s.consume(), undefined);
+});
+
+test("a failed reply Pi removed after the copy keeps the summary, and counts for nothing", async () => {
+	const s = setup();
+	s.turn();
+	s.calls[0].resolve({ ...result, details: { strategy: "openai-responses-compaction-v2", compactedWindow: [] } });
+	s.branch.push(message("c", "removed-marker".repeat(500)), { type: "context_edit", id: "e", targetId: "c", replacement: null }, message("d", "late-marker"));
+	const { compaction } = await s.consume();
+	assert.match(JSON.stringify(compaction.details.compactedWindow), /late-marker/);
+	assert.doesNotMatch(JSON.stringify(compaction.details.compactedWindow), /removed-marker/);
 });
 
 test("Codex replay includes late messages exactly once without modifying the prepared checkpoint", async () => {
@@ -181,7 +192,7 @@ test("records a copy that failed, one never started, and nothing for /compact wi
 	s.calls[0].reject(new Error("offline"));
 	assert.equal(await s.consume(), undefined);
 	s.compacted({});
-	assert.equal(s.entries.at(-1).data.outcome, "failed");
+	assert.deepEqual([s.entries.at(-1).data.outcome, s.entries.at(-1).data.reason], ["failed", "offline"]);
 	assert.equal(s.usages.length, 0);
 	// Pi passes a new event for each compaction; the shared hook answers once per event.
 	const next = (reason) => s.hooks.session_before_compact({ ...s.event, reason }, s.ctx);
