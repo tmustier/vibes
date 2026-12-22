@@ -58,7 +58,7 @@ export function uiHarnessMcpConfig(platform: NodeJS.Platform = process.platform,
 		args: ["mcp"],
 		...(env ? { env } : {}),
 		// Chrome asks the user to approve each new debugging connection. The daemon holds one for every session.
-		description: "Control logged-in Chrome tabs and native macOS app windows. Chrome asks the user to approve every new debugging connection, so use only these tools (browser_run_script for custom CDP), never your own socket, and don't quit Chrome.",
+		description: "Control logged-in Chrome tabs and native macOS app windows. These tools share one approved Chrome connection; opening another or restarting Chrome prompts the user again. For custom CDP, browser_run_script uses the shared connection.",
 		exposure: "codemode" as const,
 	};
 }

@@ -105,7 +105,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	assert.deepEqual(uiHarnessMcpConfig("darwin", true).env, { BH_COMPUTER_USE_COMMAND: helperExecutablePath() });
 	assert.deepEqual(uiHarnessMcpConfig("darwin", false).env, { BH_COMPUTER_USE_COMMAND: helperAppPath() });
 	// Every session sees this: a second connection to Chrome raises another Allow prompt.
-	assert.match(uiHarnessMcpConfig("darwin").description, /browser_run_script.*never your own socket/);
+	assert.match(uiHarnessMcpConfig("darwin").description, /share one approved Chrome connection.*browser_run_script/);
 	const discover = built.handlers.get("resources_discover") ?? [];
 	assert.equal(discover.length, 1);
 	assert.deepEqual(await discover[0](), { skillPaths: [skill] });
