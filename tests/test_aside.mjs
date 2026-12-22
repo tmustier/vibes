@@ -86,7 +86,13 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 	const handlers = new Map();
 	const entries = [], usage = [], calls = [], observed = [], widgets = [];
 	let release;
+	const bus = new Map(), notes = [];
+	let idle = false;
 	const pi = {
+		events: {
+			on: (name, handler) => bus.set(name, handler),
+			emit: (name, data) => { if (name === "pi-queue-steer:note") notes.push(data); },
+		},
 		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
 		registerMarkdownTransformer() {}, registerEntryRenderer() {},
 		appendEntry: (type, data) => entries.push({ type, data }),
@@ -105,6 +111,7 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 	};
 	const ctx = {
 		hasUI: true,
+		isIdle: () => idle,
 		ui: { setWidget: (key, content) => widgets.push(content ? content(null, { fg: (_c, t) => t }).render(200).map((l) => l.trim()).filter(Boolean).join("\n") : undefined) },
 		model: { provider: "p", id: "m", api },
 		sessionManager: { getSessionId: () => "s", getBranch: () => [], getLeafId: () => "leaf" },
@@ -118,7 +125,8 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 		for (const handler of handlers.get(event) ?? []) result = (await handler({ type: event, ...payload }, ctx)) ?? result;
 		return result;
 	};
-	return { emit, entries, usage, calls, observed, widgets, release: () => release?.() };
+	const queue = (name, data) => bus.get(`pi-queue-steer:${name}`)({ source: "interactive", ...data });
+	return { emit, queue, notes, setIdle: (value) => { idle = value; }, entries, usage, calls, observed, widgets, release: () => release?.() };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const user = (text) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
@@ -219,6 +227,72 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "then list the files you made" });
 	await tick(); await tick();
 	assert.equal(h.widgets.at(-1), "↳ “how's it going?” On it.\n↳ “then list the files you made” On it.");
+}
+
+{
+	// With pi-queue-steer, the reply goes to the message's row and stays as long as the row does.
+	const h = harness();
+	const question = (call) => call.context.messages.at(-1).content[0].text;
+	const recorded = () => h.entries.filter((e) => e.type === ENTRY_TYPE).map((e) => e.data.text);
+	const settle = async () => { await tick(); await tick(); };
+	const type = async (id, lane, text) => {
+		await h.emit("input", { source: "interactive", streamingBehavior: lane, text });
+		h.queue("queued", { id, lane, text });
+		await settle();
+	};
+	await type("f1", "followUp", "use jev");
+	assert.deepEqual(h.notes, [{ id: "f1", text: "On it." }]);
+	assert.equal(h.widgets.at(-1), undefined, "no separate widget for a message with a row");
+	await h.emit("agent_settled", {});
+	await h.emit("agent_settled", {});
+	assert.deepEqual(recorded(), [], "a row can wait through several runs");
+
+	// Edited: asked again in its place, with the new text.
+	await type("f2", "followUp", "then test it");
+	h.queue("edited", { id: "f1", lane: "followUp", text: "use jev on all of them", removed: false });
+	await settle();
+	assert.equal(h.calls.length, 3);
+	assert.match(question(h.calls[2]), /<message>\nuse jev on all of them\n<\/message>/);
+	assert.ok(!question(h.calls[2]).includes("<earlier_messages>"), "a later message is not earlier");
+	assert.deepEqual(h.notes.at(-1), { id: "f1", text: "On it." });
+
+	// Moved to steering: asked again, because the reply says when the message is picked up.
+	h.queue("edited", { id: "f2", lane: "steer", text: "then test it", removed: false });
+	await settle();
+	assert.match(question(h.calls[3]), /at your next step/);
+
+	// Delivered: the note goes with the edited text, and only for the delivered row.
+	assert.equal(await h.emit("message_end", { message: user("use jev on all of them") }), undefined, "still queued");
+	h.queue("delivery", { id: "f1" });
+	const delivered = await h.emit("message_end", { message: user("use jev on all of them") });
+	assert.ok(delivered.message.content[1].text.startsWith(NOTE_OPEN));
+
+	// Removed, turned into a command, or edited while idle: the reply goes and nothing new is asked.
+	h.queue("edited", { id: "f2", lane: "steer", text: "then test it", removed: true });
+	await type("f3", "followUp", "tidy up");
+	h.queue("edited", { id: "f3", lane: "followUp", text: "/compact", removed: false });
+	await type("f4", "followUp", "commit it");
+	h.setIdle(true);
+	h.queue("edited", { id: "f4", lane: "followUp", text: "commit and push it", removed: false });
+	await settle();
+	assert.equal(h.calls.length, 6);
+	await h.emit("agent_settled", {});
+	assert.deepEqual(recorded(), ["use jev on all of them"], "replies to removed or changed messages are not kept");
+}
+
+{
+	// Edited while its reply is still being written: the old request is cancelled and only the new reply shows.
+	const h = harness({ delay: 1 });
+	await h.emit("input", { source: "interactive", streamingBehavior: "followUp", text: "old" });
+	h.queue("queued", { id: "f1", lane: "followUp", text: "old" });
+	await tick();
+	h.queue("edited", { id: "f1", lane: "followUp", text: "new", removed: false });
+	await tick();
+	assert.equal(h.calls[0].options.signal.aborted, true);
+	h.release();
+	await tick(); await tick();
+	assert.deepEqual(h.observed.map((e) => [e.type, e.text]), [["started", "old"], ["cancelled", "old"], ["started", "new"], ["replied", "new"]]);
+	assert.equal(h.notes.length, 1);
 }
 
 // Pi's input event stops at the first extension that handles a message, and queue-steer handles
