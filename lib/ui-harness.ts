@@ -57,7 +57,8 @@ export function uiHarnessMcpConfig(platform: NodeJS.Platform = process.platform,
 		command: binaryPath(),
 		args: ["mcp"],
 		...(env ? { env } : {}),
-		description: "Control logged-in Chrome tabs via CDP and native macOS app windows via Accessibility and Screen Recording.",
+		// Chrome asks the user to approve each new debugging connection. The daemon holds one for every session.
+		description: "Control logged-in Chrome tabs and native macOS app windows. Chrome asks the user to approve every new debugging connection, so use only these tools (browser_run_script for custom CDP), never your own socket, and don't quit Chrome.",
 		exposure: "codemode" as const,
 	};
 }
