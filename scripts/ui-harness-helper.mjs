@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Install browser-use/ui-harness (Go MCP binary + signed macOS helper app + skill) at the commit
-// pinned in lib/ui-harness.ts: download the prebuilt copy pinned there, or compile it.
+// pinned in lib/ui-harness.ts: download the prebuilt copy of it, or compile it.
 //
 // On macOS, the helper app is signed with a local certificate kept in a dedicated keychain under
 // ~/.pi/agent/vibes-ui-harness/signing/ (unless CODE_SIGN_IDENTITY is explicitly set). A dedicated
@@ -12,7 +12,7 @@
 //        ui-harness-helper.mjs download         (the same, but fails rather than compiling)
 //        ui-harness-helper.mjs package <file>   (compile the prebuilt copy, for the workflow)
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -23,7 +23,7 @@ import {
 	helperAppPath,
 	LOCAL_SIGNING_COMMON_NAME,
 	PINNED_COMMIT,
-	PREBUILT,
+	PREBUILT_URL,
 	REPOSITORY,
 	rootDir,
 	skillDir,
@@ -215,16 +215,14 @@ function compile(source, { binary, app, skill }) {
 	}
 }
 
-/** Put the prebuilt copy in place. Throws, leaving any installed copy alone, unless it matches its checksum. */
+/** Put the prebuilt copy in place. Throws, leaving any installed copy alone, unless it downloads and unpacks. */
 async function download({ binary, app, skill }) {
-	if (!PREBUILT || PREBUILT.commit !== PINNED_COMMIT || process.platform !== "darwin" || process.arch !== "arm64") {
-		throw new Error("there is no prebuilt copy of this version for this machine");
+	if (process.platform !== "darwin" || process.arch !== "arm64") {
+		throw new Error("there is no prebuilt copy for this machine");
 	}
-	const response = await fetch(PREBUILT.url);
-	if (!response.ok) throw new Error(`${PREBUILT.url}: HTTP ${response.status}`);
+	const response = await fetch(PREBUILT_URL);
+	if (!response.ok) throw new Error(`${PREBUILT_URL}: HTTP ${response.status}`);
 	const archive = Buffer.from(await response.arrayBuffer());
-	const sha256 = createHash("sha256").update(archive).digest("hex");
-	if (sha256 !== PREBUILT.sha256) throw new Error(`${PREBUILT.url} doesn't match its checksum: got ${sha256}`);
 	mkdirSync(rootDir(), { recursive: true });
 	// Beside the destination, so that putting each part in place is a rename.
 	const temp = mkdtempSync(join(rootDir(), ".download-"));
@@ -287,7 +285,6 @@ function packageArchive(file) {
 		// Go marks its downloaded modules read-only, but they live in its own cache, not here.
 		rmSync(temp, { recursive: true, force: true });
 	}
-	console.log(createHash("sha256").update(readFileSync(file)).digest("hex"));
 }
 
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {

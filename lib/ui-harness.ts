@@ -11,14 +11,11 @@ import { join } from "node:path";
 export const REPOSITORY = "https://github.com/browser-use/ui-harness.git";
 export const PINNED_COMMIT = "e8f014d7039a880cb6d539941f904b209c97e0b5";
 /**
- * That workflow's build of PINNED_COMMIT, for macOS on Apple silicon. When moving the pin, set this
- * to undefined; the workflow's summary gives the new value. Until then every Mac compiles it.
+ * That workflow's build of PINNED_COMMIT, for macOS on Apple silicon, found by name so that moving the pin is
+ * all it takes. The releases are immutable, so a published build can't be swapped. Until the workflow has
+ * published a new pin's build, Macs compile it.
  */
-export const PREBUILT: { commit: string; url: string; sha256: string } | undefined = {
-	commit: "e8f014d7039a880cb6d539941f904b209c97e0b5",
-	url: "https://github.com/tmustier/vibes/releases/download/ui-harness-e8f014d/ui-harness-darwin-arm64.tar.gz",
-	sha256: "3a22b2c2f5d26a85d7d3b14a88a3d25829a67f6920ffda91b856017ebf56a4f1",
-};
+export const PREBUILT_URL = `https://github.com/tmustier/vibes/releases/download/ui-harness-${PINNED_COMMIT.slice(0, 7)}/ui-harness-darwin-arm64.tar.gz`;
 export const LOCAL_SIGNING_COMMON_NAME = "ui-harness Local Signing (local.ui-harness.mac-tools)";
 export const MCP_SERVER_NAME = "ui_harness";
 

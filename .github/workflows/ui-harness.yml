@@ -1,8 +1,7 @@
 name: ui-harness
 
 # Compiles the UI Harness commit pinned in lib/ui-harness.ts, so Apple silicon Macs can download it
-# instead of each compiling it. Publishes a release holding the archive; the run's summary gives the
-# PREBUILT value to put in lib/ui-harness.ts, whose checksum is what every Mac verifies.
+# instead of each compiling it. Publishes it as a release named after the commit, which is where they look.
 on:
   push:
     branches: [main]
@@ -32,15 +31,6 @@ jobs:
           tag="ui-harness-${commit:0:7}"
           file=ui-harness-darwin-arm64.tar.gz
           if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published"; exit 0; fi
-          sha="$(node scripts/ui-harness-helper.mjs package "$file")"
+          node scripts/ui-harness-helper.mjs package "$file"
           gh release create "$tag" "$file" --latest=false --target "$GITHUB_SHA" --title "UI Harness ${commit:0:7} for Apple silicon" \
-            --notes "Compiled by this repository's ui-harness workflow from https://github.com/browser-use/ui-harness/commit/$commit. SHA-256: $sha"
-          {
-            echo '```ts'
-            echo "export const PREBUILT: { commit: string; url: string; sha256: string } | undefined = {"
-            echo "	commit: \"$commit\","
-            echo "	url: \"https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file\","
-            echo "	sha256: \"$sha\","
-            echo "};"
-            echo '```'
-          } >>"$GITHUB_STEP_SUMMARY"
+            --notes "Compiled by this repository's ui-harness workflow from https://github.com/browser-use/ui-harness/commit/$commit."
