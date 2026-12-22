@@ -15,8 +15,8 @@ Sharing work with customers or changing customer-facing production needs specifi
 
 ### Repository contributions
 
-- In your organisation's repositories, commit and push requested changes according to the repository’s conventions.
-- Outside your organisation, contributions to repositories you don't own, including issues and comments, need an explicit request.
+- In repositories you or your organisation own, commit and push requested changes according to the repository’s conventions.
+- Contributions to other repositories, including issues and comments, need an explicit request.
 
 ### Messages and invitations
 
