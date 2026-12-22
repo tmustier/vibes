@@ -362,10 +362,8 @@ too. Months already sent are recomputed and sent again without that work. A file
 parse stops collection and upload until you fix it.
 
 ```json
-{"amp": {"repositories": ["github.com/tmustier/pangram-bounty", "github.com/tmustier/how-i-ai",
-                          "github.com/tmustier/pi-durable-host", "github.com/tmustier/pi-for-excel",
-                          "ampcode.com/@acme/ctf-practice"],
-         "projects": ["d999c4cf-40cb-45b7-9bb9-801e5f852452", "9462b2cd-4fc4-48b7-bd66-442bb2b0c568"]},
+{"amp": {"repositories": ["github.com/<you>/<repository>", "github.com/<you>/personal-*"],
+         "projects": ["<Amp project ID>"]},
  "logs": ["*/--Users-me-personal--/*"]}
 ```
 

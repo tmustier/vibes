@@ -395,7 +395,7 @@ class WorkShapeTelemetryTest(unittest.TestCase):
                stopReason="toolUse"),
             pi(3020, "toolResult", [], toolCallId="go", toolName="create_thread", details={"threadId": launched}),
             pi(3030, "assistant", "started", stopReason="stop")))
-        repo = {"initial": {"trees": [{"repository": {"url": "git@github.com:TMustier/pangram-bounty.git"}}]}}
+        repo = {"initial": {"trees": [{"repository": {"url": "git@github.com:Example/side-project.git"}}]}}
         history.amp(AMP_A, {**json.loads((history.bin / "threads" / f"{AMP_A}.json").read_text()), "env": repo})
         history.amp(launched, amp_thread(launched, 3015, [
             amp_message(3015, "user", [{"type": "text", "text": "worker task"}], meta={"generatedByPlugin": "p"}),
@@ -406,7 +406,7 @@ class WorkShapeTelemetryTest(unittest.TestCase):
             amp_reply(1650, [{"type": "text", "text": "x"}])]))
         history.amp(project, amp_thread(project, 2000, [
             amp_message(2000, "user", [{"type": "text", "text": "personal project"}], meta={"fromDeviceID": "d"}),
-            amp_reply(2600, [{"type": "text", "text": "x"}])], meta={"projectID": "d999c4cf-40cb-45b7-9bb9-801e5f852452"}))
+            amp_reply(2600, [{"type": "text", "text": "x"}])], meta={"projectID": "00000000-0000-4000-8000-0000000000aa"}))
         history.amp(keep, amp_thread(keep, 5000, [
             amp_message(5000, "user", [{"type": "text", "text": "work thread"}], meta={"fromDeviceID": "d"}),
             amp_reply(5600, [{"type": "text", "text": "x"}])],
@@ -415,8 +415,8 @@ class WorkShapeTelemetryTest(unittest.TestCase):
 
     def test_exclude_list_drops_personal_work_and_what_it_started(self):
         personal, threads = self.personal_work(self.history)
-        rules = {"amp": {"repositories": ["github.com/tmustier/pangram-bounty"],
-                         "projects": ["d999c4cf-40cb-45b7-9bb9-801e5f852452"], "threads": [AMP_B]},
+        rules = {"amp": {"repositories": ["github.com/example/side-project"],
+                         "projects": ["00000000-0000-4000-8000-0000000000aa"], "threads": [AMP_B]},
                  "logs": [f"*/{CANARY}session.jsonl", f"*/{CANARY}-other.jsonl", "*/personal-launcher.jsonl"]}
         uploads = []
 
@@ -461,7 +461,7 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         send(after)
         self.assertEqual(len(uploads), sent + 1)  # November changed and is sent again
         text = "".join(uploads)
-        for secret in ("pangram", "d999c4cf", "personal", AMP_B, "msg_sub", exclude.FILE):
+        for secret in ("side-project", "00000000-0000-4000-8000-0000000000aa", "personal", AMP_B, "msg_sub", exclude.FILE):
             self.assertNotIn(secret, text)
         # The same as a laptop that never had the personal work.
         clean = History(self.history.root / "clean")
@@ -484,10 +484,10 @@ class WorkShapeTelemetryTest(unittest.TestCase):
         self.assertIn("amp", self.days(again)["2026-11-16"]["usage"])
 
     def test_exclude_list_rejects_mistakes_and_matches_repository_forms(self):
-        rules = exclude.Rules({"amp": {"repositories": ["github.com/tmustier/how-i-ai", "ampcode.com/@acme/*"]}})
-        for url, hit in [("git@github.com:TMustier/how-i-ai.git", True), ("https://github.com/tmustier/how-i-ai/", True),
-                         ("ssh://git@github.com/tmustier/how-i-ai.git", True), ("https://ampcode.com/@acme/cloudflare-php-ctf", True),
-                         ("https://github.com/tmustier/how-i-ai-2", False), ("https://github.com/acme/how-i-ai", False)]:
+        rules = exclude.Rules({"amp": {"repositories": ["github.com/example/side-project", "ampcode.com/@acme/*"]}})
+        for url, hit in [("git@github.com:Example/side-project.git", True), ("https://github.com/example/side-project/", True),
+                         ("ssh://git@github.com/example/side-project.git", True), ("https://ampcode.com/@acme/practice", True),
+                         ("https://github.com/example/side-project-2", False), ("https://github.com/acme/side-project", False)]:
             self.assertEqual(rules.amp(AMP_A, None, [url]), hit, url)
         for bad in ({"amp": {"repos": []}}, {"logs": "*"}, {"amp": {"threads": ["not a thread"]}}, []):
             with self.assertRaises(ValueError):
