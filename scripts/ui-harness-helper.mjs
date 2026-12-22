@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Build browser-use/ui-harness (Go MCP binary + signed macOS helper app + skill) from the commit
-// pinned in lib/ui-harness.ts.
+// Install browser-use/ui-harness (Go MCP binary + signed macOS helper app + skill) at the commit
+// pinned in lib/ui-harness.ts: download the prebuilt copy pinned there, or compile it.
 //
 // On macOS, the helper app is signed with a local certificate kept in a dedicated keychain under
 // ~/.pi/agent/vibes-ui-harness/signing/ (unless CODE_SIGN_IDENTITY is explicitly set). A dedicated
@@ -8,12 +8,14 @@
 // during nightly updates, while keeping a stable identity so Accessibility and Screen Recording
 // permissions survive rebuilds.
 //
-// Usage: ui-harness-helper.mjs install   (does nothing unless the ui-harness feature is on)
+// Usage: ui-harness-helper.mjs install          (does nothing unless the ui-harness feature is on)
+//        ui-harness-helper.mjs download         (the same, but fails rather than compiling)
+//        ui-harness-helper.mjs package <file>   (compile the prebuilt copy, for the workflow)
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isFeatureEnabled, readFeatureConfig } from "../lib/features.ts";
 import {
@@ -21,6 +23,7 @@ import {
 	helperAppPath,
 	LOCAL_SIGNING_COMMON_NAME,
 	PINNED_COMMIT,
+	PREBUILT,
 	REPOSITORY,
 	rootDir,
 	skillDir,
@@ -177,7 +180,68 @@ function signHelperApp(app) {
 	}
 }
 
-async function install() {
+/** Compile the pinned commit into `binary` and, on macOS, an ad-hoc signed `app`; copy its skill. */
+function compile(source, { binary, app, skill }) {
+	const env = buildEnv();
+	// ui-harness is on by default, so many Macs meet Go here for the first time: install it with Homebrew.
+	if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0
+		&& spawnSync("brew", ["--version"], { env, stdio: "ignore" }).status === 0) {
+		run("brew", ["install", "--formula", "--quiet", "go"]);
+	}
+	if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0) {
+		throw new Error("Building UI Harness needs Go: run `brew install go`.");
+	}
+	if (app && spawnSync("xcrun", ["--find", "clang"], { env, stdio: "ignore" }).status !== 0) {
+		throw new Error("Building UI Harness Mac Tools needs Apple's Command Line Tools: run `xcode-select --install`.");
+	}
+	if (!existsSync(join(source, ".git"))) {
+		mkdirSync(source, { recursive: true });
+		run("git", ["-C", source, "init", "--quiet"]);
+		run("git", ["-C", source, "remote", "add", "origin", REPOSITORY]);
+	}
+	run("git", ["-C", source, "fetch", "--quiet", "--depth", "1", "origin", PINNED_COMMIT]);
+	run("git", ["-C", source, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", PINNED_COMMIT]);
+	run("git", ["-C", source, "clean", "-fdxq"]);
+
+	mkdirSync(dirname(binary), { recursive: true });
+	run("go", ["-C", join(source, "go"), "build", "-trimpath", "-o", binary, "./cmd/ui-harness"]);
+	mkdirSync(skill, { recursive: true });
+	copyFileSync(join(source, "go", "internal", "assets", "SKILL.md"), join(skill, "SKILL.md"));
+	if (app) {
+		const macosDir = join(source, "desktop", "macos");
+		run("/bin/sh", [join(macosDir, "build.sh")], { cwd: macosDir, env: { ...env, CODE_SIGN_IDENTITY: "-" } });
+		rmSync(app, { recursive: true, force: true });
+		run("/usr/bin/ditto", [join(macosDir, "UI Harness Mac Tools.app"), app]);
+	}
+}
+
+/** Put the prebuilt copy in place. Throws, leaving any installed copy alone, unless it matches its checksum. */
+async function download({ binary, app, skill }) {
+	if (!PREBUILT || PREBUILT.commit !== PINNED_COMMIT || process.platform !== "darwin" || process.arch !== "arm64") {
+		throw new Error("there is no prebuilt copy of this version for this machine");
+	}
+	const response = await fetch(PREBUILT.url);
+	if (!response.ok) throw new Error(`${PREBUILT.url}: HTTP ${response.status}`);
+	const archive = Buffer.from(await response.arrayBuffer());
+	const sha256 = createHash("sha256").update(archive).digest("hex");
+	if (sha256 !== PREBUILT.sha256) throw new Error(`${PREBUILT.url} doesn't match its checksum: got ${sha256}`);
+	mkdirSync(rootDir(), { recursive: true });
+	// Beside the destination, so that putting each part in place is a rename.
+	const temp = mkdtempSync(join(rootDir(), ".download-"));
+	try {
+		writeFileSync(join(temp, "archive.tar.gz"), archive);
+		run("/usr/bin/tar", ["-xzf", join(temp, "archive.tar.gz"), "-C", temp]);
+		for (const [name, path] of [["ui-harness", binary], ["UI Harness Mac Tools.app", app], ["skill", skill]]) {
+			mkdirSync(dirname(path), { recursive: true });
+			rmSync(path, { recursive: true, force: true });
+			renameSync(join(temp, name), path);
+		}
+	} finally {
+		rmSync(temp, { recursive: true, force: true });
+	}
+}
+
+async function install(allowCompile = true) {
 	const features = readFeatureConfig(join(agentDir, "vibes.json"));
 	if (!isFeatureEnabled("ui-harness", features)) return;
 	await withLock(async () => {
@@ -185,70 +249,59 @@ async function install() {
 			console.error("UI Harness is current.");
 			return;
 		}
-		const env = buildEnv();
-		// ui-harness is on by default, so most Macs meet Go here for the first time: install it with Homebrew.
-		if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0
-			&& spawnSync("brew", ["--version"], { env, stdio: "ignore" }).status === 0) {
-			run("brew", ["install", "--formula", "--quiet", "go"]);
+		const parts = { binary: binaryPath(), app: process.platform === "darwin" ? helperAppPath() : null, skill: skillDir() };
+		let how = "Downloaded";
+		try {
+			await download(parts);
+		} catch (error) {
+			if (!allowCompile) throw error;
+			console.error(`Compiling UI Harness: ${error instanceof Error ? error.message : error}.`);
+			how = "Built";
+			compile(sourceDir(), parts);
 		}
-		if (spawnSync("go", ["version"], { env, stdio: "ignore" }).status !== 0) {
-			throw new Error("Building UI Harness needs Go: run `brew install go`.");
-		}
-		if (process.platform === "darwin" && spawnSync("xcrun", ["--find", "clang"], { env, stdio: "ignore" }).status !== 0) {
-			throw new Error("Building UI Harness Mac Tools needs Apple's Command Line Tools: run `xcode-select --install`.");
-		}
-		const source = sourceDir();
-		if (!existsSync(join(source, ".git"))) {
-			mkdirSync(source, { recursive: true });
-			run("git", ["-C", source, "init", "--quiet"]);
-			run("git", ["-C", source, "remote", "add", "origin", REPOSITORY]);
-		}
-		run("git", ["-C", source, "fetch", "--quiet", "--depth", "1", "origin", PINNED_COMMIT]);
-		run("git", ["-C", source, "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", PINNED_COMMIT]);
-		run("git", ["-C", source, "clean", "-fdxq"]);
-
-		const binary = binaryPath();
-		mkdirSync(dirname(binary), { recursive: true });
-		run("go", ["-C", join(source, "go"), "build", "-o", binary, "./cmd/ui-harness"]);
-
-		const skill = skillDir();
-		mkdirSync(skill, { recursive: true });
-		copyFileSync(join(source, "go", "internal", "assets", "SKILL.md"), join(skill, "SKILL.md"));
-
-		let app = null;
-		let signingIdentity = null;
-		if (process.platform === "darwin") {
-			app = helperAppPath();
-			const macosDir = join(source, "desktop", "macos");
-			// Build with ad-hoc signature first, then sign the installed bundle with our headless keychain.
-			run("/bin/sh", [join(macosDir, "build.sh")], {
-				cwd: macosDir,
-				env: { ...env, CODE_SIGN_IDENTITY: "-" },
-			});
-			const builtApp = join(macosDir, "UI Harness Mac Tools.app");
-			rmSync(app, { recursive: true, force: true });
-			run("/usr/bin/ditto", [builtApp, app]);
-			signingIdentity = signHelperApp(app);
-		}
-
+		// Either way the app arrives ad-hoc signed; this Mac's own certificate keeps its permissions.
+		const signingIdentity = parts.app ? signHelperApp(parts.app) : null;
 		writeFileSync(statePath(), `${JSON.stringify({
 			commit: PINNED_COMMIT,
-			binary,
-			app,
-			skillDir: skill,
+			binary: parts.binary,
+			app: parts.app,
+			skillDir: parts.skill,
 			signingIdentity,
 			builtAt: new Date().toISOString(),
 		}, null, 2)}\n`);
-		console.error(`Built UI Harness from ${PINNED_COMMIT.slice(0, 7)} at ${binary}${app ? ` and ${app}` : ""}.`);
+		console.error(`${how} UI Harness ${PINNED_COMMIT.slice(0, 7)}: ${parts.binary}${parts.app ? ` and ${parts.app}` : ""}.`);
 	});
 }
 
+/** Compile the archive download() installs. */
+function packageArchive(file) {
+	const temp = mkdtempSync(join(tmpdir(), "ui-harness-package-"));
+	try {
+		// The helper app's own minimum; otherwise it would need the build machine's macOS.
+		process.env.MACOSX_DEPLOYMENT_TARGET = "14.0";
+		const out = join(temp, "out");
+		compile(join(temp, "source"), { binary: join(out, "ui-harness"), app: join(out, "UI Harness Mac Tools.app"), skill: join(out, "skill") });
+		copyFileSync(join(temp, "source", "LICENSE"), join(out, "LICENSE")); // MIT: goes with every copy
+		run("/usr/bin/tar", ["-czf", file, "-C", out, "LICENSE", "ui-harness", "UI Harness Mac Tools.app", "skill"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+	} finally {
+		// Go marks its downloaded modules read-only, but they live in its own cache, not here.
+		rmSync(temp, { recursive: true, force: true });
+	}
+	console.log(createHash("sha256").update(readFileSync(file)).digest("hex"));
+}
+
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {
-	if (process.argv[2] !== "install") {
-		console.error("usage: ui-harness-helper.mjs install");
+	const [action, file] = process.argv.slice(2);
+	const actions = {
+		install: () => install(),
+		download: () => install(false),
+		package: async () => packageArchive(resolve(file)),
+	};
+	if (!Object.hasOwn(actions, action ?? "") || (action === "package") !== Boolean(file)) {
+		console.error("usage: ui-harness-helper.mjs install | download | package <file.tar.gz>");
 		process.exit(2);
 	}
-	install().catch((error) => {
+	actions[action]().catch((error) => {
 		console.error(error instanceof Error ? error.message : String(error));
 		process.exit(1);
 	});

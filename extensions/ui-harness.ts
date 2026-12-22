@@ -17,7 +17,7 @@ export default feature(import.meta.url, async (pi) => {
 			// Build for the person at an interactive Pi. vibes update builds before its own check, so a
 			// hidden `vibes check` (and every test that starts Pi on a scratch setup) never starts Go.
 			if (!ctx.hasUI || ctx.mode !== "tui" || process.env.VIBES_CHECK_READY) return;
-			ctx.ui.notify("Setting up UI Harness: building the MCP binary and macOS helper from source. This takes about a minute.", "info");
+			ctx.ui.notify("Setting up UI Harness, which lets Pi use Chrome and Mac apps. This takes a few seconds, or a couple of minutes if it has to be compiled.", "info");
 			building ??= new Promise((resolve) => {
 				const child = spawn(process.execPath, [buildScript, "install"], { stdio: "ignore" });
 				child.on("error", () => resolve(null));

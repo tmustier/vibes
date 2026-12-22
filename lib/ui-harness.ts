@@ -1,14 +1,20 @@
 // Shared by extensions/ui-harness.ts, scripts/ui-harness-helper.mjs and scripts/agent-skills.mjs.
 //
-// Vibes builds browser-use/ui-harness (Go MCP binary + macOS helper app) from a reviewed pinned
+// Vibes installs browser-use/ui-harness (Go MCP binary + macOS helper app) from a reviewed pinned
 // commit and signs the macOS helper with a local certificate kept on this Mac, so Accessibility
-// and Screen Recording permissions survive rebuilds.
+// and Screen Recording permissions survive updates. On Apple silicon it downloads the build
+// .github/workflows/ui-harness.yml made of that commit; elsewhere, or if that fails, it compiles it.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export const REPOSITORY = "https://github.com/browser-use/ui-harness.git";
 export const PINNED_COMMIT = "e8f014d7039a880cb6d539941f904b209c97e0b5";
+/**
+ * That workflow's build of PINNED_COMMIT, for macOS on Apple silicon. When moving the pin, set this
+ * to undefined; the workflow's summary gives the new value. Until then every Mac compiles it.
+ */
+export const PREBUILT: { commit: string; url: string; sha256: string } | undefined = undefined;
 export const LOCAL_SIGNING_COMMON_NAME = "ui-harness Local Signing (local.ui-harness.mac-tools)";
 export const MCP_SERVER_NAME = "ui_harness";
 
