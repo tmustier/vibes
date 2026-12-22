@@ -58,6 +58,10 @@ AGENT_TIMEOUT_SECONDS=1800 # agent-default (not a user rule): 2026-09-28
 CHECK_TIMEOUT_SECONDS=120 # agent-default (not a user rule): 2026-09-28
 AGENT_MODEL="openai-codex/gpt-6.1-sol:medium" # default; preserve the selected route below
 
+# Node trusts the certificates this Mac trusts, as curl does: a company network that inspects traffic
+# uses its own, and launchd's jobs don't read the user's shell settings.
+export NODE_USE_SYSTEM_CA="${NODE_USE_SYSTEM_CA:-1}"
+
 RESULTS=()
 
 

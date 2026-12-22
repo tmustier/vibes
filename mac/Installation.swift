@@ -79,6 +79,8 @@ struct Installation {
     // Finder does not load the user's shell configuration. Prefer the shared nvm major.
     var environment: [String: String] {
         var env = ProcessInfo.processInfo.environment
+        // Trust the certificates this Mac trusts, such as a company network's, as scripts/vibes does.
+        env["NODE_USE_SYSTEM_CA"] = env["NODE_USE_SYSTEM_CA"] ?? "1"
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let versions = home + "/.nvm/versions/node"
         let major = try? String(contentsOf: root.appending(path: ".node-version"), encoding: .utf8)
