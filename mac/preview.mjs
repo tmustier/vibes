@@ -213,7 +213,7 @@ for (const suffix of ['-steer', '']) {
   rich('queue' + suffix, () => {
     const events = {};
     const queue = loader(join(modules, '@tmustier/pi-queue-steer/index.ts')).default;
-    queue({ on(event, handler) { events[event] = handler; } });
+    queue({ on(event, handler) { events[event] = handler; }, events: { on() {}, emit() {} } });
     let widget;
     const ctx = { mode: 'tui', ui: { setWidget(id, factory) { widget = factory(tui, theme.theme); } } };
     const input = (streamingBehavior, text) => events.input({ source: 'interactive', streamingBehavior, text, images: [] }, ctx);
