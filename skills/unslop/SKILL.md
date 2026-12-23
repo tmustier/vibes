@@ -50,15 +50,6 @@ unslop-output/
   before-after/     ← vanilla vs. profile-guided comparison
 ```
 
-## Prebuilt Profiles
-
-Ready-to-use profiles are in `SKILL_DIR/profiles/`:
-
-- `profiles/react-design.md` — anti-patterns for React/SaaS landing pages
-- `profiles/writing.md` — anti-patterns for blog writing, essays, articles
-
-These can be used immediately as pi skills or system prompt additions without running the full analysis.
-
 ## Workflow
 
 1. **Generate prompts** — creates diverse, realistic prompts for the domain
