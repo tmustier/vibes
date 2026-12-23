@@ -90,10 +90,12 @@ if key == b"p":
             "3", os.environ["PARK_TEST_CARD"], "card-title", os.getcwd(), "model-x • high", "", "", "", ""]))
         # Like the extension: the arc drawn ahead at a few widths, one part per row.
         Path(card + ".d").mkdir()
+        extra = ("\\n".join("\\x1b[38;5;245m" + (" word" * 10) + "\\x1b[0m" for _ in range(40)) + "\\n"
+                 if os.environ.get("PARK_TEST_LARGE_CARD") else "")
         for width in (30, 40, 60):
             Path(card + f".d/{width}").write_bytes(b"\\0".join(s.encode() for s in [
                 "F\x1f the first prompt", "U\x1f the latest prompt", "T\x1f  \u258f \u203a $ git push",
-                f"R\x1f the end of the latest reply at {width}"]))
+                f"R\x1f{extra} the end of the latest reply at {width}"]))
         Path(os.environ["PI_PARK_FILE"] + ".draft").write_text("half")
     # Like the park extension: the command a terminal restart resumes, cwd first.
     Path(os.environ["PI_PARK_FILE"] + ".resume").write_bytes(b"\\0".join(
@@ -509,6 +511,71 @@ elif key == b"e":
         self.assertIsNone(self.runs()[1]["hold"])
         self.send(b"e")
         self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
+
+    def test_rapid_resizes_while_pty_output_backs_up_do_not_deadlock(self):
+        waiter = self.park_with_card(env="PARK_TEST_LARGE_CARD=1")
+        helpers, sleepers = self.resize_helpers(waiter)
+        self.assertEqual((len(helpers), len(sleepers)), (1, 1))
+        mark = len(self.output)
+        # Send rapid resizes without draining self.fd so card writes back up against the PTY buffer.
+        for i in range(20):
+            rows, cols = (30, 60) if i % 2 == 0 else (20, 40)
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            time.sleep(0.01)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 22, 40, 0, 0))
+        self.wait_for(lambda: b"\x1b[20;3Hhalf" in self.output[mark:])
+        self.assertIn(b"the end of the latest reply at 40", self.output[mark:])
+        # No deadlocked subshell children left under the waiter; only the resize helper.
+        with os.popen(f"pgrep -P {waiter}") as pg:
+            children = [int(pid) for pid in pg.read().split()]
+        self.assertEqual(children, helpers)
+        # Keyboard input still wakes Pi immediately and keeps the wake key.
+        self.send(b"x")
+        self.wait_for(lambda: len(self.runs()) == 2)
+        self.assertEqual(self.runs()[1]["draft"], "halfx")
+        self.assert_gone(helpers + sleepers)
+        self.send(b"e")
+        self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
+
+    def test_control_c_during_backed_up_resize_exits_and_restores_terminal(self):
+        self.mark = len(self.output)
+        self.send(
+            f"cd {shlex.quote(str(self.root))} && PARK_TEST_CARD=fullscreen PARK_TEST_LARGE_CARD=1 "
+            f"PI_PARK_PLACEHOLDER=0 {shlex.quote(str(WRAPPER))}; "
+            f'print "WRAPPER-EXIT:$? $(stty -a | tr "\\n" " ")"\n'.encode()
+        )
+        self.wait_for(lambda: len(self.runs()) == 1)
+        self.send(b"p")
+        self.wait_for(lambda: b"any key resumes" in self.launched())
+        waiter, _ = self.waiter()
+        self.wait_for(lambda: os.tcgetpgrp(self.fd) == waiter)
+        helpers, sleepers = self.resize_helpers(waiter)
+        for i in range(10):
+            rows, cols = (30, 60) if i % 2 == 0 else (20, 40)
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            time.sleep(0.01)
+        self.send(b"\x03")
+        self.wait_for(lambda: b"WRAPPER-EXIT:130 " in self.output)
+        self.assert_gone([waiter] + helpers + sleepers)
+        self.assertEqual([r.get("clear") for r in self.resume_reports()], [None, "1"])
+        # Inspect the terminal flags immediately after the wrapper exited (before ZLE takes over).
+        after = self.output[self.output.rfind(b"WRAPPER-EXIT:130 "):].decode(errors="replace")
+        self.assertNotIn("-echo ", after, "terminal echo must be restored after closing a parked card")
+        self.assertNotIn("-icanon", after, "canonical mode must be restored after closing a parked card")
+
+    def test_typing_while_waking_from_parked_card_echoes_and_reaches_pi(self):
+        self.park_with_card(env="PARK_TEST_LOAD_SECONDS=0.4")
+        mark = len(self.output)
+        # First key wakes Pi into the draft; second key arrives while Pi loads, echoes into the
+        # editor box because the waiter restored terminal modes, and is read by Pi once ready.
+        self.send(b"x")
+        self.wait_for(lambda: b"resuming" in self.output[mark:] and b"clear=1" in self.output[mark:])
+        after_clear = len(self.output)
+        self.send(b"e")
+        self.wait_for(lambda: b"WRAPPER-EXIT:7" in self.output)
+        self.assertEqual(self.runs()[1]["draft"], "halfx")
+        before_pi = self.output[after_clear:self.output.find(b"\x1b]0;pi - transparent-test", after_clear)]
+        self.assertIn(b"e", before_pi, "typing while Pi reloads must echo into the editor box")
 
 
 class ParkCardRowsTest(unittest.TestCase):

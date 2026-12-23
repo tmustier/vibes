@@ -41,6 +41,27 @@ trap '' TSTP
 # what a terminal restart sends, which is when the terminal needs it.
 trap 'pi_park_resume_clear; exit 130' INT
 
+tty_state=""
+resize_helper=""
+resize_fd=""
+
+restore_tty() {
+	[[ -n $tty_state ]] || return 0
+	stty "$tty_state" 2>/dev/null
+	tty_state=""
+}
+
+stop_resize_helper() {
+	if [[ -n $resize_helper ]]; then
+		kill $resize_helper 2>/dev/null
+		resize_helper=""
+	fi
+	if [[ -n $resize_fd ]]; then
+		exec {resize_fd}<&- 2>/dev/null
+		resize_fd=""
+	fi
+}
+
 if [[ -t 1 && -s "$resume_file" ]]; then
 	typeset -a resume
 	resume=("${(@0)$(<"$resume_file")}")
@@ -52,15 +73,16 @@ draft=""
 [[ -e "$draft_file" ]] && IFS= read -r -d '' draft < "$draft_file"
 card=0
 if [[ -t 0 && -t 1 ]] && pi_park_card_load "$PI_PARK_FILE.card"; then
+	zmodload zsh/zselect zsh/system
 	card=1
 	printf '\e[?1049h'
 	pi_park_card_draw waiting "$draft"
-	TRAPUSR1() { pi_park_card_draw waiting "$draft" }
 	pi_park_card_watch_resize $$
-	resize_helper=$REPLY
-	# Ends the helper however the waiter ends. SIGHUP and SIGTERM still end the waiter without
-	# clearing the resume record.
-	trap 'kill $resize_helper 2>/dev/null' EXIT
+	resize_fd=$REPLY
+	resize_helper=$pi_park_card_resize_pid
+	# Ends the helper and restores the terminal however the waiter ends. SIGHUP and SIGTERM still
+	# end the waiter without clearing the resume record.
+	trap 'stop_resize_helper; restore_tty' EXIT
 	trap 'exit 129' HUP
 	trap 'exit 143' TERM
 else
@@ -69,11 +91,45 @@ fi
 
 if [[ -t 0 ]]; then
 	key=""
-	until read -s -k 1 -t 2 key; do
-		[[ -e "$wake_file" ]] && break
-		wake_due && break
-		(( card )) && pi_park_card_stale && pi_park_card_draw waiting "$draft"
-	done
+	if (( card )) && tty_state=$(stty -g 2>/dev/null) && stty -icanon -echo min 1 time 0 2>/dev/null; then
+		typeset -A ready
+		while true; do
+			ready=()
+			if [[ -n $resize_fd ]]; then
+				zselect -A ready -t 200 -r 0 -r $resize_fd
+			else
+				zselect -A ready -t 200 -r 0
+			fi
+			if (( $+ready[0] )); then
+				read -s -k 1 -t 0.05 key && break
+				# EOF on stdin (e.g. terminal closed without SIGHUP): do not spin or wake.
+				[[ -t 0 ]] || exit 129
+				zselect -t 0 -r 0 && exit 129
+			fi
+			if [[ -n $resize_fd ]] && (( $+ready[$resize_fd] )); then
+				if sysread -i $resize_fd -s 4096 _; then
+					# Coalesce rapid resizes before drawing once at the latest size.
+					while zselect -t 0 -r $resize_fd; do
+						sysread -i $resize_fd -s 4096 _ || break
+					done
+					pi_park_card_draw waiting "$draft"
+				else
+					# Helper exited (EOF or error); stop watching its pipe so zselect does not spin.
+					exec {resize_fd}<&- 2>/dev/null
+					resize_fd=""
+				fi
+			fi
+			[[ -e "$wake_file" ]] && break
+			wake_due && break
+			pi_park_card_stale && pi_park_card_draw waiting "$draft"
+		done
+	else
+		until read -s -k 1 -t 2 key; do
+			[[ -e "$wake_file" ]] && break
+			wake_due && break
+			(( card )) && pi_park_card_stale && pi_park_card_draw waiting "$draft"
+		done
+	fi
 	if [[ $key == [[:print:]] ]]; then
 		# The key that woke Pi is the start of what the user types next: keep it after the draft.
 		draft+=$key
@@ -83,8 +139,8 @@ if [[ -t 0 ]]; then
 		while read -s -k 1 -t 0.05 key; do :; done
 	fi
 	if (( card )); then
-		kill $resize_helper 2>/dev/null
-		unfunction TRAPUSR1
+		restore_tty
+		stop_resize_helper
 		pi_park_card_draw resuming "$draft"
 	fi
 else

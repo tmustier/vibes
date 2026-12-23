@@ -99,23 +99,36 @@ pi_park_card_age() {
 	fi
 }
 
-# pi_park_card_watch_resize PID: starts a helper that sends PID SIGUSR1 whenever the pane is
-# resized, and puts the helper's PID in $REPLY. zsh holds a SIGWINCH trap while a script runs,
-# reads or waits in zselect, and runs it only once those return; the waiter spends its time in
-# `read -t`, so its own trap would redraw seconds late. The one place zsh runs the trap at once
-# is the `wait` builtin, so the helper waits on a sleeping child and forwards the signal. SIGUSR1
-# interrupts the waiter's read straight away. Idle, neither process uses CPU. The helper ends
-# when told to, or by itself within the hour once PID is gone.
+# pi_park_card_watch_resize PID: starts a helper that writes a byte to a pipe whenever the pane
+# is resized, putting the read fd in $REPLY and the helper's PID in $pi_park_card_resize_pid.
+# zsh holds a SIGWINCH trap while a script runs, reads or waits in zselect, and runs it only once
+# those return; the waiter spends its time in zselect, so its own trap would redraw seconds late.
+# The one place zsh runs the trap at once is the `wait` builtin, so the helper waits on a sleeping
+# child and wakes the waiter's zselect over a pipe. Drawing stays in the waiter's main loop rather
+# than a signal trap, so a resize can never re-enter a draw or fork while stdout's stdio lock is
+# held. Idle, neither process uses CPU. The helper ends when told to, or by itself within the hour
+# once PID is gone.
 pi_park_card_watch_resize() {
-	/bin/zsh -f -c '
-		trap "kill -USR1 $1 2>/dev/null || exit" WINCH
-		trap "kill \$! 2>/dev/null; exit" TERM HUP
+	local fd pid
+	exec {fd}< <(exec /bin/zsh -f -c '
+		zmodload zsh/system
+		print -r -- $$
+		trap "kill \$! 2>/dev/null" EXIT
+		trap "syswrite -o 1 . || exit" WINCH
+		trap "kill \$! 2>/dev/null; exit" TERM HUP PIPE
 		while kill -0 $1 2>/dev/null; do
 			/bin/sleep 3600 &
 			wait $!
 			kill $! 2>/dev/null
-		done' pi-park-resize "$1" </dev/null >/dev/null 2>&1 &
-	REPLY=$!
+		done' pi-park-resize "$1" </dev/null 2>/dev/null)
+	if read -r -u $fd pid && [[ $pid == <-> ]]; then
+		pi_park_card_resize_pid=$pid
+		REPLY=$fd
+	else
+		exec {fd}<&- 2>/dev/null
+		pi_park_card_resize_pid=""
+		REPLY=""
+	fi
 }
 
 # pi_park_card_wrap TEXT WIDTH MAX: TEXT's words in lines of at most WIDTH characters, in $reply.
@@ -167,6 +180,24 @@ pi_park_card_draft_tail() {
 	text=${${text//[[:cntrl:]]/ }##[[:space:]]#}
 	(( ${(m)#text} > width )) && text="…${(ml:width - 1:)text}"
 	print -rn -- "$text"
+}
+
+# Writes $1 directly to fd 1 without libc stdio buffering or FILE* locking, so an async signal
+# (such as Ctrl-C) cannot deadlock a forked child in fileno(stdout) if it lands mid-frame.
+pi_park_card_write() {
+	setopt localoptions no_multibyte
+	local data=$1
+	local -i len=${#data} written=0 n=0
+	while (( written < len )); do
+		if syswrite -c n -o 1 -- "${data[written+1,-1]}"; then
+			(( n > 0 )) || return 1
+			written+=$n
+		elif [[ $errnos[$ERRNO] == EINTR ]]; then
+			continue
+		else
+			return 1
+		fi
+	done
 }
 
 # True when the time since parking shown on the card has moved on. No process is started.
@@ -452,5 +483,9 @@ pi_park_card_draw() {
 		out+=$'\e['"$(( box + 1 ))"$';3H'"$draft"$'\e[7m \e[27m\e['"$(( box + 1 ))"';'"$column"'H'
 	fi
 	out+=$'\e[?7h\e[?2026l'
-	print -rn -- "$out"
+	if [[ -t 1 ]] && (( $+builtins[syswrite] )); then
+		pi_park_card_write "$out"
+	else
+		print -rn -- "$out"
+	fi
 }
