@@ -4,7 +4,7 @@
   "license": "MIT",
   "description": "A shared Pi setup and starter bundle",
   "type": "module",
-  "piDependencyCutoff": "2026-12-18T01:04:20.864Z",
+  "piDependencyCutoff": "2026-12-23T01:05:51.643Z",
   "claudeCodeMinimum": "2.1.354",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-claude-code": "github:tmustier/pi-claude-code#fac52c8998258ecd70f1e92793eed9d327973d49",
-    "@earendil-works/pi-mcp": "1.10.0",
+    "@earendil-works/pi-mcp": "1.11.0",
     "@earendil-works/pi-radius": "0.1.19",
     "@earendil-works/pi-voice": "0.2.0",
     "@howaboua/pi-codex-imagegen": "0.0.21",
@@ -44,8 +44,8 @@
     ]
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@types/node": "26.6.3",
     "typescript": "7.0.2"
   },
