@@ -5,7 +5,7 @@
   "description": "A shared Pi setup and starter bundle",
   "type": "module",
   "piDependencyCutoff": "2026-12-23T01:05:51.643Z",
-  "claudeCodeMinimum": "2.1.354",
+  "claudeCodeMinimum": "2.1.357",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:anthropic-gzip": "node --test packages/pi-anthropic-gzip/index.test.ts && node tests/test_anthropic_gzip.mjs"
@@ -15,7 +15,7 @@
     "@earendil-works/pi-mcp": "1.11.0",
     "@earendil-works/pi-radius": "0.1.19",
     "@earendil-works/pi-voice": "0.2.0",
-    "@howaboua/pi-codex-imagegen": "0.0.21",
+    "@howaboua/pi-codex-imagegen": "0.0.22",
     "@howaboua/pi-codex-provider": "0.1.4",
     "@howaboua/pi-codex-wire": "0.2.0",
     "@howaboua/pi-live-voice": "0.1.4",
