@@ -96,11 +96,28 @@ try {
 	// A broken link is not the user's skill: nothing loads from it, so Vibes doesn't keep it either.
 	assert.equal(readlinkSync(claude("linkedin-lookup")), join(home, "gone"), "left for the user to clear");
 
+	// Rex may appear after the first sync. Use its shared loader, never --force or hook setup.
+	const rex = join(bin, "rex");
+	const rexCalls = join(home, "rex-calls");
+	writeFileSync(rex, `#!/bin/sh
+echo "$*" >> "$HOME/rex-calls"
+mkdir -p "$HOME/.agents/skills/rex"
+echo loader > "$HOME/.agents/skills/rex/SKILL.md"
+`, { mode: 0o755 });
+	sync();
+	assert.equal(readFileSync(rexCalls, "utf8"), "skill setup --agent pi\n");
+	assert.equal(readlinkSync(claude("rex")), shared("rex"));
+
 	// Running again changes nothing.
 	const calls = readFileSync(join(home, "claude-calls"), "utf8");
 	sync();
 	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "nothing more to add or remove");
 	assert.ok(!isLink(shared("mine")));
+
+	assert.equal(readFileSync(rexCalls, "utf8"), "skill setup --agent pi\n".repeat(2));
+	writeFileSync(rex, "#!/bin/sh\necho unsupported >&2\nexit 1\n");
+	assert.match(sync(), /Rex skill setup skipped: unsupported/);
+	rmSync(rex);
 
 	// UI Harness: Claude Code's browser and desktop server, and a shared skill, once built.
 	const server = () => JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers["vibes-computer-use"];
@@ -130,6 +147,7 @@ try {
 	sync();
 	for (const name of ["amp-orbs", "ask-granola", "theory-of-mind", "pi"]) assert.ok(!existsSync(shared(name)) && !existsSync(claude(name)), name);
 	assert.ok(!existsSync(claude("mine")));
+	assert.ok(!isLink(claude("rex")) && existsSync(join(shared("rex"), "SKILL.md")));
 	assert.ok(existsSync(join(shared("mine"), "SKILL.md")) && existsSync(join(agent, "skills/mine/SKILL.md")));
 	assert.ok(existsSync(shared("clash")) && existsSync(claude("visual-verify")));
 	assert.ok(isLink(shared("chrome-cookies")) && isLink(claude("bro")), "the user's own links stay when it is off");
