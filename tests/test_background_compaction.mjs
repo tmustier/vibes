@@ -21,9 +21,9 @@ function setup() {
 		sessionManager: { getBranch: () => branch, getSessionId: () => "session" },
 	};
 	const calls = [];
-	registerBackground(pi, (_ctx, _entries, signal) => {
+	registerBackground(pi, (_ctx, copied, signal) => {
 		const request = Promise.withResolvers();
-		calls.push({ ...request, signal });
+		calls.push({ ...request, signal, copied });
 		return request.promise;
 	});
 	const turn = (tokens = 850) => {
@@ -50,6 +50,29 @@ test("one speculative call at 85% of the model threshold, shared with the provid
 	assert.equal(answer.compaction.firstKeptEntryId, "b");
 	assert.equal(answer.compaction.tokensBefore, 1010);
 	assert(answer.compaction.estimatedTokensAfter > 120);
+});
+
+test("copies and checks only what the last compaction left in use", async () => {
+	const { turn, consume, calls, branch } = setup();
+	// Stands in for history too large to serialise.
+	const old = { ...message("old", "old"), toJSON() { throw new RangeError("Invalid string length"); } };
+	branch.unshift(old, message("k", "kept by the last compaction"), { type: "compaction", id: "z", firstKeptEntryId: "k", summary: "before" });
+	turn();
+	assert.deepEqual(calls[0].copied.map(entry => entry.id), ["k", "z", "a", "b"]);
+	calls[0].resolve(result);
+	assert.equal((await consume()).compaction.summary, "early");
+});
+
+test("a history that cannot be copied fails once and is recorded", async () => {
+	const { turn, consume, compacted, calls, branch, entries } = setup();
+	let attempts = 0;
+	branch.push({ ...message("c", "huge"), toJSON() { attempts++; throw new RangeError("Invalid string length"); } });
+	turn(); turn(900);
+	assert.equal(attempts, 1);
+	assert.equal(calls.length, 0);
+	assert.equal(await consume(), undefined);
+	compacted({});
+	assert.deepEqual([entries.at(-1).data.outcome, entries.at(-1).data.reason], ["failed", "Invalid string length"]);
 });
 
 test("disabled and already due windows never start a copy", () => {

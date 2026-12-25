@@ -14,7 +14,22 @@ export const MARKER = "backgroundCompaction";
 // Fraction of Pi's threshold, not the context window. Claude Code 2.1.352 starts its own background summary at 85% of
 // its compaction point (measured 18 December 2026, docs/background-compaction.md).
 const START = 0.85;
-const digest = (entries: SessionEntry[]) => createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+
+// The part of a branch Pi still uses: the last compaction, the messages it kept and everything since. A long session's
+// full history can be hundreds of megabytes of images, too much for one string and slow to send to another process.
+export function liveEntries(branch: SessionEntry[]): SessionEntry[] {
+	const last = branch.findLastIndex(entry => entry.type === "compaction");
+	const compaction = branch[last];
+	if (compaction?.type !== "compaction") return branch;
+	const kept = branch.findIndex(entry => entry.id === compaction.firstKeptEntryId);
+	return branch.slice(kept < 0 ? last : Math.min(kept, last));
+}
+
+function digest(entries: SessionEntry[]) {
+	const hash = createHash("sha256");
+	for (const entry of entries) hash.update(JSON.stringify(entry)).update("\n");
+	return hash.digest("hex");
+}
 
 function identity(ctx: ExtensionContext, settings: object) {
 	const model = ctx.model!;
@@ -36,7 +51,8 @@ export async function prepareCopy(ctx: ExtensionContext, entries: SessionEntry[]
 		child.once("error", reject);
 		child.once("exit", (code, exitSignal) => reply.result?.summary?.trim() ? resolve(reply.result)
 			: reject(new Error(reply.error ?? (reply.result ? "The summary was empty" : `The summary process stopped (${exitSignal ?? `exit ${code}`})`))));
-		child.send({ entries: [header, ...entries], model });
+		try { child.send({ entries: [header, ...entries], model }); }
+		catch (error) { child.kill(); reject(error); }
 	});
 }
 
@@ -97,17 +113,20 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		const settings = SettingsManager.inMemory(pi.getSettings()).getCompactionSettings(ctx.model);
 		const threshold = ctx.model.contextWindow - settings.reserveTokens;
 		if (!settings.enabled || tokens < threshold * START || tokens >= threshold || tokens <= settings.keepRecentTokens) return;
-		const entries = ctx.sessionManager.getBranch();
+		const branch = ctx.sessionManager.getBranch();
+		const entries = liveEntries(branch);
 		const controller = new AbortController();
 		const current: Job = {
-			key: identity(ctx, settings), count: entries.length, hash: digest(entries), controller, startedAt: Date.now(),
+			key: identity(ctx, settings), count: branch.length, hash: "", controller, startedAt: Date.now(),
 			provider: ctx.model.provider, model: ctx.model.id, done: Promise.resolve(),
 		};
 		job = current;
 		// One attempt per window. A failed copy must not block or repeatedly bill the session.
-		current.done = prepare(ctx, entries, controller.signal)
-			.then(result => { current.result = result; current.readyAt = Date.now(); })
-			.catch(error => { current.error = error instanceof Error ? error.message : String(error); });
+		current.done = (async () => {
+			current.hash = digest(entries);
+			current.result = await prepare(ctx, entries, controller.signal);
+			current.readyAt = Date.now();
+		})().catch(error => { current.error = error instanceof Error ? error.message : String(error); });
 	});
 	const hook = registerCompactionPreparation(pi, async (event, ctx) => {
 		const pending = job;
@@ -143,7 +162,7 @@ export function registerBackground(pi: ExtensionAPI, prepare = prepareCopy) {
 		const result = pending.result;
 		try {
 			if (identity(ctx, settings) !== pending.key) return unused("settings or model changed");
-			if (digest(prefix) !== pending.hash || !prefix.some(e => e.id === result.firstKeptEntryId)) return unused("history changed");
+			if (digest(liveEntries(prefix)) !== pending.hash || !prefix.some(e => e.id === result.firstKeptEntryId)) return unused("history changed");
 			const kept = withoutRemoved(tail);
 			if (!kept || tail.some(e => ["compaction", "branch_summary", "model_change", "thinking_level_change"].includes(e.type))) return unused("history changed");
 			const extra = kept.flatMap(entry => sessionEntryToContextMessages(entry)).reduce((sum, m) => sum + estimateTokens(m), 0);
