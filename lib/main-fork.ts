@@ -143,13 +143,19 @@ export function trackMain(pi: ExtensionAPI) {
 	let requestMessages: Message[] = [];
 	let since: Message[] = [];
 	let mainPayload: Payload | undefined;
+	// The provider and API that request went to. Two providers can serve one model id in
+	// different request formats (claude-code and anthropic), so the id alone does not show
+	// that the request can be copied into a side request.
+	let mainRoute: string | undefined;
+	const routeOf = (model: { provider: string; api: string } | undefined) => model && `${model.provider}\n${model.api}`;
 	const ownPayloads = new WeakSet<object>();
 
-	pi.on("session_start", () => { requestMessages = []; since = []; mainPayload = undefined; });
+	pi.on("session_start", () => { requestMessages = []; since = []; mainPayload = undefined; mainRoute = undefined; });
 	pi.on("context_with_system", (event) => { requestMessages = convertToLlm(event.messages); since = []; });
-	pi.on("before_provider_request", (event) => {
+	pi.on("before_provider_request", (event, ctx) => {
 		if (isObject(event.payload) && ownPayloads.has(event.payload)) return;
 		mainPayload = asPayload(event.payload);
+		mainRoute = routeOf(ctx.model);
 	});
 	pi.on("message_end", ({ message }) => {
 		if (message.role === "assistant" || message.role === "toolResult") since.push(message as Message);
@@ -183,7 +189,7 @@ export function trackMain(pi: ExtensionAPI) {
 					onPayload: (payload: unknown) => {
 						const fork = asPayload(payload);
 						if (!fork) return;
-						const aligned = alignWithMain(mainPayload, fork);
+						const aligned = alignWithMain(mainRoute === routeOf(model) ? mainPayload : undefined, fork);
 						alignment = aligned.alignment;
 						ownPayloads.add(aligned.payload);
 						return aligned.payload;

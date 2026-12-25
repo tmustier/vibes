@@ -126,7 +126,7 @@ function harness({ reply = "On it.", api = "anthropic-messages", delay = 0 } = {
 		return result;
 	};
 	const queue = (name, data) => bus.get(`pi-queue-steer:${name}`)({ source: "interactive", ...data });
-	return { emit, queue, notes, setIdle: (value) => { idle = value; }, entries, usage, calls, observed, widgets, release: () => release?.() };
+	return { emit, queue, notes, setIdle: (value) => { idle = value; }, entries, usage, calls, observed, widgets, release: () => release?.(), ctx };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const user = (text) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
@@ -293,6 +293,26 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 	await tick(); await tick();
 	assert.deepEqual(h.observed.map((e) => [e.type, e.text]), [["started", "old"], ["cancelled", "old"], ["started", "new"], ["replied", "new"]]);
 	assert.equal(h.notes.length, 1);
+}
+
+// The working agent's request is copied into a side request only for the provider and API it went
+// to: claude-code and anthropic serve the same model id with different tools and system prompts.
+{
+	const h = harness();
+	const main = { model: "m", tools: [{ name: "mcp__pi__read" }], system: [{ type: "text", text: "Claude Code's prompt" }],
+		messages: [{ role: "user", content: [{ type: "text", text: "build it", cache_control: mark }] }] };
+	const fork = { model: "m", tools: [{ name: "read" }], messages: [
+		{ role: "user", content: [{ type: "text", text: "build it" }] }, { role: "user", content: [{ type: "text", text: "Q", cache_control: mark }] }] };
+	const ask = async () => {
+		await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "a question" });
+		await tick(); await tick();
+		return h.calls.at(-1).options.onPayload(structuredClone(fork));
+	};
+	await h.emit("context_with_system", { messages: [{ role: "system", content: "S", timestamp: 0 }, user("build it")] });
+	await h.emit("before_provider_request", { payload: main });
+	assert.deepEqual((await ask()).tools, main.tools, "same provider and API: main's request is copied");
+	h.ctx.model = { ...h.ctx.model, provider: "anthropic" };
+	assert.deepEqual((await ask()).tools, fork.tools, "another provider: the side request keeps its own tools");
 }
 
 // Pi's input event stops at the first extension that handles a message, and queue-steer handles
