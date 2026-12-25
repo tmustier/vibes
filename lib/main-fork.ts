@@ -174,27 +174,23 @@ export function trackMain(pi: ExtensionAPI) {
 					{ role: "user", content: [{ type: "text", text: progressSince(since) + question }], timestamp: Date.now() },
 				],
 			};
-			const thinking = pi.getThinkingLevel();
 			const call = beginSideCall(pi, ctx, kind);
-			const common = { signal, sessionId: ctx.sessionManager.getSessionId() };
-			const response = model.api === CLAUDE_CODE_API
-				// Claude Code builds its own request: it reads the parent's cached prefix and marks nothing after it.
-				? await ctx.modelRegistry.streamSimple(model, context, {
-					...common, reasoning: thinking === "off" ? undefined : thinking, cacheReadPrefix: true,
-				} as Parameters<typeof ctx.modelRegistry.streamSimple>[2]).result()
-				: await ctx.modelRegistry.complete(model, context, {
-					...common,
-					// Anthropic keeps per-session thread state; a side request must not replace the main one's.
-					...(model.api === "anthropic-messages" ? { disableContinuation: true } : {}),
-					onPayload: (payload: unknown) => {
-						const fork = asPayload(payload);
-						if (!fork) return;
-						const aligned = alignWithMain(mainRoute === routeOf(model) ? mainPayload : undefined, fork);
-						alignment = aligned.alignment;
-						ownPayloads.add(aligned.payload);
-						return aligned.payload;
-					},
-				});
+			const response = await ctx.modelRegistry.complete(model, context, {
+				signal,
+				// Claude Code keeps one running process per session ID. A side request that named the
+				// session would replace the working agent's process, so it runs without one.
+				...(model.api === CLAUDE_CODE_API ? {} : { sessionId: ctx.sessionManager.getSessionId() }),
+				// Anthropic keeps per-session thread state; a side request must not replace the main one's.
+				...(model.api === "anthropic-messages" ? { disableContinuation: true } : {}),
+				onPayload: (payload: unknown) => {
+					const fork = asPayload(payload);
+					if (!fork) return;
+					const aligned = alignWithMain(mainRoute === routeOf(model) ? mainPayload : undefined, fork);
+					alignment = aligned.alignment;
+					ownPayloads.add(aligned.payload);
+					return aligned.payload;
+				},
+			});
 			return { response, alignment, call };
 		},
 	};

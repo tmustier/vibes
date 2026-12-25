@@ -178,13 +178,18 @@ const user = (text) => ({ role: "user", content: [{ type: "text", text }], times
 }
 
 {
-	// Claude Code builds its own request: it reads the parent's cached prefix, at main's thinking level.
+	// Claude Code copies the working agent's request like every other provider, and carries no
+	// session ID: Claude Code keeps one process per session, and a side request must not replace it.
 	const h = harness({ api: "claude-code-stream-json" });
 	await h.emit("input", { source: "interactive", streamingBehavior: "steer", text: "status?" });
 	await tick();
-	assert.equal(h.calls[0].kind, "streamSimple");
-	assert.equal(h.calls[0].options.cacheReadPrefix, true);
-	assert.equal(h.calls[0].options.reasoning, "medium");
+	assert.equal(h.calls[0].kind, "complete");
+	assert.equal(typeof h.calls[0].options.onPayload, "function");
+	assert.equal(h.calls[0].options.sessionId, undefined);
+	const other = harness();
+	await other.emit("input", { source: "interactive", streamingBehavior: "steer", text: "status?" });
+	await tick();
+	assert.equal(other.calls[0].options.sessionId, "s");
 }
 
 {
