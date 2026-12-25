@@ -220,9 +220,9 @@ const enabled = on("agent-skills");
 shareVibesSkills(enabled);
 if (enabled) {
 	moveOwnSkills();
-	// Rex maintains its own loader and respects existing skills without --force.
+	// The Rex loader reads the installed CLI's guide on demand. Leave existing entries alone.
 	// Pi targets the shared folder without adding hooks to Claude Code or Codex.
-	if (!entry(join(SHARED_DIR, "rex"))?.isSymbolicLink()) {
+	if (!entry(join(SHARED_DIR, "rex"))) {
 		const rex = spawnSync("rex", ["skill", "setup", "--agent", "pi"], { encoding: "utf8" });
 		if (rex.status !== 0 && rex.error?.code !== "ENOENT") {
 			report.push(`Rex skill setup skipped: ${rex.error?.message || rex.stderr.trim() || rex.stdout.trim() || rex.signal || rex.status}`);

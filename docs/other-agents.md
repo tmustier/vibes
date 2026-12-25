@@ -13,7 +13,7 @@ Many people also use Claude Code or Codex, in the terminal or in the Claude and 
 3. Links everything in `~/.agents/skills` into `~/.claude/skills`, for Claude Code and the Code tab of the Claude desktop app.
 4. Adds UI Harness to Claude Code (`claude mcp add` as `vibes-computer-use`, running `ui-harness mcp` with `BH_COMPUTER_USE_COMMAND` on macOS) once `ui-harness` is on (the default) and built, unless Claude Code already has a Computer Use server of its own. Codex has its own. An earlier Vibes added Codex Computer Use or the experimental pi-computer-use bridge under the same name; the sync removes that entry, and adds UI Harness once it is built.
 
-If `rex` is on PATH, sync also runs `rex skill setup --agent pi` before mirroring to Claude Code. Rex installs or refreshes its own loader in `~/.agents/skills/rex`. The loader reads the guide from the installed Rex CLI each time it runs, so a Rex upgrade does not need a Vibes release. This doesn't install hooks, replace a custom skill or remove the loader when sharing is turned off.
+If `rex` is on PATH and `~/.agents/skills/rex` is missing, sync runs `rex skill setup --agent pi` to install the loader before mirroring to Claude Code. Later syncs leave it alone. The loader reads the guide from the installed Rex CLI each time it runs, so a Rex upgrade does not need a Vibes release. This doesn't install hooks, replace a custom skill or remove the loader when sharing is turned off.
 
 Pi loads each skill once: it skips a second path to the same files.
 

@@ -114,9 +114,12 @@ echo loader > "$HOME/.agents/skills/rex/SKILL.md"
 	assert.equal(readFileSync(join(home, "claude-calls"), "utf8"), calls, "nothing more to add or remove");
 	assert.ok(!isLink(shared("mine")));
 
-	assert.equal(readFileSync(rexCalls, "utf8"), "skill setup --agent pi\n".repeat(2));
+	assert.equal(readFileSync(rexCalls, "utf8"), "skill setup --agent pi\n", "existing loader skips Rex entirely");
+	rmSync(shared("rex"), { recursive: true });
 	writeFileSync(rex, "#!/bin/sh\necho unsupported >&2\nexit 1\n");
 	assert.match(sync(), /Rex skill setup skipped: unsupported/);
+	skill(shared("rex"), "rex");
+	assert.doesNotMatch(sync(), /Rex skill setup/, "a custom skill also skips setup");
 	rmSync(rex);
 
 	// UI Harness: Claude Code's browser and desktop server, and a shared skill, once built.
