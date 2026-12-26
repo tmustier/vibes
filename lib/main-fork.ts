@@ -74,18 +74,33 @@ export type Alignment = { copiedMain: boolean; lead: number; common: number; mai
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Where the side request's items line up with the main request's: main may carry leading items the
- * side request's own conversion does not make (the Codex provider declares tools as an input item;
- * Anthropic OAuth moves the system prompt into a message). The question, last, never matches.
+ * Where the side request's own copy of the conversation meets the main request: the latest item
+ * both hold. The two are not compared from the start, because the main request can differ from the
+ * copy anywhere before that point: it may carry leading items the copy's conversion does not make
+ * (the Codex provider declares tools as an input item; Anthropic OAuth moves the system prompt into
+ * a message), and an extension may have changed a message on its way out (a subagent's completion
+ * notice is added to the tool result it arrived with). Everything up to the meeting point is taken
+ * from main as sent; only what follows it comes from the copy.
+ *
+ * `before` is the question's place in the copy: it and anything after it never match. Identical
+ * items are paired in order of appearance.
  */
-function lineUp<T>(main: readonly T[], fork: readonly T[], key: (item: T) => unknown) {
-	let lead = 0, common = 0;
-	for (let start = 0; start < main.length && common < main.length - start; start++) {
-		let matched = 0;
-		while (start + matched < main.length && matched < fork.length - 1 && same(key(main[start + matched]), key(fork[matched]))) matched++;
-		if (matched > common) { lead = start; common = matched; }
+function meet<T>(main: readonly T[], fork: readonly T[], before: number, key: (item: T) => unknown): { main: number; fork: number } | undefined {
+	const numbered = (items: readonly T[]) => {
+		const seen = new Map<string, number>();
+		return items.map((item) => {
+			const text = JSON.stringify(key(item));
+			const nth = (seen.get(text) ?? 0) + 1;
+			seen.set(text, nth);
+			return `${nth}:${text}`;
+		});
+	};
+	const inFork = new Map(numbered(fork.slice(0, before)).map((text, index) => [text, index]));
+	const mainKeys = numbered(main);
+	for (let i = mainKeys.length - 1; i >= 0; i--) {
+		const j = inFork.get(mainKeys[i]);
+		if (j !== undefined) return { main: i, fork: j };
 	}
-	return { lead, common };
 }
 
 /**
@@ -98,9 +113,11 @@ export function alignWithMain(main: Payload | undefined, fork: Payload): { paylo
 	if (fork.input) {
 		// Responses-style APIs cache by prefix with no markers.
 		if (!copied) return { payload: fork, alignment: { copiedMain: false, lead: 0, common: 0, mainLength: 0, forkLength: fork.input.length } };
-		const { lead, common } = lineUp(main!.input!, fork.input, (item) => item);
-		const input = common ? [...main!.input!.slice(0, lead + common), ...fork.input.slice(common)] : fork.input;
-		return { payload: { ...main!, input }, alignment: { copiedMain: true, lead, common, mainLength: main!.input!.length, forkLength: fork.input.length } };
+		const met = meet(main!.input!, fork.input, fork.input.length - 1, (item) => item);
+		const input = met ? [...main!.input!.slice(0, met.main + 1), ...fork.input.slice(met.fork + 1)] : fork.input;
+		return { payload: { ...main!, input }, alignment: {
+			copiedMain: true, lead: met ? met.main - met.fork : 0, common: met ? met.fork + 1 : 0, mainLength: main!.input!.length, forkLength: fork.input.length,
+		} };
 	}
 	const forkMessages = (fork.messages ?? []).map(unmark);
 	if (!copied) {
@@ -111,29 +128,32 @@ export function alignWithMain(main: Payload | undefined, fork: Payload): { paylo
 		return { payload: { ...fork, messages }, alignment: { copiedMain: false, lead: 0, common: 0, mainLength: 0, forkLength: messages.length } };
 	}
 	const mainMessages = main!.messages!;
-	const { lead, common: matched } = lineUp(mainMessages, forkMessages, unmark);
-	let common = matched;
-	const head = mainMessages.slice(0, lead + common);
-	let rest = forkMessages.slice(common);
+	// Claude Code ends a request with its own notes (role "system"), after the question in the copy
+	// and after the last cached message in main. Main's are left out; the copy's follow the question.
+	const question = forkMessages.findLastIndex((m) => m.role !== "system" && m.role !== "assistant");
+	const mainEnd = mainMessages.findLastIndex((m) => m.role !== "system");
+	const met = meet(mainMessages.slice(0, mainEnd + 1), forkMessages, question < 0 ? forkMessages.length - 1 : question, unmark);
+	let kept = met ? met.main + 1 : 0, common = met ? met.fork + 1 : 0;
+	const head = mainMessages.slice(0, kept);
 	// A provider may merge the question into main's last message (consecutive user turns): keep
 	// main's blocks as sent, markers included, and add the new blocks after them.
-	const last = mainMessages[lead + common], next = forkMessages[common];
-	if (last && next && lead + common === mainMessages.length - 1 && last.role === next.role &&
+	const last = mainMessages[kept], next = forkMessages[common];
+	if (last && next && kept === mainEnd && last.role === next.role &&
 		Array.isArray(last.content) && Array.isArray(next.content) && next.content.length > last.content.length &&
 		last.content.every((block, i) => same(unmark({ content: [block] }).content, [(next.content as WireBlock[])[i]]))) {
 		head.push({ ...next, content: [...last.content, ...next.content.slice(last.content.length)] });
-		rest = forkMessages.slice(common + 1);
+		kept++;
 		common++;
 	}
-	if (head.length < mainMessages.length && head.length > 0 && !head.some(hasMarker)) {
+	if (kept <= mainEnd && head.length > 0 && !head.some(hasMarker)) {
 		// Main's marker fell outside the match: put the same marker on the last matching message,
 		// so Anthropic can still look back to main's cache.
 		const marker = mainMessages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).findLast((b) => b.cache_control)?.cache_control;
 		markPrefixEnd(head, head.length - 1, marker ?? { type: "ephemeral" });
 	}
 	return {
-		payload: { ...main!, messages: common ? [...head, ...rest] : forkMessages },
-		alignment: { copiedMain: true, lead, common, mainLength: mainMessages.length, forkLength: forkMessages.length },
+		payload: { ...main!, messages: common ? [...head, ...forkMessages.slice(common)] : forkMessages },
+		alignment: { copiedMain: true, lead: kept - common, common, mainLength: mainMessages.length, forkLength: forkMessages.length },
 	};
 }
 

@@ -28,8 +28,8 @@
     "pi-extensions": "0.1.78",
     "pi-subagents": "0.91.0",
     "pi-web-access": "0.49.0",
-    "pi-you-should-know": "github:tmustier/pi-you-should-know#494119911e2e4daa1c0c2b664a0e7a21ba6dc886",
-    "pine-of-glass": "github:tmustier/pine-of-glass#1c79ceb2b2d4fefc5a976e681bf5800c4c4aa865",
+    "pi-you-should-know": "github:tmustier/pi-you-should-know#42bd7c3f15da3a0eee994c2af522bf5101520135",
+    "pine-of-glass": "github:tmustier/pine-of-glass#e6041cb25fca74ed2291db58f7fafa3754fc5378",
     "read-agent-instructions": "github:tmustier/read-agent-instructions"
   },
   "pi": {

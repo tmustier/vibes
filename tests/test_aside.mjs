@@ -66,6 +66,54 @@ const markers = (messages) => messages.flatMap((m, i) => (Array.isArray(m.conten
 	assert.deepEqual(alignment, { copiedMain: true, lead: 1, common: 3, mainLength: 4, forkLength: 4 });
 }
 
+// The main request can differ from the side request's copy of the conversation anywhere before the
+// newest message: the two meet at the latest message both hold, and main's side is kept up to there.
+{
+	const text = (t) => ({ type: "text", text: t });
+	const result = (id) => ({ type: "tool_result", tool_use_id: id });
+	const call = (id) => ({ role: "assistant", content: [{ type: "tool_use", id }] });
+	const copy = [
+		{ role: "user", content: [text("go")] }, call("1"), { role: "user", content: [result("1")] },
+		call("2"), { role: "user", content: [result("2")] },
+		{ role: "user", content: [{ ...text("Q"), cache_control: mark }] },
+	];
+	const fork = { model: "m", messages: copy };
+	// A subagent's notice was added to the first tool result on its way out.
+	const noticed = { role: "user", content: [result("1"), text("<subagent-notice>done</subagent-notice>")] };
+	const main = { model: "m", tools: [{ name: "t" }], messages: [copy[0], copy[1], noticed, copy[3], { role: "user", content: [{ ...result("2"), cache_control: mark }] }] };
+	const { payload, alignment } = alignWithMain(main, fork);
+	assert.deepEqual(payload.messages, [...main.messages, { role: "user", content: [text("Q")] }], "all of main as sent, notice included, then the question");
+	assert.deepEqual(alignment, { copiedMain: true, lead: 0, common: 5, mainLength: 5, forkLength: 6 });
+
+	// The notice arrived with the newest message: main is kept up to the one before it.
+	const newest = { model: "m", messages: [copy[0], copy[1], { role: "user", content: [{ ...result("1"), cache_control: mark }] }, copy[3],
+		{ role: "user", content: [result("2"), { ...text("<subagent-notice>done</subagent-notice>"), cache_control: mark }] }] };
+	const late = alignWithMain(newest, fork).payload.messages;
+	assert.deepEqual(late.slice(0, 4), newest.messages.slice(0, 4));
+	assert.deepEqual(late.slice(4), [{ role: "user", content: [result("2")] }, { role: "user", content: [text("Q")] }]);
+	assert.deepEqual(markers(late), [[2, 0]]);
+
+	// Claude Code ends each request with its own notes: main's are left out, the copy's stay last.
+	const note = { role: "system", content: [text("Today's date is 2026-12-26.")] };
+	const noted = alignWithMain({ ...main, messages: [...main.messages, note] }, { model: "m", messages: [...copy, note] }).payload.messages;
+	assert.deepEqual(noted, [...main.messages, { role: "user", content: [text("Q")] }, note]);
+
+	// The same message twice: each pairs with its own occurrence.
+	const again = { role: "user", content: [text("continue")] };
+	const twice = [copy[0], call("1"), again, call("2"), again];
+	const repeated = alignWithMain({ model: "m", messages: [...twice.slice(0, 4), { role: "user", content: [{ ...text("continue"), cache_control: mark }] }] },
+		{ model: "m", messages: [...twice, copy[5]] });
+	assert.equal(repeated.payload.messages.length, 6);
+	assert.equal(repeated.alignment.common, 5);
+
+	// Responses-style: an item the copy lacks, in the middle.
+	const items = [{ role: "user", c: 1 }, { type: "function_call", c: 2 }, { type: "function_call_output", c: 3 }, { type: "function_call", c: 4 }, { type: "function_call_output", c: 5 }];
+	const sent = [{ type: "additional_tools" }, ...items.slice(0, 3), { role: "user", c: "notice" }, ...items.slice(3)];
+	const responses = alignWithMain({ model: "g", input: sent }, { model: "g", input: [...items, { role: "user", c: "Q" }] });
+	assert.deepEqual(responses.payload.input, [...sent, { role: "user", c: "Q" }]);
+	assert.deepEqual(responses.alignment, { copiedMain: true, lead: 2, common: 5, mainLength: 7, forkLength: 6 });
+}
+
 // Prompts and progress.
 assert.match(asidePrompt("hi", "steer"), /at your next step/);
 assert.match(asidePrompt("hi", "followUp"), /once the current work is finished/);
