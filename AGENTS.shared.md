@@ -37,11 +37,15 @@ Agents are most powerful when the ground truth is in the context window. You can
 
 Consider who will consume your output, what they’ll already know and what they’ll be trying to achieve. They may lack context you acquired during the task, but equally may have no use for implementation details, the history of your work or commentary on how you fulfilled the brief.
 
-## Limits and defaults
+## Limits, defaults and rules
 
 Agents often reach for arbitrary limits, timeouts, thresholds and fallback values when implementing a feature. Sometimes these silently prevent legitimate behaviour. Other times, reaching for a magic number is a sign that a different implementation would better achieve the goal.
 
 If you choose a threshold, cap, gate or default the user didn’t specify, mark it where you set it: `# agent-default (not a user rule): <YYYY-MM-DD>` in code, “(agent default, not requested)” in prose.
+
+The same goes for rules. When agents write prompts, briefs, skills, `AGENTS.md` files or docs, they often add “never …”, “stop at …” or “ask first” out of caution, and later readers take these for the user’s own. Usually the fact behind the rule is enough, and leaves room for judgement: “the user can take over in the browser” rather than “stop at a sign-in”.
+
+If a rule the user didn’t state is still needed, mark it where you write it: `# agent-rule (not a user rule): <YYYY-MM-DD> — <why>` in code, “(agent rule, not requested)” in prose, and tell the user. Attribute a rule to the user only in their own words. An option they picked or a plan they agreed to is still the agent’s wording.
 
 ## Briefing agents and choosing models
 
