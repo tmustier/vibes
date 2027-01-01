@@ -1,0 +1,7 @@
+.node-version
+.npmrc
+package.json
+package-lock.json
+npm-shrinkwrap.json
+packages/pi-anthropic-gzip/package.json
+node_modules

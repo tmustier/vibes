@@ -4,6 +4,8 @@
 # --force installs the locked tree anyway, for `npm run typecheck` and quick JavaScript tests on the
 # orb. It is not a Mac install: `scripts/bump`, installs and real tests run on a macOS Satellite
 # (docs/nightly-update.md).
+# cloud-agents runs this again for a new commit only when a path in .agents/setup-inputs changed: list
+# there whatever this reads, and the folders it installs to.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
